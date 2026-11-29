@@ -258,7 +258,7 @@ var upgrader = websocket.Upgrader{}
 
 // Active reseed loop: reads from the configured entropy source and updates
 // the serving generator. Former QRNGBuffer and reseed prototypes were unused.
-func reseedLoop(ctx context.Context, source io.Reader, interval, size int, generators ...*drbg.DRBG) {
+func reseedLoop(ctx context.Context, source io.Reader, interval, size int, diagnostics seedDiagnostics, generators ...*drbg.DRBG) {
 	// An internal caller must not bypass the CLI's size guard and allocate a
 	// negative/huge buffer or falsely claim freshness with an empty seed.
 	if size < 32 || size > 1<<20 {
@@ -293,11 +293,11 @@ func reseedLoop(ctx context.Context, source io.Reader, interval, size int, gener
 						return
 					}
 
-					log.Printf("reseed entropy read failed: %v", err)
-
 					for _, pending := range generators[i:] {
 						pending.RecordReseedFailure(err)
 					}
+
+					log.Print(diagnostics.failure("reseed entropy read failed", err, size))
 
 					break
 				}
@@ -310,8 +310,8 @@ func reseedLoop(ctx context.Context, source io.Reader, interval, size int, gener
 				clear(seed)
 
 				if reseedErr != nil {
-					log.Printf("reseed failed: %v", reseedErr)
 					d.RecordReseedFailure(reseedErr)
+					log.Print(diagnostics.failure("reseed apply failed", reseedErr, size))
 
 					continue
 				}
@@ -1019,18 +1019,7 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler) (*managed
 		*/
 	}
 
-	managed := newManagedServer(ctx, srv)
-	managed.listenAddr = ln.Addr().String()
-
-	// Serve loop
-	go func() {
-		err := srv.Serve(ln)
-		if err != nil && err != http.ErrServerClosed {
-			log.Printf("HTTP serve error: %v", err)
-		}
-	}()
-
-	return managed, nil
+	return serveListener(ctx, srv, ln, "HTTP"), nil
 }
 
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master drbg.DRBG) (*http.Server, error)
@@ -1077,18 +1066,7 @@ func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfi
 		})
 	*/
 
-	managed := newManagedServer(ctx, srv)
-	managed.listenAddr = ln.Addr().String()
-
-	// Serve loop
-	go func() {
-		err := srv.Serve(tlsLn)
-		if err != nil && err != http.ErrServerClosed {
-			log.Printf("HTTPS serve error: %v", err)
-		}
-	}()
-
-	return managed, nil
+	return serveListener(ctx, srv, tlsLn, "HTTPS"), nil
 }
 
 func main() {
@@ -1191,9 +1169,12 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	// Select and open exactly one source. Report the opened reader's identity,
 	// not merely the path requested before potential fallback.
 	qrngdev, actualSource, err := openEntropySource(cfg.DevicePath, cfg.RequireDevice)
+	diagnostics := seedDiagnostics{requested: cfg.DevicePath, active: actualSource, opened: qrngdev}
+
 	if err != nil {
-		return fmt.Errorf("open entropy source: %w", err)
+		return diagnostics.failure("open entropy source", err, 0)
 	}
+
 	defer qrngdev.Close()
 
 	var seedReader io.Reader = qrngdev
@@ -1221,7 +1202,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 
 	deadlineSource, ok := qrngdev.(seedDeadlineSource)
 	if !ok {
-		return errors.New("entropy source does not support bounded reads")
+		return diagnostics.failure("check seed reader", errors.New("entropy source does not support bounded reads"), 0)
 	}
 
 	boundedSeed := &seedInput{source: deadlineSource, reader: seedReader, timeout: cfg.SourceTimeout}
@@ -1249,7 +1230,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 
 	seed := make([]byte, 64)
 	if _, err := io.ReadFull(seedReader, seed); err != nil {
-		return fmt.Errorf("read root seed: %w", err)
+		return diagnostics.failure("read root seed", err, len(seed))
 	}
 
 	startup.Check("Root seed read", "OK", "64 bytes; seed contents never logged")
@@ -1381,7 +1362,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	go func() {
 		defer close(reseedDone)
 
-		reseedLoop(ctx, seedReader, cfg.ReseedMs, cfg.ReseedSize, &root)
+		reseedLoop(ctx, seedReader, cfg.ReseedMs, cfg.ReseedSize, diagnostics, &root)
 	}()
 
 	defer func() { stop(); <-reseedDone }()
@@ -1392,11 +1373,22 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	log.Printf("ready: startup completed in %s", time.Since(started).Round(time.Millisecond))
 	ready()
 
-	<-ctx.Done()
+	return superviseListeners(ctx, stop, started, httpSrv, httpsSrv, debugSrv)
+}
 
-	log.Println("shutdown: cancellation received; draining listeners and active requests")
+func superviseListeners(ctx context.Context, stop context.CancelFunc, started time.Time, httpSrv, httpsSrv, debugSrv *managedServer) error {
+	var serveErr error
 
-	// shutdownCtx, cancel := context.WithCancel(context.Background())
+	select {
+	case <-ctx.Done():
+	case serveErr = <-httpSrv.failure():
+	case serveErr = <-httpsSrv.failure():
+	case serveErr = <-debugSrv.failure():
+	}
+
+	stop()
+	log.Println("shutdown: draining listeners and active requests")
+
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 
@@ -1424,7 +1416,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	logServingSummary(log.Default(), time.Since(started), len(shutdownErrors) == 0, metrics.ServingSnapshot())
 	log.Println("shutdown complete")
 
-	return nil
+	return serveErr
 }
 
 /*

@@ -502,7 +502,7 @@ func TestReseedBlockedSourceExpiresWithoutWaitingForRead(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		reseedLoop(ctx, source, 1, 32, root)
+		reseedLoop(ctx, source, 1, 32, seedDiagnostics{}, root)
 	}()
 
 	defer func() { cancel(); <-done }()
