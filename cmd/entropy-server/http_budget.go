@@ -105,6 +105,11 @@ func (b *httpRequestBudget) tryReserve(needed int64) (func(), int, string) {
 // image routes admit inside their handlers, after validating the chosen size.
 func (b *httpRequestBudget) wrap(next http.HandlerFunc, needed int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			next(w, r)
+			return
+		}
+
 		release, ok := b.admit(w, r, needed)
 		if !ok {
 			return

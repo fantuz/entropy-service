@@ -31,11 +31,17 @@ const (
 // analysis, independent lab bridges, probes, metrics and static UI do not draw
 // from the serving root and remain available for diagnosis.
 func registerGenerationRoutes(mux *http.ServeMux, root *drbg.DRBG, cfg *config.Config, ws *webSocketBudget, requests *httpRequestBudget) {
-	routes := map[string]http.HandlerFunc{
-		routeStream:   wsBinaryHandler(root, cfg.RefreshColorMs, 2048, cfg.MaxBytes, ws),
-		routeColors:   wsBytesHandler(root, cfg.RefreshColorMs, cfg.MaxBytes, ws),
-		routeBytes:    wsBytesHandler(root, cfg.RefreshRateMs, cfg.MaxBytes, ws),
-		routeWords:    wsWordsHandler(root, cfg.MaxWords, cfg.RefreshColorMs, cfg.MaxBytes, cfg.WantsCookie, ws),
+	sockets := map[string]http.HandlerFunc{
+		routeStream: wsBinaryHandler(root, cfg.RefreshColorMs, 2048, cfg.MaxBytes, ws),
+		routeColors: wsBytesHandler(root, cfg.RefreshColorMs, cfg.MaxBytes, ws),
+		routeBytes:  wsBytesHandler(root, cfg.RefreshRateMs, cfg.MaxBytes, ws),
+		routeWords:  wsWordsHandler(root, cfg.MaxWords, cfg.RefreshColorMs, cfg.MaxBytes, cfg.WantsCookie, ws),
+	}
+	for path, handler := range sockets {
+		mux.HandleFunc(path, requireFreshGenerator(root, handler))
+	}
+
+	outputs := map[string]http.HandlerFunc{
 		routeRandom:   randomBytesHandler(root, cfg.MaxBytes, cfg.MaxWords, cfg.WantsCookie, requests),
 		routeTest:     randomHandler(root, cfg.MaxBytes, requests),
 		routeImage:    randomImageHandler(root, requests),
@@ -45,20 +51,36 @@ func registerGenerationRoutes(mux *http.ServeMux, root *drbg.DRBG, cfg *config.C
 		routeQR:       requests.wrap(qrHandler(root), 4<<20),
 		routeSound:    requests.wrap(randomSoundHandler(root), 8<<20),
 	}
-	for path, handler := range routes {
+	for path, handler := range outputs {
+		serve := requireFreshGenerator(root, handler)
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-			if err := root.CheckGeneration(); err != nil {
-				if errors.Is(err, drbg.ErrCPUBackendFailed) {
-					writeGenerationError(w, err, "Generation unavailable")
-				} else {
-					writeGenerationUnavailable(w)
-				}
+			w.Header().Set("Cache-Control", "no-store")
+
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 
 				return
 			}
 
-			handler(w, r)
+			serve(w, r)
 		})
+	}
+}
+
+func requireFreshGenerator(root *drbg.DRBG, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := root.CheckGeneration(); err != nil {
+			if errors.Is(err, drbg.ErrCPUBackendFailed) {
+				writeGenerationError(w, err, "Generation unavailable")
+			} else {
+				writeGenerationUnavailable(w)
+			}
+
+			return
+		}
+
+		next(w, r)
 	}
 }
 
