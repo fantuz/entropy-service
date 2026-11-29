@@ -64,30 +64,33 @@ self.onmessage = function(event) {
 
     const view = event.data.view;
     let failed = false;
+    function fail(text) {
+        if (failed) return;
+        failed = true;
+        pending = null;
+        socket?.close();
+        self.postMessage({ type: "status", state: "error", text });
+    }
     try {
         socket = new WebSocket(event.data.url);
         socket.binaryType = "arraybuffer";
         socket.onopen = () => self.postMessage({ type: "status", state: "waiting", text: "Awaiting first sample" });
-        socket.onerror = () => {
-            failed = true;
-            self.postMessage({ type: "status", state: "error", text: "Connection failed; check request size and server availability" });
-        };
+        socket.onerror = () => fail("Connection failed; check request size and server availability");
         socket.onclose = () => {
             if (!failed) self.postMessage({ type: "status", state: "disconnected", text: "Stream closed — reload to retry" });
         };
         socket.onmessage = function(message) {
+            if (failed) return;
             try {
                 // Keep one small pending display result, replacing stale previews.
                 // Raw samples stay in this worker and are not queued for painting.
                 pending = { type: "frame", ...decodeDisplayFrame(message.data, view) };
                 publishLatest();
             } catch (error) {
-                failed = true;
-                self.postMessage({ type: "status", state: "error", text: error.message });
-                socket.close(1002, "invalid entropy response");
+                fail(error.message);
             }
         };
     } catch (error) {
-        self.postMessage({ type: "status", state: "error", text: error.message });
+        fail(error.message);
     }
 };

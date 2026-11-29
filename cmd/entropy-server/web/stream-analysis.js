@@ -34,6 +34,13 @@
         lastAccepted = -Infinity;
     }
     let workspace;
+    function fail(message, params = {}) {
+        if (fatal || !pageActive) return;
+        fatal = true;
+        showNotice("error", message, params);
+        workspace?.suspend();
+        ws?.close();
+    }
     try {
         workspace = window.EntropyWorkspace({kind: "stream",
             describe: (data, frozen) => tr(frozen ? "FROZEN FRAME #{frame} · {total} bytes received · [{start}, {end}) analysed · {time} · worker {duration} ms" :
@@ -42,7 +49,7 @@
                     end: (data.offset + data.analyzedBytes).toLocaleString(), time: new Date(data.time).toLocaleTimeString(), duration: data.analysisMs.toFixed(1)}),
             onAnalyzed(data) { analyzedFrames++; analyzedBytes += data.analyzedBytes; statistics(); },
             onRender() { if (!fatal && !closed) $("stream-notice").hidden = true; },
-            onError(message) { fatal = true; showNotice("error", message === "ANALYSIS WORKER FAILED" ? message : "{error}", {error: message}); ws?.close(1002, "analysis failed"); },
+            onError(message) { fail(message === "ANALYSIS WORKER FAILED" ? message : "{error}", {error: message}); },
             onSelectionChange() { workspace.clear("Waiting for the next frame at the new shared window."); lastAccepted = -Infinity; }
         });
         $("pause-plots").addEventListener("click", () => setPaused(!workspace.frozen));
@@ -61,19 +68,18 @@
         if (ws !== null || !pageActive || endpoint === null) return;
         const active = new WebSocket(endpoint.href);
         ws = active; active.binaryType = "arraybuffer"; fatal = false; closed = false;
-        active.onopen = () => { if (ws === active && pageActive) showNotice("waiting", "AWAITING FIRST SAMPLE"); };
+        active.onopen = () => { if (ws === active && pageActive && !fatal) showNotice("waiting", "AWAITING FIRST SAMPLE"); };
         active.onerror = () => {
-            if (ws !== active || !pageActive) return;
-            fatal = true; showNotice("error", "STREAM ERROR — CHECK SERVER AND REQUEST LIMITS");
+            if (ws === active) fail("STREAM ERROR — CHECK SERVER AND REQUEST LIMITS");
         };
         active.onclose = () => {
             if (ws !== active || !pageActive) return;
             closed = true; if (!fatal) showNotice("disconnected", "STREAM CLOSED — RELOAD TO RETRY");
         };
         active.onmessage = event => {
-            if (ws !== active || !pageActive) return;
+            if (ws !== active || !pageActive || fatal) return;
             if (!(event.data instanceof ArrayBuffer) || !event.data.byteLength) {
-                fatal = true; showNotice("error", "UNEXPECTED STREAM FRAME"); active.close(1002, "expected binary"); return;
+                fail("UNEXPECTED STREAM FRAME"); return;
             }
             receivedFrames++; receivedBytes += event.data.byteLength; statistics();
             const now = performance.now();
