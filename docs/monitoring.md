@@ -95,3 +95,27 @@ series for healthy service, expiry bands/disabled HTTPS, failures, recovery,
 probe outages, admission pressure and counter resets. Build/release CI runs the
 same checks. Runtime exporter reachability/trust and notification delivery must
 also be verified in the deployment environment.
+
+## Diagnose a seed source failure
+
+Check the local service log when startup fails to open or read the source, or
+when `/ready` reports a reseed failure. On systemd, run
+`journalctl -u entropy-server -b`. The failure message identifies the operation,
+the requested and active source, whether a fallback is active, and the underlying
+error. A seed read includes the requested byte count. An open failure reports
+`active="(none)"`. The private seed bytes are never included in these messages.
+
+On Linux, an error reading the kernel RNG can also include
+`kernel_entropy_avail_bits` and `kernel_poolsize_bits`. These values come from
+`/proc/sys/kernel/random/entropy_avail` (the kernel's entropy estimate) and
+`poolsize` (the pool capacity). Both are expressed in **bits**. The estimate
+does not count bytes remaining for `/dev/urandom` or measure its throughput.
+The server identifies an open kernel RNG by its device number, including
+symlinks to `/dev/random` or `/dev/urandom`, or by its active Linux
+`getrandom` fallback. Other sources and operating systems omit these fields.
+
+The server reads these counters only on failure, at most once per minute.
+Unavailable or nonnumeric counters are omitted. If neither value can be read,
+`kernel_pool_stats=unavailable` accompanies the original error. The additional
+diagnostics stay in the operator log. Readiness continues to report seed
+freshness and the original failure cause.

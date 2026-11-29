@@ -167,7 +167,7 @@ func TestSeedInputReseedFailureRecoveryAndWorkerJoin(t *testing.T) {
 	}
 
 	done := make(chan struct{})
-	go func() { defer close(done); reseedLoop(ctx, input, 1, 32, root) }()
+	go func() { defer close(done); reseedLoop(ctx, input, 1, 32, seedDiagnostics{}, root) }()
 
 	t.Cleanup(func() {
 		cancel()
