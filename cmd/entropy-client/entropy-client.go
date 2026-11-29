@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/client"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/diag"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/terminal"
@@ -68,7 +69,12 @@ func showPreflight(ctx context.Context, cfg *config.Config, refhttpurl, refwsurl
 	profile := terminal.Detect(cfg.Color)
 	fmt.Print(profile.Clear())
 
-	sampleCtx, cancelSample := context.WithTimeout(ctx, 3*time.Second)
+	timeout := 3 * time.Second
+	if cfg.Mode == modeStream {
+		timeout = client.StreamReadTimeout(cfg.Refresh, timeout)
+	}
+
+	sampleCtx, cancelSample := context.WithTimeout(ctx, timeout)
 	testdata, err := sampleEntropy(sampleCtx, cfg.Mode, refhttpurl, refwsurl, cfg.Slice)
 
 	cancelSample()

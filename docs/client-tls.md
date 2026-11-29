@@ -15,7 +15,9 @@ failed handshakes deliver no entropy to analysis or export destinations.
 HTTP pull follows ordinary HTTP redirects, HTTP-to-HTTPS upgrades and verified
 HTTPS-to-HTTPS redirects, with a ten-request limit. Once a redirect chain uses
 HTTPS, a redirect back to plaintext is rejected before contacting that target.
-WSS does not follow HTTP redirects. Explicit `http://` and `ws://` URLs remain
+Pull redirects may change origin. The client omits the `Referer` header on
+every redirect so the previous endpoint's query stays private. Malformed
+endpoint diagnostics also omit the supplied URL. WSS does not follow HTTP redirects. Explicit `http://` and `ws://` URLs remain
 available for deployments where the operator deliberately chooses plaintext.
 
 ## Trust a deployment on Linux

@@ -25,6 +25,14 @@
         setText(status, message);
     }
 
+    function fail(message) {
+        if (failed || disposed) return;
+        failed = true;
+        displayClock.cancel();
+        setStatus("error", message);
+        ws?.close();
+    }
+
     function paintLatest(data) {
         const phrase = document.createDocumentFragment();
         data.words.split(" ").forEach((word, i) => {
@@ -85,13 +93,16 @@
             setText(info, description, {title: language.title, entries: language.size.toLocaleString(), bits: language.selection_bits_per_word.toFixed(2)});
             params.set("lang", language.code);
             ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/words?" + params.toString());
-            ws.onopen = () => { if (!disposed) setStatus("waiting", "Awaiting first sample"); };
-            ws.onerror = () => { if (!disposed) { failed = true; setStatus("error", "Connection failed"); } };
+            ws.onopen = () => { if (!disposed && !failed) setStatus("waiting", "Awaiting first sample"); };
+            ws.onerror = () => fail("Connection failed");
             ws.onclose = () => {
-                if (!failed && !disposed) setStatus("disconnected", "Stream closed — reload to retry");
+                if (!failed && !disposed) {
+                    displayClock.cancel();
+                    setStatus("disconnected", "Stream closed — reload to retry");
+                }
             };
             ws.onmessage = event => {
-                if (disposed) return;
+                if (disposed || failed) return;
                 try {
                     const data = JSON.parse(event.data);
                     if (typeof data.words !== "string" || typeof data.hash !== "string" ||
@@ -100,10 +111,7 @@
                     }
                     displayClock.submit(data);
                 } catch (error) {
-                    failed = true;
-                    setStatus("error", error.message);
-                    displayClock.cancel();
-                    ws.close(1002, "invalid words response");
+                    fail(error.message);
                 }
             };
         } catch (error) {

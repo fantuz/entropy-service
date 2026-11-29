@@ -38,7 +38,9 @@
         const active = new Worker(new URL("entropy-display-worker.js", scriptURL));
         worker = active;
         active.onerror = () => {
-            if (worker === active) setStatus("error", "Display worker failed");
+            if (worker !== active) return;
+            stop();
+            setStatus("error", "Display worker failed");
         };
         const clock = window.EntropyDisplayClock.create(frame => {
             if (worker !== active) return;
@@ -72,6 +74,7 @@
             if (worker !== active) return;
             const frame = event.data;
             if (frame.type === "status") {
+                if (frame.state !== "waiting") stop();
                 setStatus(frame.state || "error", frame.text);
                 return;
             }

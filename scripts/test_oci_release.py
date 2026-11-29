@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 from oci_bundle import Archive, blob_path
+from test_check_container_scan import scan_report
 from oci_release import PLATFORMS, ROLES, build, native_inputs, verify, write_checksums
 from prepare_gui_release import release_config
 from publish_oci import publish, registry_options
@@ -26,7 +27,7 @@ def inputs(root, version='edge'):
             with ExitStack() as stack:
                 image = Archive(path, SHA, version, role, stack).images[platform]
             (folder/(role+'.spdx.json')).write_text(json.dumps({'SPDXID': 'SPDXRef-DOCUMENT', 'spdxVersion': 'SPDX-2.3', 'packages': [{'name': 'unit fixture'}]}))
-            (folder/(role+'.vulnerabilities.json')).write_text(json.dumps({'ArtifactType': 'container_image', 'Metadata': {'ImageID': image['config_digest']}, 'Results': []}))
+            (folder/(role+'.vulnerabilities.json')).write_text(json.dumps(scan_report(role, image['config_digest'])))
         write_checksums(folder, [role+'.oci.tar' for role in ROLES])
         write_checksums(folder, [role+suffix for role in ROLES for suffix in ('.spdx.json', '.vulnerabilities.json')])
         (folder/'checksums.txt').rename(folder/'security-checksums.txt')

@@ -55,7 +55,7 @@ func TestReseedSourceFailureSkippingAndRecovery(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		reseedLoop(ctx, source, 1, 32, master, backup)
+		reseedLoop(ctx, source, 1, 32, seedDiagnostics{}, master, backup)
 	}()
 
 	defer func() { cancel(); <-done }()
@@ -131,7 +131,7 @@ func TestReseedLoopRejectsInvalidSizesBeforeReading(t *testing.T) {
 			before := root.GetMetadata()
 			source := &countingSeedReader{}
 
-			reseedLoop(t.Context(), source, 1, size, root)
+			reseedLoop(t.Context(), source, 1, size, seedDiagnostics{}, root)
 
 			after := root.GetMetadata()
 

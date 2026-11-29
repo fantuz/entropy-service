@@ -36,6 +36,14 @@ fragments are omitted from human and JSONL reports; control characters in
 reported paths are escaped. Statistical diagnostics screen the sample and do
 not certify its source or unpredictability.
 
+If an enabled HTTP, HTTPS or debug listener stops accepting connections after
+startup because its serving loop returned a terminal error, the service
+cancels active work and drains all listeners under the usual five-second
+deadline. The error identifies the listener and its bound address. The CLI
+exits with an error, allowing the packaged systemd unit's `Restart=on-failure`
+to restart it. A Windows Service reports service-specific exit code 1 to the
+Service Control Manager. Operator-requested stops follow the normal exit path.
+
 ## Prometheus scrape configuration
 
 Use `/metrics` as the single Prometheus scrape path for each server process.

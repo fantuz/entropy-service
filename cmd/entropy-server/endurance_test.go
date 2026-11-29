@@ -682,7 +682,7 @@ func enduranceCancelReseed(t *testing.T, reader seedDeadlineSource, root *drbg.D
 	input := &seedInput{source: reader, reader: signal, timeout: time.Minute}
 	joined := make(chan struct{})
 
-	go func() { reseedLoop(ctx, input.Reader(ctx), 1, 32, root); close(joined) }()
+	go func() { reseedLoop(ctx, input.Reader(ctx), 1, 32, seedDiagnostics{}, root); close(joined) }()
 
 	defer func() { cancel(); enduranceJoin(t, joined) }()
 

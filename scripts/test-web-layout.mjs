@@ -86,6 +86,13 @@ bytes.page("pagehide", true); bytes.page("pageshow", true); bytes.page("pageshow
 assert.equal(bytes.workers[1].terminated, true);
 assert.equal(bytes.workers.length, 3, "BFCache pageshow resumes exactly once");
 
+const failingWorker = bytes.workers.at(-1), lateMessage = failingWorker.onmessage;
+lateMessage({data: {type: "status", state: "error", text: "Invalid preview response"}});
+assert.equal(failingWorker.terminated, true);
+lateMessage({data: {type: "frame", ...frame, hash: "ff".repeat(32)}});
+assert.equal(bytes.value("stream-notice"), "Invalid preview response");
+assert.equal(bytes.value("hash"), "ab".repeat(32), "late worker data must not replace the last good frame");
+
 const worker = {self: {}, ArrayBuffer, Uint8Array, DataView, btoa};
 vm.runInNewContext(readFileSync(new URL("entropy-display-worker.js", root), "utf8"), worker);
 for (const size of [1, 255, 256, 257, 32 << 20]) {

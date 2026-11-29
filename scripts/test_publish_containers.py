@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import publish_containers as publication
+from test_check_container_scan import scan_report
 from publish_containers import validate_request, verify_archive, verify_image, verify_security_reports
 
 
@@ -73,7 +74,7 @@ class PublicationTests(unittest.TestCase):
             image_id = "sha256:" + "b" * 64
             for role in ("server", "client"):
                 (root / (role + ".spdx.json")).write_text(json.dumps({"SPDXID": "SPDXRef-DOCUMENT", "spdxVersion": "SPDX-2.3", "packages": [{}]}))
-                (root / (role + ".vulnerabilities.json")).write_text(json.dumps({"ArtifactType": "container_image", "Metadata": {"ImageID": image_id}, "Results": []}))
+                (root / (role + ".vulnerabilities.json")).write_text(json.dumps(scan_report(role, image_id)))
             checksum = "".join(hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n" for p in sorted(root.glob("*.json")))
             (root / "security-checksums.txt").write_text(checksum)
             self.assertEqual(verify_security_reports(root, "server", image_id), root / "server.spdx.json")

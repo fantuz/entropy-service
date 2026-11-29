@@ -29,7 +29,7 @@ func (f StreamFrame) Release() {
 }
 
 func StreamEntropy(ctx context.Context, endpoint string) (<-chan StreamFrame, error) {
-	conn, size, err := openEntropyStream(ctx, endpoint)
+	conn, settings, err := openEntropyStream(ctx, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +38,7 @@ func StreamEntropy(ctx context.Context, endpoint string) (<-chan StreamFrame, er
 	go func() {
 		defer close(out)
 
-		_ = receiveStream(ctx, conn, size, func(frame StreamFrame) error {
+		_ = receiveStream(ctx, conn, settings, func(frame StreamFrame) error {
 			select {
 			case out <- frame:
 				return nil
@@ -56,40 +56,35 @@ func StreamEntropy(ctx context.Context, endpoint string) (<-chan StreamFrame, er
 // disconnect cause. consume owns each delivered lease, including on error.
 // A caller can use one producer/queue across reconnects without adding buffers.
 func ReceiveEntropy(ctx context.Context, endpoint string, consume func(StreamFrame) error) error {
-	conn, size, err := openEntropyStream(ctx, endpoint)
+	conn, settings, err := openEntropyStream(ctx, endpoint)
 	if err != nil {
 		return err
 	}
 
-	return receiveStream(ctx, conn, size, consume)
+	return receiveStream(ctx, conn, settings, consume)
 }
 
-func openEntropyStream(ctx context.Context, endpoint string) (*websocket.Conn, int, error) {
-	size, err := streamFrameSize(endpoint)
+func openEntropyStream(ctx context.Context, endpoint string) (*websocket.Conn, streamSettings, error) {
+	settings, err := parseStreamSettings(endpoint)
 	if err != nil {
-		return nil, 0, err
+		return nil, streamSettings{}, err
 	}
 
 	conn, err := dialWebSocket(ctx, endpoint)
 	if err != nil {
-		return nil, 0, err
+		return nil, streamSettings{}, err
 	}
 
-	return conn, size, nil
+	return conn, settings, nil
 }
 
-func receiveStream(ctx context.Context, conn *websocket.Conn, size int, consume func(StreamFrame) error) error {
+func receiveStream(ctx context.Context, conn *websocket.Conn, settings streamSettings, consume func(StreamFrame) error) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	defer conn.Close()
 
 	conn.SetReadLimit(maxEntropyBytes)
-	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-	conn.SetPongHandler(func(string) error {
-		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-
-		return nil
-	})
+	reader := streamReader{conn: conn, idle: settings.idle}
 
 	// One queued frame, one reader and one consumer. Only the consumer returns
 	// its buffer; the producer never overwrites a queued or retained payload.
@@ -97,7 +92,7 @@ func receiveStream(ctx context.Context, conn *websocket.Conn, size int, consume 
 
 	for ctx.Err() == nil {
 		started := time.Now()
-		frame, err := readStreamFrame(conn, pool, size)
+		frame, err := reader.readFrame(pool, settings.frameSize)
 		frame.ReceiveWait = time.Since(started)
 
 		if err != nil {

@@ -10,7 +10,13 @@ server-side certificate-signing endpoint.
 
 ## Binary data, words, images and sound
 
-The normal request method below is GET, except where another method is specified.
+The generated representations below accept GET and HEAD and send
+`Cache-Control: no-store`. HEAD validates the same parameters and checks seed
+freshness. It returns representation headers without drawing random bytes,
+reserving generation memory or updating preference cookies. Binary and WAV
+responses report their exact `Content-Length`. PNG and HTML lengths depend on
+the generated content and are omitted on HEAD. Other methods receive 405 with
+`Allow: GET, HEAD`. File analysis uses POST.
 
 | Route | Response | Parameters / defaults |
 | --- | --- | --- |

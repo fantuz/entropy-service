@@ -110,7 +110,9 @@ for (const payload of ["invalid json", JSON.stringify({words: "x", hash: "bad"})
     p.sockets[0].onmessage({data: payload});
     assert.equal(p.submitted.length, 0);
     assert.equal(p.status().dataset.state, "error");
-    assert.equal(p.sockets[0].closed[0][0], 1002);
+    assert.deepEqual(p.sockets[0].closed, [[]]);
+    p.sockets[0].onmessage({data: JSON.stringify({words: "late", hash: "a".repeat(64), language: "en", wordlist: languages[0].id})});
+    assert.equal(p.submitted.length, 0, "late data must not paint over the failure");
     p.sockets[0].onclose();
     assert.equal(p.status().dataset.state, "error", "close must not hide the protocol error");
 }

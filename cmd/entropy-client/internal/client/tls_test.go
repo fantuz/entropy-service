@@ -282,6 +282,22 @@ func TestHTTPSRedirectDoesNotDowngrade(t *testing.T) {
 	}
 }
 
+func TestEntropyRedirectOmitsReferer(t *testing.T) {
+	previous := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.test/data?label=sample", nil)
+	for _, target := range []string{"https://example.test/source", "https://other.test/source"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		req.Header.Set("Referer", previous.URL.String())
+
+		if err := checkEntropyRedirect(req, []*http.Request{previous}); err != nil {
+			t.Fatal(err)
+		}
+
+		if req.Header.Get("Referer") != "" {
+			t.Fatal("redirect should omit the source URL")
+		}
+	}
+}
+
 func TestEntropyRedirectsRemainBoundedAndSupportTLS(t *testing.T) {
 	identity := issueTestTLSIdentity(t, testTLSTemplate(), nil)
 	trustTestTLSIdentity(t, identity)

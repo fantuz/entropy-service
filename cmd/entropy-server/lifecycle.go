@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
@@ -21,23 +21,42 @@ func startDebugHTTP(ctx context.Context, addr string, handler http.Handler) (*ma
 		return nil, err
 	}
 
-	s := newManagedServer(ctx, &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second})
+	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 
+	return serveListener(ctx, server, ln, "debug"), nil
+}
+
+// serveListener reports a terminal accept-loop failure to the service supervisor.
+// The one buffered result also covers a failure during the rest of startup.
+func serveListener(parent context.Context, srv *http.Server, ln net.Listener, name string) *managedServer {
+	s := newManagedServer(parent, srv)
 	s.listenAddr = ln.Addr().String()
+	s.serveFailed = make(chan error, 1)
+
 	go func() {
 		if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("debug serve error: %v", err)
+			s.serveFailed <- fmt.Errorf("%s listener %s: %w", name, s.listenAddr, err)
 		}
 	}()
 
-	return s, nil
+	return s
+}
+
+// A disabled listener contributes a nil channel to the supervisor's select.
+func (s *managedServer) failure() <-chan error {
+	if s == nil {
+		return nil
+	}
+
+	return s.serveFailed
 }
 
 // managedServer also waits for handlers on hijacked WebSocket connections.
 type managedServer struct {
 	*http.Server
 
-	listenAddr string
+	listenAddr  string
+	serveFailed chan error
 
 	cancel   context.CancelFunc
 	mu       sync.Mutex

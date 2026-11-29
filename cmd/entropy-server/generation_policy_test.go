@@ -70,9 +70,88 @@ func TestReseedPolicyAllProductionGenerationRoutes(t *testing.T) {
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 
-		if response.Code != http.StatusOK || response.Body.Len() == 0 {
+		if response.Code != http.StatusOK || response.Body.Len() == 0 || response.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("route %s did not recover: code=%d body=%q", path, response.Code, response.Body.String())
 		}
+	}
+}
+
+func TestGeneratedHTTPMetadataAndMethods(t *testing.T) {
+	root := observableTestDRBG(t)
+	if err := root.ConfigureReseedPolicy(drbg.ReseedStop, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fill the single generation slot. Metadata needs no slot, cipher output
+	// or private child seed, even for previews of full-sized representations.
+	requests := newHTTPRequestBudget(1, 64<<20)
+
+	release, code, message := requests.tryReserve(1 << 20)
+	if code != 0 {
+		t.Fatal(message)
+	}
+	defer release()
+
+	mux := http.NewServeMux()
+	registerGenerationRoutes(mux, root, &config.Config{
+		MaxBytes: 32 << 20, MaxWords: 3, PageRefreshMs: 1000, WantsCookie: true,
+	}, newWebSocketBudget(1, 64<<20), requests)
+
+	before := metrics.BytesGenerated()
+
+	cases := []struct {
+		path, mediaType, length, header, value string
+	}{
+		{routeRandom + "?bytes=33554432", "application/octet-stream", "33554432", "X-RNG-Output-Mode", "seeded-stream"},
+		{routeTest + "?bytes=65536", "application/octet-stream", "65536", "X-Entropy-Metric", "random-data"},
+		{routeImage + "?size=128", "image/png", "", "X-Image-Size", "128"},
+		{routeHeatmap + "?size=64", "image/png", "", "X-Image-Palette", "popcount-9"},
+		{routeMeta + "?lang=it", "text/html; charset=utf-8", "", "Content-Language", "it"},
+		{routeWordPage + "?lang=fr", "text/html; charset=utf-8", "", "Content-Language", "fr"},
+		{routeQR, "image/png", "", "", ""},
+		{routeSound + "?duration_ms=250", "audio/wav", "24044", "X-Content-Type-Options", "nosniff"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodHead, tc.path, nil))
+
+			h := w.Header()
+			if w.Code != http.StatusOK || w.Body.Len() != 0 || h.Get("Cache-Control") != "no-store" ||
+				h.Get("Content-Type") != tc.mediaType || h.Get("Content-Length") != tc.length ||
+				h.Get("Set-Cookie") != "" || (tc.header != "" && h.Get(tc.header) != tc.value) {
+				t.Fatalf("HEAD %s: code=%d headers=%v body length=%d", tc.path, w.Code, h, w.Body.Len())
+			}
+
+			w = httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, nil))
+
+			if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" || w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("POST %s: code=%d headers=%v", tc.path, w.Code, w.Header())
+			}
+		})
+	}
+
+	for _, path := range []string{routeTest + "?bytes=0", routeRandom + "?bytes=0", routeImage + "?size=0", routeMeta + "?lang=unknown", routeSound + "?style=unknown"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodHead, path, nil))
+
+		if w.Code != http.StatusBadRequest || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("invalid HEAD %s: code=%d headers=%v", path, w.Code, w.Header())
+		}
+	}
+
+	root.RecordReseedFailure(io.EOF)
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodHead, routeRandom, nil))
+
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") != "1" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("HEAD while unhealthy: code=%d headers=%v", w.Code, w.Header())
+	}
+
+	if metrics.BytesGenerated() != before || requests.usage().RejectedRequests != 0 {
+		t.Fatal("metadata or unsupported methods consumed generator bytes or attempted a work reservation")
 	}
 }
 
@@ -423,7 +502,7 @@ func TestReseedBlockedSourceExpiresWithoutWaitingForRead(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		reseedLoop(ctx, source, 1, 32, root)
+		reseedLoop(ctx, source, 1, 32, seedDiagnostics{}, root)
 	}()
 
 	defer func() { cancel(); <-done }()

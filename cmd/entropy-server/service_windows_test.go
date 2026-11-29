@@ -93,6 +93,41 @@ func TestWindowsServiceStartupFailure(t *testing.T) {
 	}
 }
 
+func TestWindowsServiceReportsFailureAfterRunning(t *testing.T) {
+	statuses := make(chan svc.Status, 4)
+	fail := make(chan struct{})
+	service := windowsService{run: func(_ context.Context, ready func()) error {
+		ready()
+		<-fail
+
+		return errors.New("HTTPS listener stopped")
+	}}
+
+	type exitStatus struct {
+		specific bool
+		code     uint32
+	}
+
+	exited := make(chan exitStatus, 1)
+	go func() {
+		specific, code := service.Execute(nil, make(chan svc.ChangeRequest), statuses)
+		exited <- exitStatus{specific, code}
+	}()
+
+	nextServiceStatus(t, statuses, svc.StartPending)
+	nextServiceStatus(t, statuses, svc.Running)
+	close(fail)
+
+	select {
+	case exit := <-exited:
+		if !exit.specific || exit.code != 1 {
+			t.Fatalf("terminal service failure reported as %+v", exit)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("terminal service failure did not reach SCM")
+	}
+}
+
 func TestWindowsServiceStopDuringStartup(t *testing.T) {
 	requests := make(chan svc.ChangeRequest)
 	statuses := make(chan svc.Status, 10)

@@ -15,6 +15,38 @@ def workflow(name):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_write_jobs_pin_external_actions_including_composites(self):
+        def check_reference(ref, location, permissions):
+            with self.subTest(location=location, reference=ref):
+                if ref.startswith("./.github/workflows/"):
+                    check_workflow(ROOT / ref, permissions)
+                elif ref.startswith("./"):
+                    folder = ROOT / ref
+                    manifest = next(p for p in (folder / "action.yml", folder / "action.yaml") if p.is_file())
+                    action = yaml.load(manifest.read_text(), Loader=yaml.BaseLoader)
+                    for step in action["runs"].get("steps", []):
+                        if "uses" in step:
+                            check_reference(step["uses"], ref, permissions)
+                elif ref.startswith("docker://"):
+                    self.assertRegex(ref, r"@sha256:[a-f0-9]{64}$")
+                else:
+                    self.assertRegex(ref, r"@[a-f0-9]{40}$")
+
+        def check_workflow(path, inherited):
+            doc = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+            for job_id, job in doc["jobs"].items():
+                permissions = job.get("permissions", doc.get("permissions", inherited))
+                if permissions != "write-all" and not (
+                    isinstance(permissions, dict) and "write" in permissions.values()
+                ):
+                    continue
+                for step in [job, *job.get("steps", [])]:
+                    if "uses" in step:
+                        check_reference(step["uses"], f"{path.name}/{job_id}", permissions)
+
+        for path in (ROOT / ".github/workflows").glob("*.y*ml"):
+            check_workflow(path, {})
+
     def test_pr_checks_always_start(self):
         for name in ("build", "browser-ui"):
             triggers = workflow(name)["on"]

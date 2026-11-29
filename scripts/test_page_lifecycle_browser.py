@@ -322,6 +322,54 @@ def stream_history(context, base):
         wait_connections(context, base, 0)
 
 
+def terminal_errors(context, base):
+    page = context.new_page()
+    try:
+        # Exercise native browser WebSocket.close and check the actual server
+        # reservation while the page is still open. A permissive fake socket
+        # would accept reserved close codes which throw in the browser API.
+        cases = (
+            ("words", "message", "Invalid words response or wordlist mismatch"),
+            ("stream", "message", "UNEXPECTED STREAM FRAME"),
+            ("stream", "worker", "ANALYSIS WORKER FAILED"),
+        )
+        for view, failure, notice in cases:
+            page.goto(f"{base}/api-{view}.html?refresh=500")
+            wait_connections(context, base, 1)
+            page.wait_for_function("__lifecycle.sockets.at(-1)?.ref.deref()?.readyState === WebSocket.OPEN")
+            page.evaluate("""failure => {
+                if (failure === "worker") {
+                    __lifecycle.workers.at(-1).ref.deref().dispatchEvent(new ErrorEvent("error"));
+                } else {
+                    __lifecycle.sockets.at(-1).ref.deref().dispatchEvent(new MessageEvent("message", {data: "{}"}));
+                }
+            }""", failure)
+            wait_connections(context, base, 0)
+            status = page.locator("#stream-notice")
+            assert status.is_visible() and status.text_content() == notice
+
+        # A valid legacy JSON bytes response cannot be decoded by the compact
+        # preview worker. Keep the worker alive until it releases its socket.
+        page.goto(base + "/")
+        page.evaluate("""() => {
+            const worker = new Worker("/entropy-display-worker.js");
+            window.fixtureWorker = worker;
+            worker.onerror = event => { window.fixtureError = event.message; };
+            worker.onmessage = ({data}) => {
+                if (data.state === "error") window.fixtureError = data.text;
+            };
+            const url = new URL("/bytes?bytes=8&refresh=50&format=json", location.href);
+            url.protocol = "ws:";
+            worker.postMessage({type: "start", view: "bytes", url: url.href});
+        }""")
+        page.wait_for_function("typeof window.fixtureError === 'string'")
+        assert page.evaluate("window.fixtureError") == "Invalid preview response"
+        wait_connections(context, base, 0)
+        return {"closed_while_page_open": ["words", "stream", "analysis worker", "preview worker"]}
+    finally:
+        page.close()
+
+
 def main():
     from playwright.sync_api import sync_playwright
 
@@ -351,7 +399,8 @@ def main():
                                       for view in ("bytes", "colors")],
                     "upload": upload_history(context, base),
                     "upload_request_ownership": upload_request_ownership(context, base),
-                    "stream": stream_history(context, base)}
+                    "stream": stream_history(context, base),
+                    "terminal_errors": terminal_errors(context, base)}
                 assert not errors, errors
                 (args.artifacts / "results.json").write_text(json.dumps(results, indent=2) + "\n")
             print(f"{args.browser}: real hidden-tab release, single reattachment, BFCache upload/stream recovery and stale-event ownership passed")

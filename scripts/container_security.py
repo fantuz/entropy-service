@@ -20,8 +20,9 @@ def verify_security_reports(directory, role, image_id):
         if hashlib.sha256((directory / name).read_bytes()).hexdigest() != digest:
             raise ValueError("image-security report checksum mismatch")
     report = json.loads((directory / (role + ".vulnerabilities.json")).read_text())
-    if check_report(report, image_id):
-        raise ValueError("image has fixable HIGH/CRITICAL vulnerabilities")
+    blockers = check_report(report, image_id, role)
+    if blockers:
+        raise ValueError("image vulnerability policy failed: " + "; ".join(blockers))
     sbom = directory / (role + ".spdx.json")
     document = json.loads(sbom.read_text())
     if document.get("SPDXID") != "SPDXRef-DOCUMENT" or not document.get("spdxVersion", "").startswith("SPDX-") or not document.get("packages"):

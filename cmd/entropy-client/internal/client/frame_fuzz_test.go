@@ -50,9 +50,9 @@ func FuzzEntropyFrame(f *testing.F) {
 		defer conn.Close()
 
 		conn.SetReadLimit(512)
-		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		reader := streamReader{conn: conn, idle: time.Second}
 
-		frame, err := readStreamFrame(conn, make(chan []byte, 1), size)
+		frame, err := reader.readFrame(make(chan []byte, 1), size)
 		defer frame.Release()
 
 		valid := !text && (size == 0 || size == len(data))

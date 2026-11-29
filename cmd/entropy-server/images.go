@@ -76,18 +76,22 @@ func generatedImageHandler(d *drbg.DRBG, budget *httpRequestBudget, heatmap bool
 			return
 		}
 
-		// Allow for RGBA pixels, input bytes and PNG scratch before allocating.
-		release, ok := budget.admit(w, r, httpReservation(size*size, 16)+imagePNGWorkingMemory)
-		if !ok {
-			return
-		}
-		defer release()
+		var img *image.RGBA
 
-		img, err := renderSampleImage(d, size, heatmap)
-		if err != nil {
-			writeGenerationError(w, err, "image generation failed")
+		if r.Method != http.MethodHead {
+			// Allow for RGBA pixels, input bytes and PNG scratch before allocating.
+			release, ok := budget.admit(w, r, httpReservation(size*size, 16)+imagePNGWorkingMemory)
+			if !ok {
+				return
+			}
+			defer release()
 
-			return
+			img, err = renderSampleImage(d, size, heatmap)
+			if err != nil {
+				writeGenerationError(w, err, "image generation failed")
+
+				return
+			}
 		}
 
 		metric, palette, ageHeader := "random-image", "rgb", "X-Rng-Reseed-Age-Ms-Test"
@@ -102,6 +106,10 @@ func generatedImageHandler(d *drbg.DRBG, budget *httpRequestBudget, heatmap bool
 		w.Header().Set("X-Image-Size", strconv.Itoa(size))
 		w.Header().Set("X-Image-Palette", palette)
 		w.Header().Set(ageHeader, strconv.FormatInt(d.ReseedAge().Milliseconds(), 10))
+
+		if r.Method == http.MethodHead {
+			return
+		}
 
 		if err := writeSamplePNG(w, img, heatmap); err != nil {
 			// A PNG response may already have started; do not append an error body.
