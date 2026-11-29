@@ -367,11 +367,19 @@ readable for recovery of older validated publication runs.
 ## Image maintenance and SBOMs
 
 Every image platform is scanned with pinned Trivy before publication. The scan
-covers the final runtime and Go binaries. Fixable **HIGH/CRITICAL** findings block
-publication; complete reports retain lower-severity and currently unfixed
-findings for review. Missing/failed scans or mismatched image IDs also block
-publication. The publisher checks the report/SBOM checksums and exact image ID
-before its first registry write.
+must identify the Debian runtime and each shipped Go binary, including the
+server's health helper. Publication requires the exact tested image ID and
+blocks on fixable **HIGH/CRITICAL** findings and fixable Debian
+`ca-certificates` advisories at any severity. Complete reports retain all findings.
+
+The build and maintenance jobs also inspect the CA bundle in each final image.
+They require a readable, nonempty CA store and reject the two withdrawn root
+certificates by SHA-256 fingerprint. This catches outdated trust data even when a
+scanner assigns an unknown severity. These checks cover the packaged system
+bundle used for outbound TLS. [Debian trust-store advisory DLA-4845-1](https://www.debian.org/lts/security/2026/dla-4845)
+
+The publisher checks the report/SBOM checksums and exact image ID before its
+first registry write.
 
 Each platform image has an SPDX JSON SBOM attached as an OCI referrer, accessible
 with ORAS, for example:
