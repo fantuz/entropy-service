@@ -28,7 +28,7 @@ jobs:
       packages: write
     steps:
       - name: Checkout reviewed publication tools
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: tools
@@ -43,7 +43,7 @@ jobs:
           python3 tools/scripts/validate_release_recovery.py --repository "$GITHUB_REPOSITORY" \
             --tag "$RELEASE_TAG" --run-id "$VALIDATED_RUN"
       - name: Checkout the exact original release source
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.validation.outputs.sha }}
           fetch-depth: 0
@@ -122,11 +122,11 @@ jobs:
             --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA" --output "$RUNNER_TEMP/goreleaser-recovery.yml"
           test -z "$(git status --porcelain)"
       - name: Setup matching Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/go.mod
       - name: Publish original tag with its verified configuration
-        uses: goreleaser/goreleaser-action@v7.3.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.17.0
           workdir: source
@@ -186,7 +186,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Checkout current promotion tools
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up image indexes

@@ -52,6 +52,11 @@ Tagged publication waits for the Linux, browser, native, package, endurance,
 installer and container checks. The publisher downloads the staged inputs,
 verifies them and uploads the native packages, installer, runtime sources,
 offline OCI archives and stable aliases with a combined checksum file.
+External actions in jobs with write access, including those used by local
+composite actions, are pinned to full commit SHAs. The adjacent version
+comments identify the upstream tags. Dependabot checks the workflows and
+local composite action directories weekly.
+
 Recovery downloads modern native packages from the original validated run.
 For releases predating native staging, recovery follows the original tagged
 source workflow. [Publication workflow](../.github/workflows/release.yml)
