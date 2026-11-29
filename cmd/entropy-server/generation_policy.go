@@ -53,6 +53,7 @@ func registerGenerationRoutes(mux *http.ServeMux, root *drbg.DRBG, cfg *config.C
 	}
 	for path, handler := range outputs {
 		serve := requireFreshGenerator(root, handler)
+
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 
