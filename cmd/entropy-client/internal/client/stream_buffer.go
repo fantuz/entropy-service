@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -28,48 +30,100 @@ func (l *frameLease) release() {
 	})
 }
 
-// A validated request size avoids ReadMessage's incremental buffer growth.
-// URLs without a byte count retain the bounded, variable-size read path.
-func streamFrameSize(endpoint string) (int, error) {
+type streamSettings struct {
+	frameSize int
+	idle      time.Duration
+}
+
+// A validated request size avoids incremental buffer growth. The cadence also
+// covers slow streams, including custom endpoints with intervals above a minute.
+func parseStreamSettings(endpoint string) (streamSettings, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil {
-		return 0, err
+		return streamSettings{}, errors.New("invalid WebSocket endpoint URL")
 	}
 
-	values, present := u.Query()["bytes"]
+	query := u.Query()
+	cadence, _ := time.ParseDuration(query.Get("refresh") + "ms")
+	settings := streamSettings{idle: StreamReadTimeout(cadence, 30*time.Second)}
+
+	values, present := query["bytes"]
 	if !present {
-		return 0, nil
+		return settings, nil
 	}
 
 	if len(values) != 1 {
-		return 0, errors.New("bytes must be supplied once")
+		return streamSettings{}, errors.New("bytes must be supplied once")
 	}
 
 	n, err := strconv.Atoi(values[0])
 	if err != nil || n < 1 || n > maxEntropyBytes {
-		return 0, fmt.Errorf("bytes must be between 1 and %d", maxEntropyBytes)
+		return streamSettings{}, fmt.Errorf("bytes must be between 1 and %d", maxEntropyBytes)
 	}
 
-	return n, nil
+	settings.frameSize = n
+
+	return settings, nil
 }
 
-func readStreamFrame(conn *websocket.Conn, pool chan []byte, size int) (StreamFrame, error) {
-	if size == 0 {
-		kind, data, err := conn.ReadMessage()
-		if err == nil && kind != websocket.BinaryMessage {
-			err = errors.New("expected a binary entropy message")
-		}
-
-		return StreamFrame{Data: data}, err
+// StreamReadTimeout allows three requested frame intervals, bounded below by
+// the caller's minimum when the cadence is fast or unspecified.
+func StreamReadTimeout(cadence, minimum time.Duration) time.Duration {
+	if cadence <= minimum/3 {
+		return minimum
 	}
 
-	kind, reader, err := conn.NextReader()
+	return 3 * min(cadence, time.Duration(math.MaxInt64/3))
+}
+
+// All methods run on the WebSocket reader goroutine. Renewing before blocking
+// excludes time spent waiting for the local consumer. Reuse one deadline for a
+// short window so a fast stream doesn't reprogram the socket timer per packet.
+type streamReader struct {
+	conn    *websocket.Conn
+	idle    time.Duration
+	renewAt time.Time
+	payload io.Reader
+}
+
+func (r *streamReader) renewDeadline() error {
+	now := time.Now()
+	if now.Before(r.renewAt) {
+		return nil
+	}
+
+	r.renewAt = now.Add(min(time.Second, r.idle/10))
+
+	return r.conn.SetReadDeadline(r.renewAt.Add(r.idle))
+}
+
+func (r *streamReader) Read(p []byte) (int, error) {
+	if err := r.renewDeadline(); err != nil {
+		return 0, err
+	}
+
+	return r.payload.Read(p)
+}
+
+func (r *streamReader) readFrame(pool chan []byte, size int) (StreamFrame, error) {
+	if err := r.renewDeadline(); err != nil {
+		return StreamFrame{}, err
+	}
+
+	kind, payload, err := r.conn.NextReader()
 	if err != nil {
 		return StreamFrame{}, err
 	}
 
 	if kind != websocket.BinaryMessage {
 		return StreamFrame{}, errors.New("expected a binary entropy message")
+	}
+
+	r.payload = payload
+	if size == 0 {
+		data, err := io.ReadAll(r)
+
+		return StreamFrame{Data: data}, err
 	}
 
 	var buf []byte
@@ -80,7 +134,7 @@ func readStreamFrame(conn *websocket.Conn, pool chan []byte, size int) (StreamFr
 	}
 
 	frame := StreamFrame{Data: buf, lease: &frameLease{pool: pool, data: buf}}
-	if _, err := io.ReadFull(reader, buf); err != nil {
+	if _, err := io.ReadFull(r, buf); err != nil {
 		frame.Release()
 
 		return StreamFrame{}, err
@@ -89,7 +143,7 @@ func readStreamFrame(conn *websocket.Conn, pool chan []byte, size int) (StreamFr
 	// Consume the message boundary: extra bytes must not become the next
 	// frame, nor be silently accepted as the requested size.
 	var extra [1]byte
-	if n, err := io.ReadFull(reader, extra[:]); n != 0 || err != io.EOF {
+	if n, err := io.ReadFull(r, extra[:]); n != 0 || err != io.EOF {
 		frame.Release()
 
 		if err != nil && err != io.EOF {

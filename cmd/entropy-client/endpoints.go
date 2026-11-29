@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/url"
 	"strconv"
 
@@ -17,12 +18,12 @@ func requestEndpoints(cfg *config.Config) (string, string, error) {
 
 	u, err := url.Parse(endpoint)
 	if err != nil {
-		return "", "", err
+		return "", "", errors.New("invalid endpoint URL; check its host and escaping")
 	}
 
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return "", "", err
+		return "", "", errors.New("invalid endpoint query; check its separators and percent-encoding")
 	}
 
 	query.Set("bytes", strconv.FormatInt(cfg.Slice, 10))

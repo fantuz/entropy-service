@@ -61,6 +61,20 @@ func TestRequestEndpointsRejectMalformedInput(t *testing.T) {
 	}
 }
 
+func TestMalformedEndpointDiagnosticOmitsInput(t *testing.T) {
+	for _, mode := range []string{modePull, modeStream} {
+		for _, suffix := range []string{"/bad%path?token=sample-token", "/data?token=sample-token&label=%zz"} {
+			value := "https://user:sample-password@example.test" + suffix
+			cfg := &config.Config{Mode: mode, HTTPUrl: value, WSUrl: value}
+
+			_, _, err := requestEndpoints(cfg)
+			if err == nil || strings.Contains(err.Error(), "sample-") {
+				t.Fatal("expected a validation diagnostic without endpoint credentials")
+			}
+		}
+	}
+}
+
 func TestConfiguredEndpointRequests(t *testing.T) {
 	data := []byte{0, 1, 254, 255}
 	wantQuery := url.Values{"bytes": {"4"}, "refresh": {"50"}, "lab": {"a&b"}, "label": {"one", "two"}}

@@ -34,8 +34,17 @@ normal WebSocket completion, malformed or oversized payloads, unknown DNS
 names and configuration errors remain terminal. Changing transport or disabling
 TLS verification is never a recovery strategy.
 
-The interactive preflight remains a separate three-second check; retry
-settings apply to the **measured run**. Use `-headless` for unattended jobs.
+The measured WebSocket receiver waits for payload progress for up to three
+requested frame intervals, with a 30-second minimum and up to one second of
+timer coalescing. Each new read gets its budget after local processing.
+Incoming payload chunks renew the budget during a large transfer. Control
+frames alone do not count as entropy delivery. An inactivity timeout follows
+the ordinary bounded retry policy.
+
+Interactive preflight uses three seconds for HTTP. For WebSocket it allows
+three requested frame intervals with a three-second minimum, so the first
+scheduled sample can arrive even at slow cadences. Retry settings apply to
+the **measured run**. Use `-headless` for unattended jobs.
 Startup and the JSONL run settings record the retry policy. Retry progress is
 logged to stderr, preserving raw stdout/SSH pipes and JSONL output ownership.
 

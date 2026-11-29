@@ -39,6 +39,10 @@ var entropyHTTPClient = &http.Client{
 func checkEntropyRedirect(req *http.Request, via []*http.Request) error {
 	const secureScheme = "https"
 
+	// net/http prepares Referer from the previous URL before this callback.
+	// Entropy requests have no use for it, and its query can carry credentials.
+	req.Header.Del("Referer")
+
 	// A custom policy replaces net/http's default ten-request limit.
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
