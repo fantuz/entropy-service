@@ -6,6 +6,8 @@ import tarfile
 import tempfile
 import unittest
 
+from macos_installed_tree import unchanged_tree
+
 from build_macos_apps import (
     archive_version, bundle_info, check_deployment, check_system_libraries,
     extract_inputs, GUI, NOTICES, SCRIPTS, signature_cdhash,
@@ -52,6 +54,21 @@ class AppPackageTests(unittest.TestCase):
                 fixture(portable, **args)
                 with self.assertRaisesRegex(ValueError, match):
                     extract_inputs(portable, work / "in")
+
+    def test_installed_tree_reports_new_cache_and_modified_resource_through_alias(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            keg, alias = root / "versioned", root / "opt"
+            keg.mkdir()
+            alias.symlink_to(keg, target_is_directory=True)
+            resource = keg / "options.py"
+            resource.write_text("original")
+            with unchanged_tree(alias):
+                self.assertEqual((alias / resource.name).read_text(), "original")
+            with self.assertRaisesRegex(RuntimeError, r"__pycache__.*options\.py"):
+                with unchanged_tree(alias):
+                    (keg / "__pycache__").mkdir()
+                    resource.write_text("changed")
 
     def test_deployment_rejects_drift_and_allows_older_cli(self):
         check_deployment("12.0.0", "12", "11.6")

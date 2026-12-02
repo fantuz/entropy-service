@@ -73,7 +73,10 @@ on this CPU and is covered by the same checksum manifest. [Release downloads](ht
 
 Finder can launch the app from a different working directory than Terminal.
 Use absolute paths for TLS keys, certificates, LAB registries and exports,
-and keep those files outside the app bundle.
+and keep those files outside the app bundle. If the launcher starts inside the
+bundle, it switches to your home directory so a relative export cannot modify
+the installed app. When launched from another working directory in Terminal,
+relative paths use that directory.
 
 Each app has an ad-hoc signature that seals its executable and bundled files.
 Anyone can create an ad-hoc signature. Apple Developer ID signing and
@@ -84,6 +87,12 @@ notarization check. You can verify the integrity of the extracted apps with
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Server.app"
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Client.app"
 ```
+
+If verification reports `a sealed resource is missing or invalid`, run
+`codesign --verify --deep --strict --verbose=4` on the affected app to see
+which resource failed. Replace that app with a fresh copy extracted from the
+checksum-verified ZIP. Re-signing a damaged copy would seal its modified
+contents. Keep logs, certificates and Python cache files outside the app.
 
 To compare an individual signed executable with the release record, run
 these commands for the installed server app. The client paths use
@@ -103,7 +112,7 @@ the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
 older macOS versions also depends on Homebrew package availability.
 
 If Gatekeeper blocks the first launch, confirm the download source and
-checksum. For a verified copy that you choose to trust, try opening it once,
+checksum, and verify that the extracted app passes the signature check above. For a verified copy that you choose to trust, try opening it once,
 then use **System Settings → Privacy & Security → Open Anyway** for that app.
 Keep Gatekeeper enabled. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 

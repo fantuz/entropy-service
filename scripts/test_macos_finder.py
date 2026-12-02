@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from build_macos_apps import ARCHES, FINDER_MINIMUM, bundle_info, file_digest, verify_extracted
+from macos_installed_tree import unchanged_tree
 
 
 def app_process(app):
@@ -29,18 +30,19 @@ def app_process(app):
 def launch(app, role, window_probe, root):
     stderr = root / f"{role}.log"
     stderr.touch()
-    resource = app / "Contents/Resources/entropy-gui"
-    helper = app / "Contents/Helpers" / ("entropy-" + role)
-    expected = f"{resource} --view {role} --{role}-binary {helper}"
+    physical = app.resolve(strict=True)
+    resource = physical / "Contents/Resources/entropy-gui"
+    helpers = [base / "Contents/Helpers" / ("entropy-" + role) for base in (app, physical)]
+    expected = [f"{resource} --view {role} --{role}-binary {helper}" for helper in helpers]
     subprocess.run(["/usr/bin/open", "-n", "-a", app,
                     "--env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "--stderr", stderr], check=True)
     try:
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
-            found = app_process(app)
+            found = app_process(physical)
             if found:
                 pid, command = found
-                if expected not in command:
+                if not any(args in command for args in expected):
                     raise ValueError(f"unexpected Finder arguments for {role}: {command}")
                 # Window titles require Screen Recording permission on newer
                 # systems. Quartz exposes window ownership and geometry without it.
@@ -50,18 +52,15 @@ def launch(app, role, window_probe, root):
         else:
             raise RuntimeError(f"{role} app did not launch its packaged GTK interface: {stderr.read_text()}")
     finally:
-        found = app_process(app)
+        found = app_process(physical)
         if found:
             os.kill(found[0], signal.SIGINT)
             deadline = time.monotonic() + 8
-            while app_process(app) and time.monotonic() < deadline:
+            while app_process(physical) and time.monotonic() < deadline:
                 time.sleep(.1)
-            if app_process(app):
+            if app_process(physical):
                 os.kill(found[0], signal.SIGKILL)
                 raise RuntimeError(f"{role} Finder app did not close after SIGINT")
-    # Launch and shutdown must not invalidate sealed resources (e.g. pycache).
-    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
-    print(f"Finder opened the {role} window with its bundled CLI and the app seal survived launch.")
 
 
 def main():
@@ -94,19 +93,45 @@ def main():
         raise ValueError(f"release evidence does not match {archive}")
     with tempfile.TemporaryDirectory(prefix="Relocated Entropy apps ") as tmp:
         root = Path(tmp).resolve()
-        payload = root / "Applications"
+        # Exercise a movable installation reached through a stable directory symlink,
+        # like the opt path that points at a versioned Homebrew Cellar directory.
+        payload = root / "Installed Apps" / receipt["version"]
+        payload.mkdir(parents=True)
+        alias = root / "Current Apps"
+        alias.symlink_to(payload, target_is_directory=True)
         subprocess.run(["/usr/bin/ditto", "-x", "-k", archive, payload], check=True)
         window_probe = root / "check-window"
         source = Path(__file__).with_name("check_macos_window.swift")
         subprocess.run(["/usr/bin/xcrun", "swiftc", source, "-o", window_probe], check=True, timeout=120)
         for role in ("server", "client"):
             info = bundle_info(role, receipt["version"])
-            actual = verify_extracted(payload, role, info, ARCHES[args.arch])
+            app = alias / (info["CFBundleName"] + ".app")
+            with unchanged_tree(app):
+                actual = verify_extracted(payload, role, info, ARCHES[args.arch])
+                help_file = root / (role + "-help.txt")
+                subprocess.run(["/usr/bin/open", "-n", "-W", "--stdout", help_file, app, "--args", "--help"],
+                               check=True, timeout=35)
+                if "--view" not in help_file.read_text():
+                    raise RuntimeError(f"{app.name} did not display the packaged GUI help")
+                launch(app, role, window_probe, root)
+            for installed in (app, app.resolve(strict=True)):
+                subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4",
+                                installed], check=True)
             if receipt["bundles"][role] != info["CFBundleIdentifier"] or actual != receipt["executables"][role]:
                 raise ValueError(f"the signed {role} executables differ from the producing runner's receipt")
             print(f"{role}: verified macOS target {FINDER_MINIMUM}, launcher CDHash {actual['launcher']['cdhash']}, "
                   f"helper CDHash {actual['helper']['cdhash']}", flush=True)
-            launch(payload / (info["CFBundleName"] + ".app"), role, window_probe, root)
+            print(f"Finder help, {role} window and shutdown preserved the installed bundle.")
+
+        # Negative control on the temporary extracted copy only. Never repair or
+        # re-sign it: a modified sealed resource must fail even via the alias.
+        with (app / "Contents/Resources/entropy_gui/options.py").open("ab") as file:
+            file.write(b"\n# post-launch integrity control\n")
+        result = subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4", app],
+                                capture_output=True, text=True)
+        if result.returncode == 0:
+            raise RuntimeError("codesign accepted an edited resource in the temporary copy")
+        print("Expected rejection for altered GUI resource:", result.stderr.strip())
 
 
 if __name__ == "__main__":

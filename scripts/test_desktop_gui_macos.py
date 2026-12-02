@@ -73,6 +73,48 @@ class MacLauncherTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), [[str(entry), *arguments], True])
         self.assertFalse(self.launcher.with_name("__pycache__").exists())
 
+    def test_child_python_cannot_create_bytecode_in_bundle_via_cache_prefix(self):
+        cache = self.launcher.parent / "attempted bytecode cache"
+        self.environment.update(PYTHONPYCACHEPREFIX=str(cache), PYTHONDONTWRITEBYTECODE="")
+        self.launcher.with_name("entropy-gui").write_text(
+            "import subprocess, sys\nfrom pathlib import Path\n"
+            "subprocess.run([sys.executable, '-c', 'import local_module'], "
+            "cwd=Path(__file__).parent, check=True)\n"
+        )
+        result = self.launch("--view", "client")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(cache.exists())
+        self.assertFalse(self.launcher.with_name("__pycache__").exists())
+
+    def test_inside_bundle_cwd_moves_to_home_and_external_cwd_is_kept(self):
+        root = self.launcher.parent.parent
+        home = root / "user home"
+        home.mkdir()
+        external = root / "working folder"
+        external.mkdir()
+        installed = root / "Cellar" / "entropy-service" / "2.10.0"
+        app = installed / "Entropy Server.app"
+        resources = app / "Contents" / "Resources"
+        shutil.copytree(self.launcher.parent, resources)
+        opt = root / "opt" / "entropy-service"
+        opt.parent.mkdir()
+        opt.symlink_to(installed, target_is_directory=True)
+        alias = opt / app.name / "Contents" / "Resources"
+        (resources / "entropy-gui").write_text(
+            "from pathlib import Path\nprint(Path.cwd())\nPath('relative-output').write_bytes(b'sample')\n"
+        )
+        for start, entry, expected in ((resources, resources, home), (alias, alias, home),
+                                       (app, alias, home), (external, alias, external)):
+            with self.subTest(cwd=start, entry=entry):
+                result = subprocess.run(["/bin/sh", str(entry / self.launcher.name), "--view", "server"],
+                                        cwd=start, env=dict(self.environment, HOME=str(home)),
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(Path(result.stdout.strip()), expected.resolve())
+                self.assertEqual((expected / "relative-output").read_bytes(), b"sample")
+                (expected / "relative-output").unlink()
+                self.assertEqual(list(app.rglob("relative-output")), [])
+
     def test_versioned_python_with_cairo_bridge_is_used(self):
         candidate = self.prefix / "opt/python@3.13/bin/python3.13"
         candidate.parent.mkdir(parents=True)

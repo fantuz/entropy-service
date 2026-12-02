@@ -15,6 +15,26 @@ APPLESCRIPT
 }
 
 [ "$(uname -s)" = Darwin ] || fail 'This launcher requires macOS; use entropy-gui on Linux/Windows.'
+script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
+# Finder and Terminal use the same launcher. Relative outputs of GUI-owned
+# tools must not land among a signed app's resources, including via brew opt.
+case "$script_dir" in
+    *.app/Contents/Resources)
+        bundle=${script_dir%/Contents/Resources}
+        case "$(pwd -P)" in
+            "$bundle"|"$bundle"/*)
+                [ -n "${HOME:-}" ] && CDPATH= cd -P "$HOME" || fail 'Open the app from a writable directory outside its bundle.'
+                case "$(pwd -P)" in
+                    "$bundle"|"$bundle"/*) fail 'The working directory must be outside the app bundle.' ;;
+                esac
+                ;;
+        esac
+        ;;
+esac
+
+# -B protects this interpreter; descendants such as Python helpers inherit
+# the same policy even when a caller supplies a PYTHONPYCACHEPREFIX.
+export PYTHONDONTWRITEBYTECODE=1
 machine=$(uname -m)
 case "$machine" in
     arm64) native_brew=/opt/homebrew/bin/brew; other_brew=/usr/local/bin/brew ;;
@@ -30,7 +50,6 @@ if [ -z "$brew" ] || { [ "$brew" = "$other_brew" ] && [ -x "$native_brew" ]; }; 
 fi
 [ -x "$brew" ] || fail "Install Homebrew for $machine, then run: brew install gtk4 pygobject3"
 prefix=$("$brew" --prefix) || fail "Could not locate the Homebrew prefix using $brew --prefix."
-script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
 first_error=''
 for candidate in "$prefix/bin/python3" "$prefix"/opt/python@*/bin/python3.*; do
     [ -x "$candidate" ] || continue
