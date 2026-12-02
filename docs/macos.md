@@ -11,8 +11,8 @@ compatibility check. Choose a download or installation method below.
 | GUI windows launched from Finder | Download the Darwin GUI ZIP for your CPU and install the GTK runtime. [Finder apps](#finder-apps) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
-The v2.9.5 release and earlier releases have no Finder ZIP. Use the
-[Terminal launcher instructions](#homebrew-gui) for those versions.
+The Finder ZIPs are available from v2.10.0. Use the
+[Terminal launcher instructions](#homebrew-gui) for earlier versions.
 
 ## CLI installation
 
