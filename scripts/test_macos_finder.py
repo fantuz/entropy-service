@@ -63,6 +63,22 @@ def launch(app, role, window_probe, root):
                 raise RuntimeError(f"{role} Finder app did not close after SIGINT")
 
 
+def check_resource_working_directory(app, external):
+    resources = app / "Contents/Resources"
+    entry = resources / "entropy-gui-macos"
+    # Exercise the installed Homebrew Python and its unflagged child through
+    # the opt-like path, even with the bytecode cache pointed into the bundle.
+    environment = dict(os.environ, PYTHONPATH=str(resources), PYTHONDONTWRITEBYTECODE="",
+                       PYTHONPYCACHEPREFIX=str(resources / "unexpected-cache"))
+    probe = ("import os, subprocess, sys; print(os.getcwd()); "
+             "subprocess.run([sys.executable, '-c', 'import entropy_gui.options'], check=True)")
+    for cwd, expected in ((resources, Path.home()), (external, external)):
+        observed = subprocess.check_output([entry, "--python-check", "-c", probe], env=environment,
+                                           cwd=cwd, text=True, timeout=25)
+        if Path(observed.strip()) != expected.resolve():
+            raise ValueError(f"unexpected working directory for {app.name}: {observed.strip()}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packages", type=Path, required=True)
@@ -108,6 +124,8 @@ def main():
             app = alias / (info["CFBundleName"] + ".app")
             with unchanged_tree(app):
                 actual = verify_extracted(payload, role, info, ARCHES[args.arch])
+                if role == "server":
+                    check_resource_working_directory(app, root)
                 help_file = root / (role + "-help.txt")
                 subprocess.run(["/usr/bin/open", "-n", "-W", "--stdout", help_file, app, "--args", "--help"],
                                check=True, timeout=35)
