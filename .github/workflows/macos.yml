@@ -158,18 +158,21 @@ jobs:
       - name: Require an immutable qualified artifact ID
         run: '[[ "$ARM64_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
       - name: Download the Apple Silicon package qualified on macOS 15
+        id: delivered
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.macos.outputs.arm64_artifact_id }}
           merge-multiple: true
           path: macos-apps
       - name: Setup fixture Python
+        id: python
         uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.13'
       - name: Install and exercise the pinned Homebrew formula on Apple Silicon
         run: bash scripts/test_macos_formula.sh
       - name: Verify signatures and launch the same Finder ZIP on macOS 26
+        if: "!cancelled() && steps.delivered.outcome == 'success' && steps.python.outcome == 'success'"
         run: python3 scripts/test_macos_finder.py --packages macos-apps --os-major 26 --arch arm64 --source-sha "$GITHUB_SHA"
       - name: Qualified macOS GUI artifact ${{ needs.macos.outputs.arm64_artifact_id }}
         run: echo "Verified artifact $ARM64_ARTIFACT_ID on macOS 26"

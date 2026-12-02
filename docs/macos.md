@@ -131,7 +131,9 @@ Homebrew installs both CLI commands (`entropy-server`, `entropy-client`)
 and the two GUI launchers with their GTK dependencies. The formula downloads
 a versioned archive for the current CPU and checks its SHA-256. Run
 `brew test fantuz/entropy-service/entropy-service` to check the installed
-commands. To pick up a later formula version, use `brew update` followed by
+CLI commands and desktop launcher files. From Terminal in your Mac desktop
+session, run `entropy-server-gui --help` and `entropy-client-gui --help` to
+check that each launcher can load GTK. To pick up a later formula version, use `brew update` followed by
 `brew upgrade entropy-service`.
 
 ## Homebrew GUI
