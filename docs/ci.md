@@ -42,9 +42,12 @@ archives from the same run and verify their checksums.
 
 The Intel and Apple Silicon macOS jobs package the two Finder apps from
 those Darwin archives. Each job verifies the ad-hoc signatures after
-extracting the ZIP. The Apple Silicon ZIP also runs on macOS 26. Tagged
-publication checks each ZIP against its native qualification record, the
-source commit and the digest of its corresponding portable TAR.GZ.
+extracting the ZIP. The Apple Silicon ZIP also runs on macOS 26. On each
+CPU a separate JSON record includes the code directory hash (CDHash) and
+SHA-256 of the signed launcher and CLI for each app. Publication checks
+the ZIP, its executable bytes, the source commit and the digest of its
+corresponding portable TAR.GZ. The ZIP and JSON both appear in the release
+checksum manifest.
 Recovery for these tags reuses the qualified packages from the original run.
 Older tags keep their original asset inventory.
 

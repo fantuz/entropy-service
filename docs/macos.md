@@ -63,7 +63,9 @@ In the release's **Assets**, choose `entropy-service_<version>_darwin_arm64_gui.
 for Apple Silicon or `entropy-service_<version>_darwin_amd64_gui.zip` for Intel.
 **About This Mac** shows the chip or processor. Download `checksums.txt` from
 the same release and run `shasum -a 256` on the ZIP. Compare the result with
-the entry for that exact filename before opening it. [Release downloads](https://github.com/fantuz/entropy-service/releases)
+the entry for that exact filename before opening it. The adjacent
+`_gui.json` file records the signed launcher and CLI identities for both apps
+on this CPU and is covered by the same checksum manifest. [Release downloads](https://github.com/fantuz/entropy-service/releases)
 
 1. Install the desktop runtime with `brew install gtk4 pygobject3`. [Install Homebrew](https://brew.sh/)
 2. Double-click the ZIP in Finder and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app carries its matching CLI and can be moved independently.
@@ -82,6 +84,23 @@ notarization check. You can verify the integrity of the extracted apps with
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Server.app"
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Client.app"
 ```
+
+To compare an individual signed executable with the release record, run
+these commands for the installed server app. The client paths use
+`Entropy Client.app` and `entropy-client`.
+
+```sh
+app="/Applications/Entropy Server.app"
+for exe in "$app/Contents/MacOS/entropy-gui" "$app/Contents/Helpers/entropy-server"; do
+  codesign -d --verbose=4 "$exe" 2>&1 | grep '^CDHash='
+  shasum -a 256 "$exe"
+done
+```
+
+The Finder launcher targets macOS 12.0, the deployment target declared by
+the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
+(Intel and Apple Silicon) and macOS 26 (Apple Silicon). Installing GTK on
+older macOS versions also depends on Homebrew package availability.
 
 If Gatekeeper blocks the first launch, confirm the download source and
 checksum. For a verified copy that you choose to trust, try opening it once,

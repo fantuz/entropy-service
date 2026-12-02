@@ -19,6 +19,7 @@ from check_release_downloads import read_checksums
 GUI = Path(__file__).resolve().parents[1] / "tools/desktop-gui"
 ARCHES = {"amd64": "x86_64", "arm64": "arm64"}
 ROLES = ("server", "client")
+FINDER_MINIMUM = "12.0"  # Matches the published Darwin CLIs.
 NOTICES = ("LICENSE", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt")
 SCRIPTS = ("entropy-gui-macos", "entropy-gui")
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?"
@@ -73,13 +74,40 @@ def deployment_target(binary):
     return version[1]
 
 
-def bundle_info(role, version, minimum):
+def version_components(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,2}", value):
+        raise ValueError(f"invalid macOS version: {value!r}")
+    return tuple(map(int, (value.split(".") + ["0", "0"])[:3]))
+
+
+def check_deployment(plist_minimum, launcher_minimum, helper_minimum):
+    pinned = version_components(FINDER_MINIMUM)
+    if version_components(plist_minimum) != pinned or version_components(launcher_minimum) != pinned:
+        raise ValueError(f"Info.plist ({plist_minimum}) and Finder launcher ({launcher_minimum}) "
+                         f"must both target macOS {FINDER_MINIMUM}")
+    if version_components(helper_minimum) > pinned:
+        raise ValueError(f"CLI helper requires {helper_minimum}, above Finder target {FINDER_MINIMUM}")
+
+
+def check_system_libraries(listing):
+    # The native launcher and Go CLI link system libraries only. GTK belongs
+    # to a separate Homebrew Python process selected at launch.
+    dependencies = listing.splitlines()[1:]
+    if not dependencies:
+        raise ValueError("otool reported no linked libraries")
+    for line in dependencies:
+        path, marker, _ = line.strip().partition(" (compatibility version ")
+        if not marker or not path.startswith(("/usr/lib/", "/System/Library/")) or ".." in Path(path).parts:
+            raise ValueError(f"unexpected native library in Finder executable: {line.strip()}")
+
+
+def bundle_info(role, version):
     return {
         "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": "Entropy " + role.title(), "CFBundleExecutable": "entropy-gui",
         "CFBundleIdentifier": "org.fantuz.entropy-service." + role,
         "CFBundleVersion": version.split("-")[0], "CFBundleShortVersionString": version.split("-")[0],
-        "EntropyView": role, "LSMinimumSystemVersion": minimum, "NSHighResolutionCapable": True,
+        "EntropyView": role, "LSMinimumSystemVersion": FINDER_MINIMUM, "NSHighResolutionCapable": True,
     }
 
 
@@ -88,12 +116,23 @@ def sign(path, identifier):
            "--identifier", identifier, path)
 
 
-def verify_signature(path, identifier):
+def signature_cdhash(detail, identifier):
+    lines = detail.splitlines()
+    if "Signature=adhoc" not in lines or "Identifier=" + identifier not in lines:
+        raise ValueError(f"expected ad-hoc signature for {identifier}")
+    # codesign lists alternative CandidateCDHash and CDHashFull fields too.
+    # CDHash is the selected, 20-byte code directory identifier.
+    hashes = [line.removeprefix("CDHash=") for line in lines if line.startswith("CDHash=")]
+    if len(hashes) != 1 or not re.fullmatch("[0-9a-fA-F]{40}", hashes[0]):
+        raise ValueError(f"missing or ambiguous CDHash for {identifier}")
+    return hashes[0].lower()
+
+
+def verify_signature(path, identifier, executable=None):
     native("/usr/bin/codesign", "--verify", "--strict", path)
-    detail = subprocess.check_output(["/usr/bin/codesign", "--display", "--verbose=4", path],
-                                     stderr=subprocess.STDOUT, text=True).splitlines()
-    if "Signature=adhoc" not in detail or "Identifier=" + identifier not in detail:
-        raise ValueError(f"expected ad-hoc signature for {identifier} at {path}")
+    detail = subprocess.check_output(["/usr/bin/codesign", "--display", "--verbose=4", executable or path],
+                                     stderr=subprocess.STDOUT, text=True)
+    return signature_cdhash(detail, identifier)
 
 
 def make_bundle(root, role, inputs, launcher, info):
@@ -118,15 +157,20 @@ def verify_extracted(root, role, info, cpu):
     contents = app / "Contents"
     identifier = info["CFBundleIdentifier"]
     actual_info = json.loads(native("/usr/bin/plutil", "-convert", "json", "-o", "-", contents / "Info.plist"))
-    if actual_info != info or not (contents / "_CodeSignature/CodeResources").is_file():
-        raise ValueError(f"missing or incorrect application metadata or resource seal: {app}")
     helper = contents / "Helpers" / ("entropy-" + role)
     main = contents / "MacOS/entropy-gui"
+    check_deployment(actual_info.get("LSMinimumSystemVersion"), deployment_target(main), deployment_target(helper))
+    actual_info["LSMinimumSystemVersion"] = FINDER_MINIMUM  # Plist 12.0.0 and 12.0 are equivalent.
+    if actual_info != info or not (contents / "_CodeSignature/CodeResources").is_file():
+        raise ValueError(f"missing or incorrect application metadata or resource seal: {app}")
     for executable in (main, helper):
         if native("/usr/bin/lipo", "-archs", executable) != cpu:
             raise ValueError(f"expected thin {cpu} executable: {executable}")
-    verify_signature(helper, identifier + ".cli")
-    verify_signature(app, identifier)
+        check_system_libraries(native("/usr/bin/otool", "-L", executable))
+    executables = {
+        "launcher": {"cdhash": verify_signature(app, identifier, executable=main), "sha256": file_digest(main)},
+        "helper": {"cdhash": verify_signature(helper, identifier + ".cli"), "sha256": file_digest(helper)},
+    }
     # codesign can rewrite Mach-O load commands. Exercise the finished helper
     # just as the GTK startup inspector does, without starting any listener.
     description = json.loads(native(helper, "-describe-json"))
@@ -136,6 +180,7 @@ def verify_extracted(root, role, info, cpu):
         raise ValueError(f"relocated {app.name} did not run its packaged GUI launcher")
     # Starting Python must not add bytecode or modify the sealed resources.
     native("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
+    return executables
 
 
 def build(archive, arch, version, source_sha, output):
@@ -153,13 +198,11 @@ def build(archive, arch, version, source_sha, output):
         work = Path(temporary)
         inputs, stage = work / "portable", work / "apps"
         extract_inputs(archive, inputs)
-        targets = [deployment_target(inputs / ("entropy-" + role)) for role in ROLES]
-        minimum = max(targets, key=lambda v: tuple(map(int, v.split("."))))
         launcher = work / "launcher"
-        native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + minimum,
+        native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + FINDER_MINIMUM,
                "-Wall", "-Wextra", "-Werror", "-framework", "Foundation",
                GUI / "macos/launcher.m", "-o", launcher)
-        metadata = {role: bundle_info(role, version, minimum) for role in ROLES}
+        metadata = {role: bundle_info(role, version) for role in ROLES}
         for role, info in metadata.items():
             make_bundle(stage, role, inputs, launcher, info)
         zipped = work / (name + ".zip")
@@ -167,13 +210,12 @@ def build(archive, arch, version, source_sha, output):
         native("/usr/bin/ditto", "-c", "-k", "--norsrc", stage, zipped)
         unpacked = work / "Moved Applications"
         native("/usr/bin/ditto", "-x", "-k", zipped, unpacked)
-        for role, info in metadata.items():
-            verify_extracted(unpacked, role, info, cpu)
+        executables = {role: verify_extracted(unpacked, role, info, cpu) for role, info in metadata.items()}
         receipt = {
-            "schema": 1, "source_sha": source_sha, "version": version, "arch": arch,
+            "schema": 2, "source_sha": source_sha, "version": version, "arch": arch,
             "archive": zipped.name, "sha256": file_digest(zipped), "portable_sha256": portable_sha,
             "bundles": {role: info["CFBundleIdentifier"] for role, info in metadata.items()},
-            "signing": "adhoc",
+            "signing": "adhoc", "minimum_macos": FINDER_MINIMUM, "executables": executables,
         }
         evidence = work / (name + ".json")
         evidence.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

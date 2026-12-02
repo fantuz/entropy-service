@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import shutil
+import stat
+import zipfile
 
 from check_release_downloads import ALIASES, read_checksums
 from oci_release import names_for, regular, verify as verify_oci
@@ -61,6 +63,35 @@ def stage(dist, native, version, source_sha):
         shutil.copyfile(path, native / path.name)
 
 
+def verify_signed_executables(archive, executables):
+    """Match each macOS-reported CDHash to the exact bytes at its signed path."""
+    roles = ("client", "server")
+    if not isinstance(executables, dict) or set(executables) != set(roles):
+        raise ValueError("missing or unexpected signed macOS executable roles")
+    with zipfile.ZipFile(archive) as bundle:
+        members = {entry.filename: entry for entry in bundle.infolist()}
+        if len(members) != len(bundle.infolist()):
+            raise ValueError("duplicate macOS GUI archive members")
+        for role in roles:
+            contents = f"Entropy {role.title()}.app/Contents/"
+            paths = {"launcher": contents + "MacOS/entropy-gui", "helper": contents + "Helpers/entropy-" + role}
+            identities = executables[role]
+            if not isinstance(identities, dict) or identities.keys() != paths.keys():
+                raise ValueError("missing or unexpected signed macOS executables for " + role)
+            for kind, path in paths.items():
+                entry = members.get(path)
+                if (entry is None or not entry.file_size or entry.is_dir()
+                        or stat.S_IFMT(entry.external_attr >> 16) not in {0, stat.S_IFREG}):
+                    raise ValueError("missing or invalid signed macOS executable: " + path)
+                identity = identities[kind]
+                if (not isinstance(identity, dict) or set(identity) != {"sha256", "cdhash"}
+                        or not isinstance(identity["cdhash"], str) or not re.fullmatch("[0-9a-f]{40}", identity["cdhash"])):
+                    raise ValueError("invalid macOS CDHash evidence: " + path)
+                with bundle.open(entry) as executable:
+                    if hashlib.file_digest(executable, "sha256").hexdigest() != identity["sha256"]:
+                        raise ValueError("signed macOS executable checksum mismatch: " + path)
+
+
 def verified_macos_archive(folder, native, version, source_sha, arch):
     """Check the ad-hoc signature receipt against the staged ZIP and portable CLI archive."""
     if not re.fullmatch(VERSION_PATTERN, version) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
@@ -78,13 +109,18 @@ def verified_macos_archive(folder, native, version, source_sha, arch):
         archive_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     with portable.open("rb") as stream:
         portable_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-    expected = {"schema": 1, "source_sha": source_sha, "version": version, "arch": arch,
+    expected = {"schema": 2, "source_sha": source_sha, "version": version, "arch": arch, "minimum_macos": "12.0",
                 "archive": archive.name, "sha256": archive_hash, "portable_sha256": portable_hash,
                 "signing": "adhoc", "bundles": {"server": "org.fantuz.entropy-service.server",
                                                  "client": "org.fantuz.entropy-service.client"}}
-    if receipt.stat().st_size > 16 * 1024 or json.loads(receipt.read_text()) != expected:
+    if receipt.stat().st_size > 16 * 1024:
+        raise ValueError("oversized macOS signature evidence")
+    evidence = json.loads(receipt.read_text())
+    executables = evidence.pop("executables", None) if isinstance(evidence, dict) else None
+    if evidence != expected:
         raise ValueError("macOS GUI signature evidence does not match the staged release: " + arch)
-    return archive
+    verify_signed_executables(archive, executables)
+    return archive, receipt
 
 
 def verified_macos_apps(directory, native, version, source_sha):
@@ -92,8 +128,10 @@ def verified_macos_apps(directory, native, version, source_sha):
     if directory.is_symlink() or not directory.is_dir() or {p.name for p in directory.iterdir()} != {
             "macos-gui-" + arch for arch in MACOS_ARCHES}:
         raise ValueError("expected one macOS GUI artifact per architecture")
-    return [verified_macos_archive(directory / ("macos-gui-" + arch), native, version, source_sha, arch)
-            for arch in MACOS_ARCHES]
+    files = []
+    for arch in MACOS_ARCHES:
+        files.extend(verified_macos_archive(directory / ("macos-gui-" + arch), native, version, source_sha, arch))
+    return files
 
 
 def publication_config(files):
@@ -136,7 +174,7 @@ def main():
     prepare.add_argument("--repository", required=True)
     args = parser.parse_args()
     if args.command == "verify-macos-app":
-        archive = verified_macos_archive(args.artifacts, args.native, args.version, args.source_sha, args.arch)
+        archive, _ = verified_macos_archive(args.artifacts, args.native, args.version, args.source_sha, args.arch)
         print("Verified native macOS qualification for", archive.name)
         return
     if args.command == "stage":

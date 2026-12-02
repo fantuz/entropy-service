@@ -86,7 +86,7 @@ jobs:
             --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
           python3 scripts/native_release.py verify-macos-app --artifacts macos-apps --native macos-downloads \
             --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA"
-          python3 scripts/test_macos_finder.py --packages macos-apps --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
+          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
       - name: Install and exercise the pinned Homebrew formula on Intel
         if: inputs.full && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
@@ -168,6 +168,6 @@ jobs:
       - name: Install and exercise the pinned Homebrew formula on Apple Silicon
         run: bash scripts/test_macos_formula.sh
       - name: Verify signatures and launch the same Finder ZIP on macOS 26
-        run: python3 scripts/test_macos_finder.py --packages macos-apps --arch arm64 --source-sha "$GITHUB_SHA"
+        run: python3 scripts/test_macos_finder.py --packages macos-apps --os-major 26 --arch arm64 --source-sha "$GITHUB_SHA"
       - name: Qualified macOS GUI artifact ${{ needs.macos.outputs.arm64_artifact_id }}
         run: echo "Verified artifact $ARM64_ARTIFACT_ID on macOS 26"

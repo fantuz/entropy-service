@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Launch each relocated release app through macOS Launch Services and verify its window."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from build_macos_apps import ARCHES, FINDER_MINIMUM, bundle_info, file_digest, verify_extracted
 
 
 def app_process(app):
@@ -68,14 +69,26 @@ def main():
     parser.add_argument("--packages", type=Path, required=True)
     parser.add_argument("--arch", choices=("arm64", "amd64"), required=True)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--os-major", type=int, required=True,
+                        help="require the requested macOS generation even on a rerun")
     args = parser.parse_args()
     host = {"x86_64": "amd64", "arm64": "arm64"}.get(platform.machine())
     if sys.platform != "darwin" or args.arch != host:
         parser.error("run on the native macOS architecture of the delivered package")
+    product = subprocess.check_output(["/usr/bin/sw_vers", "-productVersion"], text=True).strip()
+    if product.split(".")[0] != str(args.os_major):
+        raise ValueError(f"this job requires macOS {args.os_major}, got {product}")
+    subprocess.run(["/usr/bin/sw_vers"], check=True)
+    print(f"Machine architecture: {platform.machine()}", flush=True)
+    for cmd in (["/usr/bin/xcodebuild", "-version"],
+                ["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-version"],
+                ["/usr/bin/xcrun", "clang", "--version"]):
+        subprocess.run(cmd, check=True)
     archive, = args.packages.glob("*_darwin_" + args.arch + "_gui.zip")
     receipt = json.loads(archive.with_suffix(".json").read_text())
-    with archive.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if receipt["schema"] != 2 or receipt["minimum_macos"] != FINDER_MINIMUM:
+        raise ValueError("a native executable identity receipt is required")
+    digest = file_digest(archive)
     if (receipt["source_sha"], receipt["arch"], receipt["archive"], receipt["sha256"]) != (
             args.source_sha, args.arch, archive.name, digest):
         raise ValueError(f"release evidence does not match {archive}")
@@ -87,9 +100,13 @@ def main():
         source = Path(__file__).with_name("check_macos_window.swift")
         subprocess.run(["/usr/bin/xcrun", "swiftc", source, "-o", window_probe], check=True, timeout=120)
         for role in ("server", "client"):
-            app = payload / ("Entropy " + role.title() + ".app")
-            subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
-            launch(app, role, window_probe, root)
+            info = bundle_info(role, receipt["version"])
+            actual = verify_extracted(payload, role, info, ARCHES[args.arch])
+            if receipt["bundles"][role] != info["CFBundleIdentifier"] or actual != receipt["executables"][role]:
+                raise ValueError(f"the signed {role} executables differ from the producing runner's receipt")
+            print(f"{role}: verified macOS target {FINDER_MINIMUM}, launcher CDHash {actual['launcher']['cdhash']}, "
+                  f"helper CDHash {actual['helper']['cdhash']}", flush=True)
+            launch(payload / (info["CFBundleName"] + ".app"), role, window_probe, root)
 
 
 if __name__ == "__main__":
