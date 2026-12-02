@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Build, seal and re-open the Finder apps from a checksummed Darwin CLI archive."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+from check_release_downloads import read_checksums
+
+GUI = Path(__file__).resolve().parents[1] / "tools/desktop-gui"
+ARCHES = {"amd64": "x86_64", "arm64": "arm64"}
+ROLES = ("server", "client")
+NOTICES = ("LICENSE", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt")
+SCRIPTS = ("entropy-gui-macos", "entropy-gui")
+VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?"
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def archive_version(archive, arch):
+    match = re.fullmatch(rf"entropy-service_({VERSION})_darwin_{arch}\.tar\.gz", archive.name)
+    if not match:
+        raise ValueError(f"expected a versioned {arch} Darwin archive, got {archive.name}")
+    return match[1]
+
+
+def extract_inputs(archive, folder):
+    """Copy only known regular inputs. No archive-controlled extraction paths."""
+    modules = {"entropy_gui/" + p.name for p in (GUI / "entropy_gui").glob("*.py")}
+    executables = {*SCRIPTS, "entropy-server", "entropy-client"}
+    missing = {*NOTICES, *executables, *modules}
+    wanted = missing.copy()
+    with tarfile.open(archive, "r:gz") as source:
+        for member in source:
+            if member.name not in wanted:
+                continue
+            if member.name not in missing or not member.isfile():
+                raise ValueError(f"duplicate or non-regular package input: {member.name}")
+            path = folder / member.name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with source.extractfile(member) as src, path.open("xb") as dst:
+                shutil.copyfileobj(src, dst)
+            path.chmod(0o755 if member.name in executables else 0o644)
+            missing.remove(member.name)
+    if missing:
+        raise ValueError("missing portable package inputs: " + ", ".join(sorted(missing)))
+
+
+def native(*args, stdin=None):
+    return subprocess.run(args, input=stdin, text=True, stdout=subprocess.PIPE,
+                          check=True, timeout=90).stdout.strip()
+
+
+def deployment_target(binary):
+    commands = native("/usr/bin/otool", "-l", binary)
+    version = re.search(r"^\s*minos\s+([0-9.]+)\s*$", commands, re.M)
+    if not version:
+        version = re.search(r"\bcmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([0-9.]+)", commands)
+    if not version:
+        raise ValueError(f"no macOS deployment target in {binary}")
+    return version[1]
+
+
+def bundle_info(role, version, minimum):
+    return {
+        "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "Entropy " + role.title(), "CFBundleExecutable": "entropy-gui",
+        "CFBundleIdentifier": "org.fantuz.entropy-service." + role,
+        "CFBundleVersion": version.split("-")[0], "CFBundleShortVersionString": version.split("-")[0],
+        "EntropyView": role, "LSMinimumSystemVersion": minimum, "NSHighResolutionCapable": True,
+    }
+
+
+def sign(path, identifier):
+    native("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none",
+           "--identifier", identifier, path)
+
+
+def verify_signature(path, identifier):
+    native("/usr/bin/codesign", "--verify", "--strict", path)
+    detail = subprocess.check_output(["/usr/bin/codesign", "--display", "--verbose=4", path],
+                                     stderr=subprocess.STDOUT, text=True).splitlines()
+    if "Signature=adhoc" not in detail or "Identifier=" + identifier not in detail:
+        raise ValueError(f"expected ad-hoc signature for {identifier} at {path}")
+
+
+def make_bundle(root, role, inputs, launcher, info):
+    contents = root / (info["CFBundleName"] + ".app") / "Contents"
+    for sub in ("MacOS", "Resources", "Helpers"):
+        (contents / sub).mkdir(parents=True)
+    native("/usr/bin/plutil", "-convert", "xml1", "-o", contents / "Info.plist", "-",
+           stdin=json.dumps(info))
+    shutil.copy2(launcher, contents / "MacOS/entropy-gui")
+    cli = "entropy-" + role
+    helper = contents / "Helpers" / cli
+    shutil.copy2(inputs / cli, helper)
+    for name in (*NOTICES, *SCRIPTS):
+        shutil.copy2(inputs / name, contents / "Resources" / name)
+    shutil.copytree(inputs / "entropy_gui", contents / "Resources/entropy_gui")
+    sign(helper, info["CFBundleIdentifier"] + ".cli")
+    sign(contents.parent, info["CFBundleIdentifier"])
+
+
+def verify_extracted(root, role, info, cpu):
+    app = root / (info["CFBundleName"] + ".app")
+    contents = app / "Contents"
+    identifier = info["CFBundleIdentifier"]
+    actual_info = json.loads(native("/usr/bin/plutil", "-convert", "json", "-o", "-", contents / "Info.plist"))
+    if actual_info != info or not (contents / "_CodeSignature/CodeResources").is_file():
+        raise ValueError(f"missing or incorrect application metadata or resource seal: {app}")
+    helper = contents / "Helpers" / ("entropy-" + role)
+    main = contents / "MacOS/entropy-gui"
+    for executable in (main, helper):
+        if native("/usr/bin/lipo", "-archs", executable) != cpu:
+            raise ValueError(f"expected thin {cpu} executable: {executable}")
+    verify_signature(helper, identifier + ".cli")
+    verify_signature(app, identifier)
+    # codesign can rewrite Mach-O load commands. Exercise the finished helper
+    # just as the GTK startup inspector does, without starting any listener.
+    description = json.loads(native(helper, "-describe-json"))
+    if description.get("role") != role or description.get("type") != "configuration":
+        raise ValueError(f"unexpected packaged CLI configuration for {role}")
+    if "--view" not in native(main, "--help"):
+        raise ValueError(f"relocated {app.name} did not run its packaged GUI launcher")
+    # Starting Python must not add bytecode or modify the sealed resources.
+    native("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
+
+
+def build(archive, arch, version, source_sha, output):
+    cpu = ARCHES[arch]
+    if sys.platform != "darwin" or platform.machine() != cpu:
+        raise ValueError(f"bundle qualification requires native macOS {cpu}")
+    if not re.fullmatch("[0-9a-f]{40}", source_sha):
+        raise ValueError("a full source commit is required")
+    portable_sha = file_digest(archive)
+    if read_checksums(archive.parent / "checksums.txt").get(archive.name) != portable_sha:
+        raise ValueError("portable archive differs from its published build checksum")
+    name = f"entropy-service_{version}_darwin_{arch}_gui"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="entropy apps ", dir=output) as temporary:
+        work = Path(temporary)
+        inputs, stage = work / "portable", work / "apps"
+        extract_inputs(archive, inputs)
+        targets = [deployment_target(inputs / ("entropy-" + role)) for role in ROLES]
+        minimum = max(targets, key=lambda v: tuple(map(int, v.split("."))))
+        launcher = work / "launcher"
+        native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + minimum,
+               "-Wall", "-Wextra", "-Werror", "-framework", "Foundation",
+               GUI / "macos/launcher.m", "-o", launcher)
+        metadata = {role: bundle_info(role, version, minimum) for role in ROLES}
+        for role, info in metadata.items():
+            make_bundle(stage, role, inputs, launcher, info)
+        zipped = work / (name + ".zip")
+        # Archive stage contents; Finder can move the two independent apps separately.
+        native("/usr/bin/ditto", "-c", "-k", "--norsrc", stage, zipped)
+        unpacked = work / "Moved Applications"
+        native("/usr/bin/ditto", "-x", "-k", zipped, unpacked)
+        for role, info in metadata.items():
+            verify_extracted(unpacked, role, info, cpu)
+        receipt = {
+            "schema": 1, "source_sha": source_sha, "version": version, "arch": arch,
+            "archive": zipped.name, "sha256": file_digest(zipped), "portable_sha256": portable_sha,
+            "bundles": {role: info["CFBundleIdentifier"] for role, info in metadata.items()},
+            "signing": "adhoc",
+        }
+        evidence = work / (name + ".json")
+        evidence.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        os.replace(zipped, output / zipped.name)
+        os.replace(evidence, output / evidence.name)
+    print(f"Verified extracted {arch} server and client apps: {receipt['sha256']}  {zipped.name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, required=True)
+    parser.add_argument("--arch", choices=ARCHES, required=True)
+    parser.add_argument("--version", help="also require the archive to match this version")
+    parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    version = archive_version(args.archive, args.arch)
+    if args.version is not None and args.version != version:
+        parser.error("portable archive version differs from --version")
+    build(args.archive.resolve(), args.arch, version, args.source_sha, args.output.resolve())
+
+
+if __name__ == "__main__":
+    main()

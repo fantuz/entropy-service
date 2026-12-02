@@ -2,7 +2,17 @@
 
 Both utilities support Intel (`darwin_amd64`) and Apple Silicon
 (`darwin_arm64`) starting with **v2.6.0**. Native CI tests macOS 15 on both
-architectures. Download the matching release archive or build from source.
+architectures. The Apple Silicon Finder package also runs through a macOS 26
+compatibility check. Choose a download or installation method below.
+
+| What you want | Installation |
+| --- | --- |
+| Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
+| GUI windows launched from Finder | Download the Darwin GUI ZIP for your CPU and install the GTK runtime. [Finder apps](#finder-apps) |
+| CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
+
+The v2.9.5 release and earlier releases have no Finder ZIP. Use the
+[Terminal launcher instructions](#homebrew-gui) for those versions.
 
 ## CLI installation
 
@@ -15,8 +25,8 @@ shasum -a 256 entropy-service_*_darwin_*.tar.gz
 ```
 
 Extract it into a directory you own. The CLI binaries need neither Go nor
-Homebrew. They are unsigned/not notarized; macOS may require explicit approval
-under System Settings → Privacy & Security. Verify the published checksum first.
+Homebrew. These binaries ship without a Developer ID signature or Apple
+notarization. Verify the published checksum before approving a first launch.
 
 For a local demonstration, run the server in one Terminal:
 
@@ -46,6 +56,55 @@ waterfall and JSONL reports are supported. Linux random-device injection
 (`-writeout`/device destinations), native Quantis/ChaosKey adapters and systemd/
 Windows Service management are unavailable on macOS. Unsupported hardware
 requests fail explicitly; they do not silently substitute an OS source.
+
+## Finder apps
+
+In the release's **Assets**, choose `entropy-service_<version>_darwin_arm64_gui.zip`
+for Apple Silicon or `entropy-service_<version>_darwin_amd64_gui.zip` for Intel.
+**About This Mac** shows the chip or processor. Download `checksums.txt` from
+the same release and run `shasum -a 256` on the ZIP. Compare the result with
+the entry for that exact filename before opening it. [Release downloads](https://github.com/fantuz/entropy-service/releases)
+
+1. Install the desktop runtime with `brew install gtk4 pygobject3`. [Install Homebrew](https://brew.sh/)
+2. Double-click the ZIP in Finder and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app carries its matching CLI and can be moved independently.
+3. Open **Entropy Server** to monitor a running server or click **Start** to launch one. Open **Entropy Client** and click **Start** to begin acquisition. For a local HTTPS server, select **Set up a self-signed certificate** in the server window and store the certificate and key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
+
+Finder can launch the app from a different working directory than Terminal.
+Use absolute paths for TLS keys, certificates, LAB registries and exports,
+and keep those files outside the app bundle.
+
+Each app has an ad-hoc signature that seals its executable and bundled files.
+Anyone can create an ad-hoc signature. Apple Developer ID signing and
+notarization would additionally provide an identified publisher and an Apple
+notarization check. You can verify the integrity of the extracted apps with
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Server.app"
+codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Client.app"
+```
+
+If Gatekeeper blocks the first launch, confirm the download source and
+checksum. For a verified copy that you choose to trust, try opening it once,
+then use **System Settings → Privacy & Security → Open Anyway** for that app.
+Keep Gatekeeper enabled. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+
+## Homebrew installation
+
+Install from the project's Homebrew tap with
+
+```sh
+brew tap fantuz/entropy-service https://github.com/fantuz/entropy-service.git
+brew install fantuz/entropy-service/entropy-service
+entropy-server-gui
+entropy-client-gui
+```
+
+Homebrew installs both CLI commands (`entropy-server`, `entropy-client`)
+and the two GUI launchers with their GTK dependencies. The formula downloads
+a versioned archive for the current CPU and checks its SHA-256. Run
+`brew test fantuz/entropy-service/entropy-service` to check the installed
+commands. To pick up a later formula version, use `brew update` followed by
+`brew upgrade entropy-service`.
 
 ## Homebrew GUI
 

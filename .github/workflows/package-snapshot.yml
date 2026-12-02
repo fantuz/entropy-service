@@ -92,6 +92,7 @@ jobs:
           compression-level: 0
           path: |
             bin/native-release/*_darwin_*.tar.gz
+            bin/native-release/metadata.json
             bin/native-release/checksums.txt
           if-no-files-found: error
           retention-days: 7

@@ -1,26 +1,61 @@
 #!/bin/sh
 # Select Homebrew's GTK-enabled Python without changing the user's PATH/Python.
 set -eu
-if [ "$(uname -s)" != Darwin ]; then
-    printf '%s\n' 'This launcher requires macOS; use entropy-gui on Linux/Windows.' >&2
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if [ "${ENTROPY_GUI_FINDER:-}" = 1 ]; then
+        /usr/bin/osascript - "$1" <<'APPLESCRIPT' || :
+on run argv
+    display alert "Entropy Service" message (item 1 of argv) as warning
+end run
+APPLESCRIPT
+    fi
     exit 2
+}
+
+[ "$(uname -s)" = Darwin ] || fail 'This launcher requires macOS; use entropy-gui on Linux/Windows.'
+machine=$(uname -m)
+case "$machine" in
+    arm64) native_brew=/opt/homebrew/bin/brew; other_brew=/usr/local/bin/brew ;;
+    x86_64) native_brew=/usr/local/bin/brew; other_brew=/opt/homebrew/bin/brew ;;
+    *) fail "Unsupported macOS architecture: $machine" ;;
+esac
+
+# Finder doesn't read shell startup files. In Terminal keep custom Homebrew
+# installations, but prefer the matching prefix when both standard ones exist.
+brew=$(command -v brew || :)
+if [ -z "$brew" ] || { [ "$brew" = "$other_brew" ] && [ -x "$native_brew" ]; }; then
+    brew=$native_brew
 fi
-if ! command -v brew >/dev/null 2>&1; then
-    printf '%s\n' 'Install Homebrew, then: brew install gtk4 pygobject3' >&2
-    exit 2
-fi
-prefix=$(brew --prefix)
+[ -x "$brew" ] || fail "Install Homebrew for $machine, then run: brew install gtk4 pygobject3"
+prefix=$("$brew" --prefix) || fail "Could not locate the Homebrew prefix using $brew --prefix."
 script_dir=$(CDPATH= cd "$(dirname "$0")" && pwd -P)
+first_error=''
 for candidate in "$prefix/bin/python3" "$prefix"/opt/python@*/bin/python3.*; do
     [ -x "$candidate" ] || continue
     case "${candidate##*/}" in python3|python3.[0-9]|python3.[0-9][0-9]) ;; *) continue ;; esac
-    if "$candidate" -c 'import gi, cairo; gi.require_version("Gtk", "4.0"); from gi.repository import Gtk' >/dev/null 2>&1; then
+    if detail=$("$candidate" -B -c '
+import platform, sys
+if platform.machine() != sys.argv[1]:
+    sys.exit(f"interpreter architecture is {platform.machine()}, expected {sys.argv[1]}")
+try:
+    import cairo, gi
+    gi.require_foreign("cairo", "Context")
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("GdkMacos", "4.0")
+    from gi.repository import Gtk, GdkMacos
+except (ImportError, OSError, ValueError) as error:
+    sys.exit(str(error))
+' "$machine" 2>&1); then
+        # Keep the signed application resources unchanged when importing GUI modules.
         if [ "${1:-}" = --python-check ]; then
             shift
-            exec "$candidate" "$@"
+            exec "$candidate" -B "$@"
         fi
-        exec "$candidate" "$script_dir/entropy-gui" "$@"
+        exec "$candidate" -B "$script_dir/entropy-gui" "$@"
     fi
+    if [ -z "$first_error" ]; then first_error="$candidate: $detail"; fi
 done
-printf '%s\n' 'No Homebrew Python with GTK 4/PyGObject found. Run: brew install gtk4 pygobject3' >&2
-exit 2
+if [ -n "$first_error" ]; then printf '%s\n' "$first_error" >&2; fi
+fail "Homebrew Python for $machine needs GTK 4, PyGObject and the Cairo bridge. In Terminal run: \"$brew\" install gtk4 pygobject3"

@@ -55,6 +55,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.validation.outputs.version }}
           SOURCE_SHA: ${{ steps.validation.outputs.sha }}
+          MACOS_ARTIFACT_IDS: ${{ steps.validation.outputs.macos_artifact_ids }}
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           test "$(cat VERSION)" = "$RELEASE_VERSION"
@@ -62,6 +63,10 @@ jobs:
             echo 'method=artifact' >> "$GITHUB_OUTPUT"
           else
             echo 'method=goreleaser' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ -f scripts/build_macos_apps.py ]]; then
+            [[ "$MACOS_ARTIFACT_IDS" =~ ^[1-9][0-9]*,[1-9][0-9]*$ ]]
+            echo 'macos_apps=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Download original tested native packages
         if: steps.packaging.outputs.method == 'artifact'
@@ -96,6 +101,14 @@ jobs:
           github-token: ${{ github.token }}
           path: source/bin/oci-release-download/container-oci-bundles
           merge-multiple: true
+      - name: Download the original tagged run's qualified macOS app archives
+        if: steps.packaging.outputs.macos_apps == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ steps.validation.outputs.macos_artifact_ids }}
+          run-id: ${{ inputs.validated_run_id }}
+          github-token: ${{ github.token }}
+          path: source/bin/macos-gui
       - name: Verify exact GUI bytes and prepare relative publication globs
         if: steps.packaging.outputs.method == 'goreleaser'
         env:
@@ -116,8 +129,14 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.validation.outputs.version }}
           SOURCE_SHA: ${{ steps.validation.outputs.sha }}
+          MACOS_APPS: ${{ steps.packaging.outputs.macos_apps }}
         run: |
+          macos_options=()
+          if [[ "$MACOS_APPS" == true ]]; then
+            macos_options=(--macos-gui bin/macos-gui)
+          fi
           python3 ../tools/scripts/native_release.py prepare --native bin/native-release --gui bin/gui-release \
+            "${macos_options[@]}" \
             --oci-artifacts bin/oci-release-download/container-oci-bundles --repository "$GITHUB_REPOSITORY" \
             --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA" --output "$RUNNER_TEMP/goreleaser-recovery.yml"
           test -z "$(git status --porcelain)"

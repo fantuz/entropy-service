@@ -16,7 +16,7 @@ import tempfile
 import time
 
 
-def prepare(directory, output):
+def prepare(directory, output, source_sha):
     arch = os.environ['MACOS_ARCH']
     actual = {'x86_64': 'amd64', 'arm64': 'arm64'}.get(platform.machine())
     assert arch == actual, (arch, actual)
@@ -24,6 +24,11 @@ def prepare(directory, output):
     assert len(archives) == 1, archives
     sums = {line.split(maxsplit=1)[1].strip(): line.split()[0] for line in (directory/'checksums.txt').read_text().splitlines()}
     archive = archives[0]
+    metadata = json.loads((directory/'metadata.json').read_text())
+    version = metadata['version']
+    assert metadata['project_name'] == 'entropy-service' and metadata['tag'] == 'v'+version, metadata
+    assert metadata['commit'] == source_sha, (metadata['commit'], source_sha)
+    assert archive.name == f'entropy-service_{version}_darwin_{arch}.tar.gz', archive.name
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == sums[archive.name]
     output.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, 'r:gz') as source:
@@ -31,6 +36,11 @@ def prepare(directory, output):
             assert not entry.name.startswith('/') and '..' not in Path(entry.name).parts
             assert entry.isfile() or entry.isdir()
         source.extractall(output, filter='data')
+    gui = Path(__file__).resolve().parents[1]/'tools/desktop-gui'
+    expected = [gui/'entropy-gui', gui/'entropy-gui-macos', *(gui/'entropy_gui').glob('*.py')]
+    for original in expected:
+        packaged = output/original.relative_to(gui)
+        assert packaged.read_bytes() == original.read_bytes(), f'GUI file differs from checkout: {packaged}'
     for role in ('server', 'client'):
         file = output/('entropy-'+role)
         assert os.access(file, os.X_OK)
@@ -111,9 +121,13 @@ def smoke(folder):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare',type=Path);parser.add_argument('--output',type=Path);parser.add_argument('--bin',type=Path)
+    parser.add_argument('--source-sha', help='expected GoReleaser source commit for --prepare')
     args=parser.parse_args()
     if sys.platform!='darwin':parser.error('Native macOS execution is required')
-    if args.prepare: prepare(args.prepare,args.output)
+    if args.prepare:
+        if not args.source_sha or not args.output:
+            parser.error('--prepare requires --source-sha and --output')
+        prepare(args.prepare, args.output, args.source_sha)
     else: smoke(args.bin.resolve())
 
 

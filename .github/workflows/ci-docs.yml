@@ -36,6 +36,8 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_check_release_downloads.py'
           python3 -m unittest discover -s scripts -p 'test_prepare_gui_release.py'
           python3 -m unittest discover -s scripts -p 'test_native_release.py'
+          python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
+          python3 -m unittest discover -s scripts -p 'test_update_homebrew_formula.py'
           python3 -m unittest discover -s scripts -p 'test_validate_release_recovery.py'
       - name: Reject tracked TLS identities and private keys
         run: |

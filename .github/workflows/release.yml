@@ -147,12 +147,26 @@ jobs:
         with:
           name: container-oci-bundles
           path: bin/oci-release
-      - name: Verify tagged native, installer and OCI assets for publication
+      - name: Require two distinct qualified macOS artifact IDs
+        id: macos-artifacts
+        env:
+          AMD64_ID: ${{ needs.macos.outputs.amd64_artifact_id }}
+          ARM64_ID: ${{ needs.macos.outputs.arm64_artifact_id }}
+        run: |
+          [[ "$AMD64_ID" =~ ^[1-9][0-9]*$ && "$ARM64_ID" =~ ^[1-9][0-9]*$ && "$AMD64_ID" != "$ARM64_ID" ]]
+          echo "ids=$AMD64_ID,$ARM64_ID" >> "$GITHUB_OUTPUT"
+      - name: Download both natively qualified macOS app archives and receipts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ steps.macos-artifacts.outputs.ids }}
+          path: bin/macos-gui
+      - name: Verify tagged native, desktop and OCI assets for publication
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
-          python3 scripts/native_release.py prepare --native bin/native-release --gui bin/gui-release --oci-artifacts bin/oci-release --repository "$GITHUB_REPOSITORY" \
+          python3 scripts/native_release.py prepare --native bin/native-release --gui bin/gui-release --macos-gui bin/macos-gui \
+            --oci-artifacts bin/oci-release --repository "$GITHUB_REPOSITORY" \
             --version "${RELEASE_TAG#v}" --source-sha "$SOURCE_SHA" --output "$RUNNER_TEMP/goreleaser-release.yml"
       - name: Select curated release notes when available
         id: release-notes

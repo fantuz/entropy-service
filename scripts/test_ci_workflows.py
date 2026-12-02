@@ -174,6 +174,24 @@ class WorkflowContracts(unittest.TestCase):
         self.assertTrue(any(s.get("with", {}).get("name") == "native-release-payloads" for s in release))
         self.assertTrue(any("scripts/native_release.py prepare --native bin/native-release" in s.get("run", "") for s in release))
 
+    def test_macos_compatibility_and_publisher_use_qualified_artifact_ids(self):
+        mac = workflow("macos")["jobs"]
+        compatibility = mac["compatibility"]
+        self.assertEqual("macos-26", compatibility["runs-on"])
+        self.assertEqual("macos", compatibility["needs"])
+        download = next(s["with"] for s in compatibility["steps"]
+                        if s.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual("${{ needs.macos.outputs.arm64_artifact_id }}", download["artifact-ids"])
+        self.assertEqual("true", download["merge-multiple"])
+        self.assertTrue(any("test_macos_finder.py" in s.get("run", "") for s in compatibility["steps"]))
+
+        publishing = workflow("release")["jobs"]["release"]["steps"]
+        ids = next(s for s in publishing if s.get("id") == "macos-artifacts")
+        self.assertEqual({"${{ needs.macos.outputs.amd64_artifact_id }}",
+                          "${{ needs.macos.outputs.arm64_artifact_id }}"}, set(ids["env"].values()))
+        download = next(s["with"] for s in publishing if s.get("with", {}).get("path") == "bin/macos-gui")
+        self.assertEqual("${{ steps.macos-artifacts.outputs.ids }}", download["artifact-ids"])
+
     def test_windows_installer_qualifications_share_one_verified_executable(self):
         jobs = workflow("windows-gui-installer")["jobs"]
         build = jobs["build"]

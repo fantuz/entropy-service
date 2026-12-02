@@ -40,6 +40,27 @@ publication configuration with uploads disabled. The systemd tests install
 the staged amd64 DEB. Native Windows and macOS jobs consume the staged
 archives from the same run and verify their checksums.
 
+The Intel and Apple Silicon macOS jobs package the two Finder apps from
+those Darwin archives. Each job verifies the ad-hoc signatures after
+extracting the ZIP. The Apple Silicon ZIP also runs on macOS 26. Tagged
+publication checks each ZIP against its native qualification record, the
+source commit and the digest of its corresponding portable TAR.GZ.
+Recovery for these tags reuses the qualified packages from the original run.
+Older tags keep their original asset inventory.
+
+After a stable release is public, refresh the Homebrew formula in a follow-up
+PR. For example, for tag `v2.9.5` run
+
+```sh
+python3 scripts/update_homebrew_formula.py v2.9.5 --write
+git diff -- Formula/entropy-service.rb
+python3 scripts/update_homebrew_formula.py v2.9.5
+```
+
+The updater checks both Darwin archive digests against the release API and
+the published checksum file. The formula can continue installing the
+previous stable release while the next tag is being built.
+
 The Windows GUI installer has a separate build because its server supports
 selective installation of web interface locales. One job builds the setup
 executable and records its SHA-256. Two fresh Windows runners download that
@@ -50,7 +71,7 @@ artifact, so neither test runner has to download the source ZIP.
 
 Tagged publication waits for the Linux, browser, native, package, endurance,
 installer and container checks. The publisher downloads the staged inputs,
-verifies them and uploads the native packages, installer, runtime sources,
+verifies them and uploads the native packages, macOS GUI ZIPs, Windows installer, runtime sources,
 offline OCI archives and stable aliases with a combined checksum file.
 External actions in jobs with write access, including those used by local
 composite actions, are pinned to full commit SHAs. The adjacent version

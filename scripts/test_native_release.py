@@ -2,12 +2,14 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
 import yaml
 
-from native_release import native_assets, publication_config, stage, verify_native
+from native_release import native_assets, publication_config, stage, verified_macos_apps, verify_native
 
 
 class NativeReleaseTests(unittest.TestCase):
@@ -50,6 +52,74 @@ class NativeReleaseTests(unittest.TestCase):
             verify_native(self.native, self.version, "e" * 40, staged=True)
         with self.assertRaisesRegex(ValueError, "metadata"):
             verify_native(self.native, self.version + "-SNAPSHOT", self.sha, staged=True)
+
+    def macos_fixtures(self):
+        directory = self.root / "macos-gui"
+        files = self.verify()
+        for arch in ("amd64", "arm64"):
+            folder = directory / ("macos-gui-" + arch)
+            folder.mkdir(parents=True)
+            stem = f"entropy-service_{self.version}_darwin_{arch}"
+            archive = folder / (stem + "_gui.zip")
+            archive.write_bytes(("native fixture " + arch).encode())
+            receipt = {
+                "schema": 1, "source_sha": self.sha, "version": self.version, "arch": arch,
+                "archive": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                "portable_sha256": hashlib.sha256(files[stem + ".tar.gz"].read_bytes()).hexdigest(),
+                "signing": "adhoc", "bundles": {"server": "org.fantuz.entropy-service.server",
+                                                "client": "org.fantuz.entropy-service.client"},
+            }
+            archive.with_suffix(".json").write_text(json.dumps(receipt))
+        return directory
+
+    def test_macos_publication_includes_both_exact_zips_in_checksums(self):
+        directory = self.macos_fixtures()
+        archives = verified_macos_apps(directory, self.native, self.version, self.sha)
+        files = self.verify()
+        files.update({p.name: p for p in archives})
+        config = yaml.safe_load(publication_config(files))
+        self.assertEqual(config["release"]["extra_files"], config["checksum"]["extra_files"])
+        self.assertEqual({p.name for p in archives}, {
+            f"entropy-service_{self.version}_darwin_{arch}_gui.zip" for arch in ("amd64", "arm64")})
+        self.assertEqual({a["name_template"] for a in config["checksum"]["extra_files"]}, set(files))
+
+    def test_native_runner_exercises_the_receipt_check_before_upload(self):
+        directory = self.macos_fixtures()
+        command = [sys.executable, "scripts/native_release.py", "verify-macos-app",
+                   "--artifacts", str(directory / "macos-gui-arm64"), "--arch", "arm64",
+                   "--native", str(self.native), "--version", self.version, "--source-sha", self.sha]
+        check = subprocess.run(command, capture_output=True, text=True, check=True)
+        self.assertIn("_darwin_arm64_gui.zip", check.stdout)
+        (self.native / f"entropy-service_{self.version}_darwin_arm64.tar.gz").write_bytes(b"different portable build")
+        check = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(0, check.returncode)
+        self.assertIn("signature evidence", check.stderr)
+
+    def test_macos_rejects_incorrect_signature_or_input_evidence(self):
+        directory = self.macos_fixtures()
+        path = next((directory / "macos-gui-arm64").glob("*.json"))
+        receipt = json.loads(path.read_text())
+        for field, value in (("source_sha", "a" * 40), ("version", "2.9.0"), ("arch", "amd64"),
+                             ("archive", "other.zip"), ("sha256", "0" * 64), ("portable_sha256", "b" * 64),
+                             ("signing", "unverified"), ("bundles", {"client": "org.fantuz.entropy-service.client"})):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "signature evidence"):
+                path.write_text(json.dumps({**receipt, field: value}))
+                verified_macos_apps(directory, self.native, self.version, self.sha)
+        path.write_text(json.dumps(receipt))
+        path.with_suffix(".zip").write_bytes(b"altered after qualification")
+        with self.assertRaisesRegex(ValueError, "signature evidence"):
+            verified_macos_apps(directory, self.native, self.version, self.sha)
+
+    def test_macos_requires_both_immutable_artifact_directories(self):
+        directory = self.macos_fixtures()
+        folder = directory / "macos-gui-arm64"
+        moved = self.root / "old-artifact"
+        folder.rename(moved)
+        with self.assertRaisesRegex(ValueError, "per architecture"):
+            verified_macos_apps(directory, self.native, self.version, self.sha)
+        folder.symlink_to(moved, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            verified_macos_apps(directory, self.native, self.version, self.sha)
 
     def test_payload_corruption_rejected(self):
         (self.native / next(iter(self.files.values()))).write_text("different")

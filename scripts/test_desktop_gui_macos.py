@@ -1,7 +1,8 @@
-"""Check Homebrew interpreter selection and intact argv without requiring macOS."""
+"""Check native Homebrew selection, dependency feedback and intact GUI arguments."""
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -9,35 +10,113 @@ import tempfile
 import unittest
 
 
-@unittest.skipIf(sys.platform=='win32', 'POSIX launcher fixture')
+LAUNCHER = Path(__file__).resolve().parents[1] / "tools/desktop-gui/entropy-gui-macos"
+
+
+@unittest.skipIf(sys.platform == "win32", "POSIX launcher fixture")
 class MacLauncherTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="entropy launcher ")
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        commands = root / "commands"
+        self.prefix = root / "Homebrew prefix"
+        app = root / "GUI source"
+        bindings = root / "bindings"
+        for directory in [commands, self.prefix / "bin", app, bindings / "gi"]:
+            directory.mkdir(parents=True)
+
+        self.launcher = app / "entropy-gui-macos"
+        shutil.copyfile(LAUNCHER, self.launcher)
+        (app / "entropy-gui").write_text(
+            "import json, sys\nimport local_module\n"
+            "print(json.dumps([sys.argv, sys.dont_write_bytecode]))\n"
+        )
+        (app / "local_module.py").touch()
+        self.python = self.prefix / "bin/python3"
+        self.python.symlink_to(sys.executable)
+
+        (commands / "uname").write_text(
+            '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo "$TEST_MACHINE" ;; esac\n'
+        )
+        (commands / "brew").write_text('#!/bin/sh\necho "$TEST_BREW_PREFIX"\n')
+        for command in commands.iterdir():
+            command.chmod(0o755)
+        # Model Apple's machine names even on Linux ARM hosts (which report aarch64).
+        (bindings / "platform.py").write_text(
+            'import os\ndef machine(): return os.environ["TEST_PYTHON_MACHINE"]\n'
+        )
+        (bindings / "gi/__init__.py").write_text(
+            'import os\n'
+            'def require_foreign(namespace, symbol):\n'
+            '    assert (namespace, symbol) == ("cairo", "Context")\n'
+            '    if os.environ.get("MISSING_BRIDGE"):\n'
+            '        raise ImportError("Cairo converter missing")\n'
+            'def require_version(namespace, version):\n'
+            '    assert (namespace, version) in (("Gtk", "4.0"), ("GdkMacos", "4.0"))\n'
+        )
+        (bindings / "gi/repository.py").write_text("Gtk = GdkMacos = object()\n")
+        (bindings / "cairo.py").touch()
+        self.environment = dict(os.environ, PATH=str(commands) + os.pathsep + os.defpath,
+                                TEST_BREW_PREFIX=str(self.prefix), TEST_MACHINE="arm64", TEST_PYTHON_MACHINE="arm64",
+                                PYTHONPATH=str(bindings), ENTROPY_GUI_FINDER="")
+
+    def launch(self, *args):
+        return subprocess.run(["/bin/sh", str(self.launcher), *args], env=self.environment,
+                              capture_output=True, text=True, timeout=10)
+
     def test_homebrew_python_and_paths_with_spaces_preserve_arguments(self):
-        with tempfile.TemporaryDirectory(prefix='entropy launcher ') as directory:
-            root=Path(directory); commands=root/'commands'; commands.mkdir()
-            prefix=root/'Homebrew prefix'; (prefix/'bin').mkdir(parents=True)
-            app=root/'GUI source'; app.mkdir()
-            launcher=app/'entropy-gui-macos'
-            shutil.copyfile(Path(__file__).resolve().parents[1]/'tools/desktop-gui/entropy-gui-macos',launcher)
-            log=root/'arguments.json'
-            (commands/'uname').write_text("#!/bin/sh\nprintf '%s\\n' Darwin\n")
-            (commands/'brew').write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_BREW_PREFIX"\n')
-            candidate=prefix/'bin/python3'
-            candidate.write_text('#!'+sys.executable+'\nimport json,sys\nfrom pathlib import Path\n'
-                                 'if sys.argv[1]=="-c": raise SystemExit(0)\n'
-                                 'Path('+repr(str(log))+').write_text(json.dumps(sys.argv[1:]))\n')
-            for file in [commands/'uname', commands/'brew',candidate]:file.chmod(0o700)
-            arguments=['--view','server','--server-binary','/a path/server','--','-http=127.0.0.1:8080']
-            result=subprocess.run(['/bin/sh',str(launcher),*arguments],env=dict(os.environ,PATH=str(commands)+os.pathsep+os.defpath,
-                                   TEST_BREW_PREFIX=str(prefix)),capture_output=True,timeout=5)
-            self.assertEqual(result.returncode,0,result.stderr)
-            self.assertEqual(json.loads(log.read_text()),[str((app/'entropy-gui').resolve()),*arguments])
+        arguments = ["--view", "server", "--server-binary", "/a path/server", "--", "-http=127.0.0.1:8080"]
+        result = self.launch(*arguments)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [[str(self.launcher.with_name("entropy-gui")), *arguments], True])
+        self.assertFalse(self.launcher.with_name("__pycache__").exists())
 
+    def test_versioned_python_with_cairo_bridge_is_used(self):
+        candidate = self.prefix / "opt/python@3.13/bin/python3.13"
+        candidate.parent.mkdir(parents=True)
+        self.python.unlink()
+        self.python.write_text("#!/bin/sh\nexit 1\n")
+        self.python.chmod(0o755)
+        candidate.symlink_to(sys.executable)
+        result = self.launch("--python-check", "-c", "import sys; print(sys.executable)")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(candidate))
+
+    def test_missing_gi_cairo_bridge_is_reported_before_gui_start(self):
+        self.environment["MISSING_BRIDGE"] = "1"
+        result = self.launch("--view", "client")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Cairo converter missing", result.stderr)
+        self.assertIn("install gtk4 pygobject3", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_incompatible_interpreter_architecture_fails_with_reason(self):
+        self.environment["TEST_PYTHON_MACHINE"] = "x86_64"
+        result = self.launch("--view", "server")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("interpreter architecture", result.stderr)
+        self.assertIn(self.environment["TEST_MACHINE"], result.stderr)
+
+
+class NativeLauncherTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "requires a native Homebrew installation")
+    def test_finder_path_discovers_native_homebrew(self):
+        default = Path("/opt/homebrew" if platform.machine() == "arm64" else "/usr/local")
+        if not (default / "opt/pygobject3").is_dir() or not (default / "opt/gtk4").is_dir():
+            self.skipTest("native Homebrew GTK is not installed at its standard prefix")
+        environment = dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin")
+        result = subprocess.run([str(LAUNCHER), "--python-check", "-c", "import sys; print(sys.executable)"],
+                                env=environment, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(Path(result.stdout.strip()).resolve().is_relative_to(default.resolve()), result.stdout)
+
+    @unittest.skipIf(sys.platform in ("darwin", "win32"), "POSIX non-macOS host")
     def test_non_macos_failure_is_actionable(self):
-        if sys.platform=='darwin':self.skipTest('checks unsupported host')
-        launcher=Path(__file__).resolve().parents[1]/'tools/desktop-gui/entropy-gui-macos'
-        result=subprocess.run(['/bin/sh',str(launcher)],capture_output=True,timeout=5)
-        self.assertEqual(result.returncode,2)
-        self.assertIn(b'requires macOS',result.stderr)
+        result = subprocess.run(["/bin/sh", str(LAUNCHER)], capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"requires macOS", result.stderr)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == "__main__":
+    unittest.main()

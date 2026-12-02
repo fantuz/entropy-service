@@ -12,9 +12,13 @@ from oci_release import names_for, regular, verify as verify_oci
 from prepare_gui_release import verify_artifacts
 
 
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"
+MACOS_ARCHES = ("amd64", "arm64")
+
+
 def native_assets(version):
     """Map every public native asset name, including stable aliases, to its file."""
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", version):
+    if not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError("invalid native package version")
     aliases = {name: template.replace("{{ .Version }}", version) for name, template in ALIASES.items()}
     canonical = set(aliases.values())
@@ -57,6 +61,41 @@ def stage(dist, native, version, source_sha):
         shutil.copyfile(path, native / path.name)
 
 
+def verified_macos_archive(folder, native, version, source_sha, arch):
+    """Check the ad-hoc signature receipt against the staged ZIP and portable CLI archive."""
+    if not re.fullmatch(VERSION_PATTERN, version) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
+        raise ValueError("invalid macOS qualification identity")
+    stem = f"entropy-service_{version}_darwin_{arch}"
+    archive = folder / (stem + "_gui.zip")
+    receipt = archive.with_suffix(".json")
+    if folder.is_symlink() or not folder.is_dir() or {p.name for p in folder.iterdir()} != {archive.name, receipt.name}:
+        raise ValueError("unexpected macOS GUI artifact inventory: " + arch)
+    regular(archive)
+    regular(receipt)
+    portable = native / (stem + ".tar.gz")
+    regular(portable)
+    with archive.open("rb") as stream:
+        archive_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    with portable.open("rb") as stream:
+        portable_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+    expected = {"schema": 1, "source_sha": source_sha, "version": version, "arch": arch,
+                "archive": archive.name, "sha256": archive_hash, "portable_sha256": portable_hash,
+                "signing": "adhoc", "bundles": {"server": "org.fantuz.entropy-service.server",
+                                                 "client": "org.fantuz.entropy-service.client"}}
+    if receipt.stat().st_size > 16 * 1024 or json.loads(receipt.read_text()) != expected:
+        raise ValueError("macOS GUI signature evidence does not match the staged release: " + arch)
+    return archive
+
+
+def verified_macos_apps(directory, native, version, source_sha):
+    """Require both immutable artifacts, preserving their original names."""
+    if directory.is_symlink() or not directory.is_dir() or {p.name for p in directory.iterdir()} != {
+            "macos-gui-" + arch for arch in MACOS_ARCHES}:
+        raise ValueError("expected one macOS GUI artifact per architecture")
+    return [verified_macos_archive(directory / ("macos-gui-" + arch), native, version, source_sha, arch)
+            for arch in MACOS_ARCHES]
+
+
 def publication_config(files):
     # GoReleaser globs are relative to its working directory. Keep staged inputs
     # outside the clean output directory and reference alias bytes in place.
@@ -82,22 +121,35 @@ def main():
     stage_parser.add_argument("--dist", type=Path, default=Path("dist"))
     rehearse = commands.add_parser("rehearse", help="prepare a native-only configuration for a CI dry run")
     prepare = commands.add_parser("prepare", help="verify native, GUI and OCI payloads for publication")
-    for command in (stage_parser, rehearse, prepare):
+    macos = commands.add_parser("verify-macos-app", help="rehearse publication checks on one native runner")
+    macos.add_argument("--artifacts", type=Path, required=True)
+    macos.add_argument("--arch", choices=MACOS_ARCHES, required=True)
+    for command in (stage_parser, rehearse, prepare, macos):
         command.add_argument("--native", type=Path, required=True)
         command.add_argument("--version", required=True)
         command.add_argument("--source-sha", required=True)
     for command in (rehearse, prepare):
         command.add_argument("--output", type=Path, required=True)
     prepare.add_argument("--gui", type=Path, required=True)
+    prepare.add_argument("--macos-gui", type=Path, help="native macOS ZIPs and qualification receipts")
     prepare.add_argument("--oci-artifacts", type=Path, required=True)
     prepare.add_argument("--repository", required=True)
     args = parser.parse_args()
+    if args.command == "verify-macos-app":
+        archive = verified_macos_archive(args.artifacts, args.native, args.version, args.source_sha, args.arch)
+        print("Verified native macOS qualification for", archive.name)
+        return
     if args.command == "stage":
         stage(args.dist, args.native, args.version, args.source_sha)
         return
     files = verify_native(args.native, args.version, args.source_sha, staged=True)
     if args.command == "prepare":
         gui_files = verify_artifacts(args.gui, args.version, args.source_sha)
+        if args.macos_gui is not None:
+            gui_files.extend(verified_macos_apps(args.macos_gui, args.native, args.version, args.source_sha))
+        elif Path("scripts/build_macos_apps.py").is_file():
+            # Recovery also uses this tool in older tagged source checkouts.
+            parser.error("--macos-gui is required for releases with Finder apps")
         verify_oci(args.oci_artifacts, args.source_sha, args.version, args.repository)
         for path in gui_files + [args.oci_artifacts / name for name in names_for(args.version).values()]:
             files[path.name] = path

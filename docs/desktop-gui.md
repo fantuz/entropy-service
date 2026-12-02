@@ -60,6 +60,13 @@ exit. A new window starts with the default layout. Resizing changes display
 space, not acquisition settings, sample contents or the bounded waterfall
 history. Adjustable panels are available from v2.8.1.
 
+## macOS desktop installation
+
+Use **Entropy Server.app** and **Entropy Client.app** from the macOS GUI ZIP
+when it is available in your release. Homebrew also provides
+`entropy-server-gui` and `entropy-client-gui` through the project tap.
+[macOS installation and first launch](macos.md)
+
 ## Portable archives
 
 From v2.9.3, extract the entire Linux or macOS TAR.GZ or Windows ZIP for your
