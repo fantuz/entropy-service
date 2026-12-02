@@ -40,6 +40,7 @@ jobs:
       MACOS_ARCH: ${{ matrix.arch }}
     steps:
       - name: Checkout matching source
+        id: checkout
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -78,8 +79,9 @@ jobs:
           bundle="$RUNNER_TEMP/Entropy portable binaries"
           "$bundle/entropy-gui-macos" --view client --help
           "$bundle/entropy-gui-macos" --python-check scripts/test_macos_gui.py --bin "$bundle" --artifacts macos-gui-artifacts
+      # A failure in the source GUI tests must still leave a native package result.
       - name: Build and test the relocated Finder apps
-        if: inputs.full
+        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && steps.bindings.outcome == 'success'
         run: |
           python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
           python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
@@ -88,7 +90,7 @@ jobs:
             --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA"
           python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
       - name: Install and exercise the pinned Homebrew formula on Intel
-        if: inputs.full && matrix.arch == 'amd64'
+        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
       - name: Test native Go code with race detector
         if: (inputs.full)
@@ -143,7 +145,7 @@ jobs:
   compatibility:
     name: macOS 26 (arm64) package compatibility
     needs: macos
-    if: inputs.full
+    if: inputs.full && !cancelled() && (needs.macos.result == 'success' || needs.macos.outputs.arm64_artifact_id != '')
     runs-on: macos-26
     timeout-minutes: 15
     env:

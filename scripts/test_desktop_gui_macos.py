@@ -69,7 +69,8 @@ class MacLauncherTests(unittest.TestCase):
         arguments = ["--view", "server", "--server-binary", "/a path/server", "--", "-http=127.0.0.1:8080"]
         result = self.launch(*arguments)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout), [[str(self.launcher.with_name("entropy-gui")), *arguments], True])
+        entry = self.launcher.with_name("entropy-gui").resolve()
+        self.assertEqual(json.loads(result.stdout), [[str(entry), *arguments], True])
         self.assertFalse(self.launcher.with_name("__pycache__").exists())
 
     def test_versioned_python_with_cairo_bridge_is_used(self):
@@ -78,10 +79,14 @@ class MacLauncherTests(unittest.TestCase):
         self.python.unlink()
         self.python.write_text("#!/bin/sh\nexit 1\n")
         self.python.chmod(0o755)
-        candidate.symlink_to(sys.executable)
-        result = self.launch("--python-check", "-c", "import sys; print(sys.executable)")
+        # Framework Python may report its original executable after a symlink
+        # launch. Record the selected shell entry before handing it the probe.
+        candidate.write_text('#!/bin/sh\nexport TEST_SELECTED="$0"\nexec "$TEST_HOST_PYTHON" "$@"\n')
+        candidate.chmod(0o755)
+        self.environment["TEST_HOST_PYTHON"] = sys.executable
+        result = self.launch("--python-check", "-c", 'import os; print(os.environ["TEST_SELECTED"])')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), str(candidate))
+        self.assertTrue(candidate.samefile(result.stdout.strip()), result.stdout)
 
     def test_missing_gi_cairo_bridge_is_reported_before_gui_start(self):
         self.environment["MISSING_BRIDGE"] = "1"
