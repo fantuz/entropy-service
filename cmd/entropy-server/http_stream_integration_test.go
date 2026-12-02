@@ -21,7 +21,7 @@ func TestStreamingRoutesAndBudgetRelease(t *testing.T) {
 	d := observableTestDRBG(t)
 
 	for _, endpoint := range []string{"/v1/data/random", "/v1/data/test"} {
-		for _, count := range []int{1, 32768, 32769, 2 << 20} {
+		for _, count := range []int{1, 32768, 32769, 2 << 20, 32 << 20} {
 			t.Run(endpoint+"/"+strconv.Itoa(count), func(t *testing.T) {
 				budget := newHTTPRequestBudget(8, 64<<20)
 
@@ -34,6 +34,7 @@ func TestStreamingRoutesAndBudgetRelease(t *testing.T) {
 				}
 
 				w := httptest.NewRecorder()
+				w.Body.Grow(count)
 				handler(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"?bytes="+strconv.Itoa(count), nil))
 
 				if w.Code != http.StatusOK || w.Body.Len() != count || w.Header().Get("Content-Length") != strconv.Itoa(count) ||
