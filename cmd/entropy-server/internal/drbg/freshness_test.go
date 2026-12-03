@@ -11,14 +11,14 @@ import (
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/metrics"
 )
 
+// ageTestSeed backdates the last successful reseed the way a writer would:
+// under mu, republishing the gate that descendants read without a lock.
 func ageTestSeed(d *DRBG, age time.Duration) {
-	d.policyMu.Lock()
-	defer d.policyMu.Unlock()
-
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	d.Reseeded = time.Now().Add(-age)
+	d.notifyGenerationLocked()
 }
 
 func requireSeedDenied(t *testing.T, reader io.Reader) {

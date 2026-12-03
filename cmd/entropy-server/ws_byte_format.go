@@ -42,21 +42,67 @@ func parseByteFrameFormat(query url.Values) (byteFrameFormat, error) {
 	return "", errors.New("format must be supplied once as json, compact, preview or hash")
 }
 
-func writeByteFrame(conn *websocket.Conn, data []byte, format byteFrameFormat) error {
+// JSON text is produced in small pieces. jsonScratchBytes is the encoder's own
+// buffer; jsonWriteBufferBytes is the connection's WebSocket write buffer, at
+// least half the scratch so that gorilla copies each flush into it and sends
+// whole fragments. A write of more than twice the write buffer bypasses it and
+// allocates twice per fragment. Both buffers live as long as the connection
+// and are covered by wsJSONEncodeMemory.
+const (
+	jsonScratchBytes     = 16 << 10
+	jsonWriteBufferBytes = 32 << 10
+)
+
+// byteFrameEncoder encodes the frames of one connection. It keeps the JSON
+// scratch for the life of that connection, so a stream allocates nothing per
+// frame that depends on the sample size. The scratch is never pooled or shared
+// between connections.
+type byteFrameEncoder struct {
+	format byteFrameFormat
+	json   *bufio.Writer
+}
+
+func newByteFrameEncoder(format byteFrameFormat) *byteFrameEncoder {
+	encoder := &byteFrameEncoder{format: format}
+	if format == byteFrameJSON {
+		encoder.json = bufio.NewWriterSize(nil, jsonScratchBytes)
+	}
+
+	return encoder
+}
+
+// byteFrameUpgrader selects the WebSocket write buffer for a format: JSON
+// streams batch their text in it, the other formats write each sample through.
+func byteFrameUpgrader(format byteFrameFormat) *websocket.Upgrader {
+	if format == byteFrameJSON {
+		return &jsonFrameUpgrader
+	}
+
+	return &upgrader
+}
+
+var jsonFrameUpgrader = websocket.Upgrader{WriteBufferSize: jsonWriteBufferBytes}
+
+func writeByteFrame(conn *websocket.Conn, data []byte, encoder *byteFrameEncoder) error {
 	kind := websocket.TextMessage
-	if format == byteFrameCompact || format == byteFramePreview {
+	if encoder.format == byteFrameCompact || encoder.format == byteFramePreview {
 		kind = websocket.BinaryMessage
 	}
 
 	return writeObservedPayload(conn, kind, func(w io.Writer) error {
-		return encodeByteFrame(w, data, format)
+		return encoder.encode(w, data)
 	})
 }
 
+// encodeByteFrame encodes a single frame with scratch of its own.
 func encodeByteFrame(w io.Writer, data []byte, format byteFrameFormat) error {
+	return newByteFrameEncoder(format).encode(w, data)
+}
+
+func (e *byteFrameEncoder) encode(w io.Writer, data []byte) error {
 	digest := sha256.Sum256(data)
 
-	switch format {
+	switch e.format {
 	case byteFramePreview:
 		// Preview v1: full sample length (big endian), its digest, then its prefix.
 		var frame [previewHeaderBytes + previewPrefixBytes]byte
@@ -83,7 +129,10 @@ func encodeByteFrame(w io.Writer, data []byte, format byteFrameFormat) error {
 			Bytes int    `json:"bytes"`
 		}{Hash: hex.EncodeToString(digest[:]), Bytes: len(data)})
 	case byteFrameJSON:
-		return writeByteFrameJSON(w, data, digest)
+		e.json.Reset(w)
+		defer e.json.Reset(nil) // Do not retain the message writer.
+
+		return writeByteFrameJSON(e.json, data, digest)
 	default:
 		return errors.New("unsupported byte frame format")
 	}
@@ -91,37 +140,60 @@ func encodeByteFrame(w io.Writer, data []byte, format byteFrameFormat) error {
 
 // Hex, standard Base64 and the digest contain no JSON metacharacters. Stream
 // them into one text message with the same field order and trailing newline as
-// json.Encoder. The scratch buffer belongs to this frame and is never pooled.
-func writeByteFrameJSON(w io.Writer, data []byte, digest [sha256.Size]byte) error {
-	const (
-		maxBuffer  = 32 << 10
-		fixedBytes = len(`{"hex":"","base64":"","hash":""}`) + 1 + 2*sha256.Size
-	)
-
-	// A small frame fits in one write. Large samples use bounded scratch.
-	size := min(maxBuffer, hex.EncodedLen(len(data))+base64.StdEncoding.EncodedLen(len(data))+fixedBytes)
-	out := bufio.NewWriterSize(w, size)
-
+// json.Encoder. Each piece is encoded straight into the free part of the
+// caller's buffer, so the frame allocates nothing. A frame smaller than the
+// buffer is one write.
+func writeByteFrameJSON(out *bufio.Writer, data []byte, digest [sha256.Size]byte) error {
 	// bufio.Writer retains the first write error until Flush.
 	_, _ = out.WriteString(`{"hex":"`)
-	if _, err := hex.NewEncoder(out).Write(data); err != nil {
-		return err
+
+	for rest := data; len(rest) > 0; {
+		n, err := encodingRoom(out, len(rest), 1, 2)
+		if err != nil {
+			return err
+		}
+
+		_, _ = out.Write(hex.AppendEncode(out.AvailableBuffer(), rest[:n]))
+		rest = rest[n:]
 	}
 
 	_, _ = out.WriteString(`","base64":"`)
-	encoder := base64.NewEncoder(base64.StdEncoding, out)
 
-	if _, err := encoder.Write(data); err != nil {
-		return err
-	}
+	// Whole three-byte groups keep padding out of every piece but the last.
+	for rest := data; len(rest) > 0; {
+		n, err := encodingRoom(out, len(rest), 3, 4)
+		if err != nil {
+			return err
+		}
 
-	if err := encoder.Close(); err != nil {
-		return err
+		_, _ = out.Write(base64.StdEncoding.AppendEncode(out.AvailableBuffer(), rest[:n]))
+		rest = rest[n:]
 	}
 
 	_, _ = out.WriteString(`","hash":"`)
-	_, _ = out.WriteString(hex.EncodeToString(digest[:]))
+
+	if out.Available() < hex.EncodedLen(len(digest)) {
+		if err := out.Flush(); err != nil {
+			return err
+		}
+	}
+
+	_, _ = out.Write(hex.AppendEncode(out.AvailableBuffer(), digest[:]))
 	_, _ = out.WriteString("\"}\n")
 
 	return out.Flush()
+}
+
+// encodingRoom reports how many of the remaining source bytes can be encoded
+// into the buffer's free space, where each group of source bytes becomes
+// encoded bytes of text. It flushes first when not even one group fits. The
+// last piece of a sample may end in a partial group.
+func encodingRoom(buffer *bufio.Writer, remaining, group, encoded int) (int, error) {
+	if buffer.Available() < encoded {
+		if err := buffer.Flush(); err != nil {
+			return 0, err
+		}
+	}
+
+	return min(remaining, buffer.Available()/encoded*group), nil
 }

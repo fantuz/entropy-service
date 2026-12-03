@@ -1,0 +1,60 @@
+goos: linux
+goarch: amd64
+pkg: github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkPrivateReadParallel/AES-256-CTR/64B           	 6502880	       181.0 ns/op	 353.51 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B           	 7436832	       194.7 ns/op	 328.78 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B           	 6007678	       169.0 ns/op	 378.70 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-2         	 4002795	       287.4 ns/op	 222.70 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-2         	 6714525	       280.4 ns/op	 228.24 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-2         	 3453882	       308.8 ns/op	 207.28 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-4         	 4576125	       318.5 ns/op	 200.92 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-4         	 3443792	       298.1 ns/op	 214.71 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/64B-4         	 3644050	       298.2 ns/op	 214.63 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B         	 1736728	       802.4 ns/op	5104.42 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B         	 1436284	       820.9 ns/op	4989.36 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B         	 1474965	       701.0 ns/op	5843.46 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-2       	 2476411	       456.1 ns/op	8979.90 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-2       	 2378870	       493.0 ns/op	8309.08 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-2       	 2280408	       497.2 ns/op	8238.19 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-4       	 3198368	       357.5 ns/op	11455.77 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-4       	 3455090	       333.7 ns/op	12273.32 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/4096B-4       	 3491439	       364.2 ns/op	11247.41 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B      	    7120	    165146 ns/op	6349.39 MB/s	     147 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B      	    7533	    158761 ns/op	6604.73 MB/s	     139 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B      	    8324	    166091 ns/op	6313.26 MB/s	     126 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-2    	   13576	     89878 ns/op	11666.62 MB/s	     154 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-2    	   13404	     83015 ns/op	12631.21 MB/s	     156 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-2    	   14294	     78201 ns/op	13408.77 MB/s	     146 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-4    	   30504	     45772 ns/op	22908.48 MB/s	     137 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-4    	   30103	     38016 ns/op	27582.32 MB/s	     139 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/AES-256-CTR/1048576B-4    	   33201	     43081 ns/op	24339.90 MB/s	     126 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B              	 4152721	       302.2 ns/op	 211.76 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B              	 4121767	       282.1 ns/op	 226.86 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B              	 4103224	       298.3 ns/op	 214.52 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-2            	 3149094	       351.4 ns/op	 182.12 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-2            	 3410991	       346.2 ns/op	 184.85 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-2            	 3474051	       333.1 ns/op	 192.14 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-4            	 3894364	       315.2 ns/op	 203.02 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-4            	 3799052	       310.9 ns/op	 205.87 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/64B-4            	 4074813	       288.7 ns/op	 221.71 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B            	  171601	      5829 ns/op	 702.74 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B            	  205766	      7243 ns/op	 565.50 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B            	  149642	      7001 ns/op	 585.08 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-2          	  354505	      2931 ns/op	1397.40 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-2          	  276812	      3808 ns/op	1075.54 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-2          	  398881	      3066 ns/op	1335.87 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-4          	  608953	      1810 ns/op	2263.28 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-4          	  624390	      1698 ns/op	2412.31 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/4096B-4          	  684642	      1795 ns/op	2281.94 MB/s	       0 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B         	     670	   1718088 ns/op	 610.32 MB/s	    1566 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B         	     675	   1556416 ns/op	 673.71 MB/s	    1554 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B         	     806	   1640863 ns/op	 639.04 MB/s	    1301 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-2       	    1278	    864177 ns/op	1213.38 MB/s	    1642 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-2       	    1272	    831992 ns/op	1260.32 MB/s	    1650 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-2       	    1437	    846397 ns/op	1238.87 MB/s	    1460 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-4       	    2269	    525724 ns/op	1994.54 MB/s	    1849 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-4       	    2612	    397911 ns/op	2635.20 MB/s	    1607 B/op	       0 allocs/op
+BenchmarkPrivateReadParallel/ChaCha20/1048576B-4       	    2990	    514116 ns/op	2039.57 MB/s	    1403 B/op	       0 allocs/op
+PASS
+ok  	github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg	81.244s

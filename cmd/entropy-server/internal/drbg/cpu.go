@@ -69,7 +69,7 @@ func (c *cpuBackend) fill(p []byte) error {
 	return nil
 }
 
-// Publish only after Read releases every generator/policy lock. CheckGeneration
+// Publish only after Read releases the generator's mutex. CheckGeneration
 // sees the atomic latch immediately; this wakes idle/blocked WebSocket writers
 // without introducing a child -> root lock-order inversion.
 func (d *DRBG) publishCPUFailure() {
@@ -78,8 +78,6 @@ func (d *DRBG) publishCPUFailure() {
 	}
 
 	root := d.servingRoot()
-	root.policyMu.Lock()
-	defer root.policyMu.Unlock()
 
 	root.mu.Lock()
 	defer root.mu.Unlock()

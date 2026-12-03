@@ -46,10 +46,9 @@ the latency percentiles use only frames with timing records.
 
 Repeat at least three times with fresh servers and output paths. Keep the Go
 version, CPU allocation, server flags and client placement with the results.
-Compare the default budget first. Before lowering the JSON reservation factor,
-repeat with actual JSON consumers, including a slow reader and TLS, and record
-RSS, CPU, egress, rejections and response latency at saturation. The raw matrix
-measures different encoding and buffering costs. [Admission limits](operations.md#resource-limits)
+Compare the default budget first. The matrix uses raw frames; JSON consumers,
+including slow readers and TLS, are measured separately in
+[JSON WebSocket consumers](#json-websocket-consumers). [Admission limits](operations.md#resource-limits)
 
 The focused comparisons for this audit also run independently of network speed.
 
@@ -76,6 +75,126 @@ For device-specific claims attach a [physical qualification record](hardware-qua
 covering device and driver identity, read throughput, cancellation, disconnect
 and recovery. Record hardware results separately from software-only runs.
 
+## Private generators and the serving root
+
+Every generated response and every entropy WebSocket reads from its own
+generator. A generator takes the serving root's mutex only to derive a 64-byte
+seed and checks the root's serving decision from a published snapshot. Three
+opt-in benchmarks show what that changes. None of them involves a network.
+
+```sh
+go test ./cmd/entropy-server/internal/drbg -run '^$' -bench ReseedLatencyDuringPrivateReads -benchtime=200x -count=3
+go test ./cmd/entropy-server/internal/drbg -run '^$' -bench PrivateReadParallel -cpu=1,2,4 -benchtime=1s -count=3
+go test ./cmd/entropy-server -run '^$' -bench GeneratedHTTPOutputsParallel -cpu=1,4 -benchtime=1s -count=5
+```
+
+`BenchmarkReseedLatencyDuringPrivateReads` times `root.Reseed` while private
+generators read 32 MiB at a time, the default sample limit. The reseed used to
+wait for whole reads; it now waits for none.
+
+| Backend | Concurrent 32 MiB readers | Before: p50 / p99 (ms) | After: p50 / p99 (ms) |
+| --- | ---: | ---: | ---: |
+| AES-256-CTR | 0 | 0.007 / 0.035 | 0.007 / 0.040 |
+| AES-256-CTR | 1 | 9.32 / 12.3 | 0.007 / 0.053 |
+| AES-256-CTR | 4 | 8.03 / 14.9 | 0.011 / 0.103 |
+| ChaCha20 | 0 | 0.004 / 0.032 | 0.004 / 0.030 |
+| ChaCha20 | 1 | 59.4 / 80.2 | 0.005 / 0.017 |
+| ChaCha20 | 4 | 64.8 / 103 | 0.009 / 0.052 |
+
+Each run timed 200 reseeds; the table gives the median of three run
+percentiles. The slowest single reseed fell from 122 ms to 4.1 ms. Direct
+RDRAND output is covered in
+[the RDRAND guide](experimental-rdrand.md#reseed-latency-during-concurrent-reads).
+
+`BenchmarkGeneratedHTTPOutputsParallel` drives one route from every benchmark
+goroutine against one serving root. Routes that used to read the root's stream
+directly no longer queue on its mutex:
+
+| Route | Backend | 1 CPU: before → after | 4 CPUs: before → after |
+| --- | --- | ---: | ---: |
+| `/v1/data/test?bytes=1048576` | AES-256-CTR | 213 → 192 µs | 246 → 56 µs |
+| `/v1/data/test?bytes=1048576` | ChaCha20 | 1825 → 1758 µs | 2110 → 426 µs |
+| `/v1/data/test?bytes=65536` | AES-256-CTR | 22.8 → 25.9 µs | 29.0 → 18.7 µs |
+| `/v1/data/test?bytes=65536` | ChaCha20 | 130 → 137 µs | 141 → 40.6 µs |
+| `/v1/meta/random?words=20` | AES-256-CTR | 18.9 → 19.1 µs | 16.8 → 8.7 µs |
+| `/v1/meta/random?words=20` | ChaCha20 | 17.6 → 21.7 µs | 15.1 → 8.1 µs |
+| `/v1/image/random?size=256` | AES-256-CTR | 840 → 741 µs | 493 → 353 µs |
+| `/v1/image/random?size=256` | ChaCha20 | 1041 → 1202 µs | 776 → 467 µs |
+| `/v1/data/test?bytes=64` | AES-256-CTR | 2.07 → 3.62 µs | 2.41 → 3.57 µs |
+| `/v1/data/test?bytes=64` | ChaCha20 | 1.89 → 3.28 µs | 2.26 → 4.35 µs |
+| `/v1/data/random?bytes=1048576` (control) | AES-256-CTR | 203 → 177 µs | 65.6 → 57.7 µs |
+
+Values are median time per request over five runs. A private generator costs a
+response about 1 to 2 µs and 0.7 to 1.5 KiB of allocation, which is the whole
+of the increase for 64-byte bodies. QR codes are dominated by image encoding
+and did not move beyond run-to-run variation. On one CPU nothing contends for
+the root, so that column shows only the cost side. Apart from the 64-byte
+rows, its differences are within the spread between runs, which reached 80%
+for single cases on this host.
+
+`BenchmarkPrivateReadParallel` reads from one private generator per goroutine.
+With the root's read lock gone from every read, 64-byte reads took 22 to 42%
+less time at 1, 2 and 4 CPUs. One-MiB reads are bounded by the cipher and did
+not move beyond run-to-run variation. Small reads still do not scale linearly
+with CPUs: every read adds to one process-wide generated-bytes counter.
+
+These are author-reported results from one shared virtual machine: 4 vCPUs of
+an Intel Xeon at 2.10 GHz, Linux 6.18.44, Go 1.26.11. "Before" is commit
+`7afad34`. [Raw results and method](benchmark-results/private-generators-2026-12-03/README.md)
+
+## JSON WebSocket consumers
+
+A JSON stream reserves its sample plus 128 KiB, like the binary formats plus
+64 KiB for the encoder's two fixed buffers. Earlier releases reserved sixteen
+times the sample. The measurement below checks that reservation against the
+resident memory of a real server under JSON clients, at the default
+`-ws-memory-mib=1024` and `-ws-max-connections=128`.
+
+| Sample, interval | Build and format | Admitted | Reserved (MiB) | Peak RSS (MiB) | Server CPU (cores) | Egress (MiB/s) | Message transfer p50 / p99 (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 MiB, 5 s | Before, JSON | 1 of 2 | 512.1 | 58.5 | 0.03 | 17.8 | 0.125 / 0.134 |
+| 32 MiB, 5 s | After, JSON | 31 of 32 | 995.9 | 1022.1 | 0.70 | 606.2 | 0.508 / 0.902 |
+| 32 MiB, 5 s | After, compact | 31 of 32 | 993.9 | 1021.2 | 0.28 | 181.9 | 0.012 / 0.029 |
+| 32 MiB, 5 s | After, JSON over TLS, four slow readers | 31 of 32 | 995.9 | 1024.3 | 0.79 | 529.1 | 0.886 / 1.306 |
+| 1 MiB, 1 s | Before, JSON | 63 of 129 | 1011.9 | 134.7 | 0.30 | 201.3 | 0.004 / 0.008 |
+| 1 MiB, 1 s | After, JSON | 128 of 129 | 144.0 | 162.9 | 0.59 | 400.1 | 0.003 / 0.007 |
+| 1 MiB, 1 s | After, compact | 128 of 129 | 136.0 | 156.6 | 0.18 | 120.0 | < 0.001 / 0.001 |
+
+Values are medians of three runs, each against a fresh server. An idle server
+used 25 MiB, so resident memory follows the reservation in every "after" row:
+JSON and compact streams of one size cost the same memory. JSON still costs
+2.5 to 3.3 times the CPU and 3.33 times the egress of compact for the same
+samples. Every refused connection received 503: the memory budget in the
+32 MiB and "before" rows, the connection limit in the 1 MiB "after" rows.
+
+The four slow readers drained 2 MiB/s each and could not take a 107 MiB
+message within the 5-second write deadline. The server closed those four
+connections and released their reservations; the other 27 streams delivered
+every message. Their transfer times are for the 27 unthrottled readers.
+
+The fixed JSON buffers matter. A build that only lowered the reservation and
+still allocated encoder scratch for every frame peaked, in one run of each
+case, at 1116 MiB for the 31 full-size streams and at 272 MiB for the 128
+one-MiB streams (144 MiB reserved), because the Go collector lets the heap
+approach twice its live size before it runs. The encoder now keeps its buffers for the life of the
+connection and a JSON frame allocates about 100 bytes whatever its size.
+`TestByteStreamsStayWithinTheirReservation` holds every format to that over a
+real connection.
+
+These are author-reported results from one shared virtual machine: 4 vCPUs of
+an Intel Xeon at 2.10 GHz, 16 GiB, Linux 6.18.44, Go 1.26.11, server and
+clients on the same host over loopback, AES-256-CTR, `-device=/dev/urandom`.
+Egress and transfer times include the clients' share of those four CPUs; they
+are not network results. "Before" is commit `7afad34`. Runs lasted 60 seconds
+for 32 MiB samples and 30 seconds for 1 MiB samples. A 60-second run cannot
+show slow growth; the allocation test above is the guard against it. Clients
+opened the listed number of `/bytes` connections 20 ms apart, read and
+discarded every message, and timed each one. Resident memory was sampled from
+`/proc` every 250 ms, with the peak taken from `VmHWM`. Reservations and
+rejections come from `/metrics`. The client was a short Go program written for
+this measurement and is not part of the repository.
+[Per-run reports](benchmark-results/private-generators-2026-12-03/README.md)
+
 ## Application payload size
 
 For a **32 MiB generated sample**, current encoder payloads are:
@@ -101,7 +220,7 @@ Measured from commit [01ed418](https://github.com/fantuz/entropy-service/commit/
 | 512 KiB | 4.73 ms | 0.319 ms |
 | 8 MiB | 77.57 ms | 5.42 ms |
 
-The compact encoder allocated 32 B/op beyond the existing sample buffer in these runs. That is an encoder allocation measurement, not the complete connection's memory footprint. Reproduce on your hardware:
+The compact encoder allocated 32 B/op beyond the existing sample buffer in these runs. That is an encoder allocation measurement, not the complete connection's memory footprint. The JSON encoder allocated 35,296 B/op at these sizes. Since it keeps its scratch for the life of a connection, it also allocates 32 B/op (author-reported: Intel Xeon 2.10 GHz VM, Go 1.26.11, five runs per case), and its median throughput on that host rose from 386 to 499 MB/s for 512 KiB samples and from 415 to 434 MB/s for 8 MiB samples. Reproduce on your hardware:
 
 ```sh
 go test ./cmd/entropy-server -run '^$' -bench '^BenchmarkByteFrameFormats$' -benchmem -benchtime=300ms -count=3

@@ -10,9 +10,13 @@ import (
 const (
 	wsInboundLimit           = 1024
 	wsConnectionMemory int64 = 64 << 10
-	// Keep the established admission limit for JSON's expanded wire payload,
-	// even though its encoder now streams through a bounded buffer.
-	wsJSONMemoryFactor int64 = 16
+	// A JSON stream encodes hex, Base64 and a digest of each sample through
+	// two buffers it keeps for the life of the connection: the encoder scratch
+	// and a larger WebSocket write buffer (jsonScratchBytes and
+	// jsonWriteBufferBytes, 48 KiB together). The 3.33x wire expansion is
+	// written through, never buffered whole, and no frame allocates in
+	// proportion to its sample.
+	wsJSONEncodeMemory int64 = 64 << 10
 )
 
 // This is admission accounting, not an RSS limit. Allow for live frame buffers,
@@ -48,13 +52,17 @@ func newWebSocketBudget(maxConnections int, maxMemory int64) *webSocketBudget {
 	}
 }
 
+// wsByteReservation is the admission cost of one byte stream: the sample
+// buffer and the per-connection allowance, plus the encoder's fixed scratch for
+// JSON frames. TestByteStreamsStayWithinTheirReservation holds every format's
+// measured allocation to it over a real connection.
 func wsByteReservation(quantity int, jsonFrame bool) int64 {
-	factor := int64(1)
-	if jsonFrame {
-		factor = wsJSONMemoryFactor
+	reservation := wsReservation(quantity, 1)
+	if jsonFrame && reservation <= (1<<63-1)-wsJSONEncodeMemory {
+		reservation += wsJSONEncodeMemory
 	}
 
-	return wsReservation(quantity, factor)
+	return reservation
 }
 
 func wsReservation(quantity int, perItem int64) int64 {

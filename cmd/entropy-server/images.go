@@ -86,7 +86,11 @@ func generatedImageHandler(d *drbg.DRBG, budget *httpRequestBudget, heatmap bool
 			}
 			defer release()
 
-			img, err = renderSampleImage(d, size, heatmap)
+			source, closeSource := requestGenerator(d)
+			img, err = renderSampleImage(source, size, heatmap)
+
+			closeSource()
+
 			if err != nil {
 				writeGenerationError(w, err, "image generation failed")
 

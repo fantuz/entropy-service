@@ -65,6 +65,49 @@ func TestJSONFrameWireCompatibility(t *testing.T) {
 	}
 }
 
+// A connection encodes every frame with one encoder. These sample sizes move
+// the end of the text across the whole scratch buffer, including the offsets
+// that leave no room for the digest, and none of them may cost an allocation
+// beyond the digest itself.
+func TestJSONFrameEncoderReuseAcrossScratchOffsets(t *testing.T) {
+	// A sample byte becomes 10/3 bytes of text.
+	period := jsonScratchBytes * 3 / 10
+	data := make([]byte, 2*period+64)
+
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+
+	encoder := newByteFrameEncoder(byteFrameJSON)
+
+	var got bytes.Buffer
+
+	got.Grow(4 * len(data))
+
+	for size := period - 64; size <= len(data); size++ {
+		sample := data[:size]
+		digest := sha256.Sum256(sample)
+		want := `{"hex":"` + hex.EncodeToString(sample) + `","base64":"` + base64.StdEncoding.EncodeToString(sample) +
+			`","hash":"` + hex.EncodeToString(digest[:]) + "\"}\n"
+
+		var err error
+
+		allocations := testing.AllocsPerRun(1, func() {
+			got.Reset()
+
+			err = encoder.encode(&got, sample)
+		})
+
+		if err != nil || got.String() != want {
+			t.Fatalf("%d sample bytes: reused encoder wrote different JSON, err=%v", size, err)
+		}
+
+		if allocations > 1 {
+			t.Fatalf("%d sample bytes: frame cost %.0f allocations", size, allocations)
+		}
+	}
+}
+
 func TestPreviewFrameBoundaries(t *testing.T) {
 	for _, size := range []int{1, 255, 256, 257, 8 << 20} {
 		data := bytes.Repeat([]byte{0x5a}, size)
@@ -233,7 +276,7 @@ func TestByteFormatsUsePrivateGeneratorsAndReleaseBudget(t *testing.T) {
 					}
 
 					if budget.usage().Reserved != wsByteReservation(4096, false) {
-						t.Fatal("non-JSON mode retained the JSON memory multiplier")
+						t.Fatal("non-JSON mode reserved the JSON encoder allowance")
 					}
 
 					_ = conn.Close()
@@ -250,17 +293,22 @@ func TestByteFormatMemoryAdmission(t *testing.T) {
 		budget := newWebSocketBudget(4, 2<<20)
 		server := budgetTestServer(t, budget, secure)
 
-		// One MiB of JSON expansion exceeds this budget; a compact or hash
-		// response keeps only the raw sample and fixed connection overhead.
-		budgetReject(t, server, "/bytes?bytes=1048576", http.StatusRequestEntityTooLarge)
-		budgetReject(t, server, "/colors?bytes=1048576&format=json", http.StatusRequestEntityTooLarge)
+		// A sample as large as the whole budget cannot fit in any format.
+		for _, path := range []string{"/bytes?bytes=2097152", "/colors?bytes=2097152&format=compact", "/bytes?bytes=2097152&format=preview"} {
+			budgetReject(t, server, path, http.StatusRequestEntityTooLarge)
+		}
 
-		budgetReject(t, server, "/bytes?bytes=2097152&format=preview", http.StatusRequestEntityTooLarge)
-
-		for _, path := range []string{"/bytes?bytes=1048576&format=compact", "/bytes?bytes=1048576&format=preview", "/colors?bytes=1048576&format=hash"} {
+		// One MiB fits in every format. Each keeps one raw sample plus fixed
+		// overhead; JSON adds its bounded encoder scratch, never a multiple of
+		// the sample.
+		for path, jsonFrame := range map[string]bool{
+			"/bytes?bytes=1048576": true, "/colors?bytes=1048576&format=json": true,
+			"/bytes?bytes=1048576&format=compact": false, "/bytes?bytes=1048576&format=preview": false,
+			"/colors?bytes=1048576&format=hash": false,
+		} {
 			conn := budgetConnect(t, server, path)
-			if usage := budget.usage(); usage.Reserved != wsByteReservation(1<<20, false) {
-				t.Fatalf("incorrect reservation: %+v", usage)
+			if usage := budget.usage(); usage.Reserved != wsByteReservation(1<<20, jsonFrame) {
+				t.Fatalf("%s: incorrect reservation: %+v", path, usage)
 			}
 
 			_ = conn.Close()
@@ -275,11 +323,13 @@ func BenchmarkByteFrameFormats(b *testing.B) {
 		for _, format := range []byteFrameFormat{byteFrameJSON, byteFrameCompact, byteFramePreview, byteFrameHash} {
 			b.Run(fmt.Sprintf("%dKiB/%s", size>>10, format), func(b *testing.B) {
 				data := bytes.Repeat([]byte{0x5a}, size)
+				encoder := newByteFrameEncoder(format) // One per connection, as in wsBytesHandler.
+
 				b.SetBytes(int64(size))
 				b.ReportAllocs()
 
 				for b.Loop() {
-					if err := encodeByteFrame(io.Discard, data, format); err != nil {
+					if err := encoder.encode(io.Discard, data); err != nil {
 						b.Fatal(err)
 					}
 				}

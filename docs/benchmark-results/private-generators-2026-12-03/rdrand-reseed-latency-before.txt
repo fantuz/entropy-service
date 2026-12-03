@@ -1,0 +1,27 @@
+goos: linux
+goarch: amd64
+pkg: github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkRDRANDReseedLatency/idle-4         	     100	       811.1 ns/op	         0.01086 p100-ms	         0.0002370 p50-ms	         0.0004270 p95-ms	         0.001856 p99-ms
+BenchmarkRDRANDReseedLatency/idle-4         	     100	       310.4 ns/op	         0.001088 p100-ms	         0.0001690 p50-ms	         0.0003330 p95-ms	         0.0006930 p99-ms
+BenchmarkRDRANDReseedLatency/idle-4         	     100	       360.3 ns/op	         0.008274 p100-ms	         0.0001690 p50-ms	         0.0002310 p95-ms	         0.0003070 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/1-readers-4         	     100	   8124841 ns/op	        16.34 p100-ms	         7.527 p50-ms	        14.58 p95-ms	        14.69 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/1-readers-4         	     100	   7299740 ns/op	         9.751 p100-ms	         7.739 p50-ms	         7.990 p95-ms	         9.434 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/1-readers-4         	     100	   8475899 ns/op	        15.35 p100-ms	         8.001 p50-ms	        11.15 p95-ms	        13.70 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/4-readers-4         	     100	  14163159 ns/op	        29.52 p100-ms	        14.35 p50-ms	        18.98 p95-ms	        23.29 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/4-readers-4         	     100	  12763977 ns/op	        20.16 p100-ms	        11.16 p50-ms	        16.48 p95-ms	        18.83 p99-ms
+BenchmarkRDRANDReseedLatency/1MiB/4-readers-4         	     100	  16179464 ns/op	        28.92 p100-ms	        14.07 p50-ms	        28.48 p95-ms	        28.60 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/1-readers-4         	     100	  72743229 ns/op	       118.2 p100-ms	        77.35 p50-ms	       109.0 p95-ms	       118.2 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/1-readers-4         	     100	  58036575 ns/op	       119.6 p100-ms	        54.00 p50-ms	        73.50 p95-ms	        87.95 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/1-readers-4         	     100	  64426248 ns/op	       119.7 p100-ms	        61.95 p50-ms	        80.62 p95-ms	       100.3 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/4-readers-4         	     100	 102976015 ns/op	       182.8 p100-ms	        98.44 p50-ms	       123.6 p95-ms	       162.7 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/4-readers-4         	     100	 100606271 ns/op	       138.4 p100-ms	        97.98 p50-ms	       123.3 p95-ms	       129.3 p99-ms
+BenchmarkRDRANDReseedLatency/8MiB/4-readers-4         	     100	 100880318 ns/op	       147.2 p100-ms	        99.20 p50-ms	       121.2 p95-ms	       124.4 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/1-readers-4        	     100	 263518322 ns/op	       466.2 p100-ms	       243.0 p50-ms	       391.7 p95-ms	       435.0 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/1-readers-4        	     100	 275700773 ns/op	       456.7 p100-ms	       253.6 p50-ms	       425.2 p95-ms	       452.1 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/1-readers-4        	     100	 277504409 ns/op	       476.6 p100-ms	       245.4 p50-ms	       423.5 p95-ms	       462.4 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/4-readers-4        	     100	 380846622 ns/op	       508.1 p100-ms	       370.3 p50-ms	       442.3 p95-ms	       467.2 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/4-readers-4        	     100	 385011563 ns/op	       495.7 p100-ms	       372.0 p50-ms	       456.8 p95-ms	       483.0 p99-ms
+BenchmarkRDRANDReseedLatency/32MiB/4-readers-4        	     100	 380929727 ns/op	       491.4 p100-ms	       373.2 p50-ms	       447.4 p95-ms	       460.7 p99-ms
+PASS
+ok  	github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg	255.812s

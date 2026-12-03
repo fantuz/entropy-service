@@ -1,0 +1,1350 @@
+[
+ {
+  "scenario": "compact1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000&format=compact",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 156.6,
+  "median_rss_mib": 155.6,
+  "peak_reserved_mib": 136.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.18,
+  "go_heap": {
+   "HeapInuse": 143695872,
+   "HeapSys": 145653760,
+   "HeapReleased": 589824,
+   "Sys": 152566056,
+   "TotalAlloc": 154609144,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.010061025,
+    "n": 3473,
+    "p50": 0.99997194,
+    "p99": 1.0023832
+   },
+   "frame_transfer_s": {
+    "max": 0.005805404,
+    "n": 3601,
+    "p50": 0.000154117,
+    "p99": 0.000652406
+   },
+   "frames": 3601,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 3601.113790512085,
+   "wire_mib_per_s": 120.03712635040283
+  },
+  "client_cpu_cores": 0.04,
+  "build": "after",
+  "run": 1
+ },
+ {
+  "scenario": "compact32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432&format=compact",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.0,
+  "peak_rss_mib": 1021.5,
+  "median_rss_mib": 1021.1,
+  "peak_reserved_mib": 993.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.28,
+  "go_heap": {
+   "HeapInuse": 1047257088,
+   "HeapSys": 1052049408,
+   "HeapReleased": 1474560,
+   "Sys": 1059256840,
+   "TotalAlloc": 1058116648,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.024454311,
+    "n": 310,
+    "p50": 4.999433928,
+    "p99": 5.01648909
+   },
+   "frame_transfer_s": {
+    "max": 0.047105354,
+    "n": 341,
+    "p50": 0.011859979,
+    "p99": 0.032748739
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 10912.01040649414,
+   "wire_mib_per_s": 181.86684010823566
+  },
+  "client_cpu_cores": 0.04,
+  "build": "after",
+  "run": 1
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.2,
+  "peak_rss_mib": 162.8,
+  "median_rss_mib": 162.0,
+  "peak_reserved_mib": 144.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.59,
+  "go_heap": {
+   "HeapInuse": 150626304,
+   "HeapSys": 158236672,
+   "HeapReleased": 6201344,
+   "Sys": 165218616,
+   "TotalAlloc": 161678768,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.028629504,
+    "n": 3472,
+    "p50": 0.999959781,
+    "p99": 1.004594961
+   },
+   "frame_transfer_s": {
+    "max": 0.028207309,
+    "n": 3600,
+    "p50": 0.003347413,
+    "p99": 0.006958229
+   },
+   "frames": 3600,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 12002.654678344727,
+   "wire_mib_per_s": 400.08848927815757
+  },
+  "client_cpu_cores": 0.25,
+  "build": "after",
+  "run": 1
+ },
+ {
+  "scenario": "json32-tls-slow",
+  "url": "wss://127.0.0.1:18443/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 4,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 1024.2,
+  "median_rss_mib": 1023.8,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.78,
+  "go_heap": {
+   "HeapInuse": 1051099136,
+   "HeapSys": 1056047104,
+   "HeapReleased": 4489216,
+   "Sys": 1063975432,
+   "TotalAlloc": 1062368024,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.647671912,
+    "n": 270,
+    "p50": 4.998988712,
+    "p99": 5.441965727
+   },
+   "frame_transfer_s": {
+    "max": 1.277517426,
+    "n": 297,
+    "p50": 0.871644994,
+    "p99": 1.2590096
+   },
+   "frames": 297,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "error: unexpected EOF": 4,
+    "measurement ended": 27,
+    "rejected": 1
+   },
+   "wire_mib": 31744.41846561432,
+   "wire_mib_per_s": 529.073641093572
+  },
+  "client_cpu_cores": 0.31,
+  "build": "after",
+  "run": 1
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.2,
+  "peak_rss_mib": 1022.1,
+  "median_rss_mib": 1021.7,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.7,
+  "go_heap": {
+   "HeapInuse": 1049042944,
+   "HeapSys": 1056145408,
+   "HeapReleased": 5496832,
+   "Sys": 1063442952,
+   "TotalAlloc": 1059878384,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.44836757,
+    "n": 310,
+    "p50": 4.9934375410000005,
+    "p99": 5.391589288
+   },
+   "frame_transfer_s": {
+    "max": 0.957734512,
+    "n": 341,
+    "p50": 0.508466917,
+    "p99": 0.902175331
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 36373.36531162262,
+   "wire_mib_per_s": 606.2227551937103
+  },
+  "client_cpu_cores": 0.17,
+  "build": "after",
+  "run": 1
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.0,
+  "peak_rss_mib": 132.7,
+  "median_rss_mib": 124.7,
+  "peak_reserved_mib": 1011.9,
+  "peak_connections": 63,
+  "rejected": {
+   "connections": 0,
+   "memory": 66,
+   "size": 0
+  },
+  "server_cpu_cores": 0.32,
+  "go_heap": {
+   "HeapInuse": 107216896,
+   "HeapSys": 125009920,
+   "HeapReleased": 4964352,
+   "Sys": 132258088,
+   "TotalAlloc": 162788336,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.017021697,
+    "n": 1749,
+    "p50": 1.000001117,
+    "p99": 1.004886462
+   },
+   "frame_transfer_s": {
+    "max": 0.018517363,
+    "n": 1812,
+    "p50": 0.003780506,
+    "p99": 0.007699636
+   },
+   "frames": 1812,
+   "handshake_status": {
+    "101": 63,
+    "503": 66
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 63,
+    "rejected": 66
+   },
+   "wire_mib": 6040.172229766846,
+   "wire_mib_per_s": 201.3390743255615
+  },
+  "client_cpu_cores": 0.13,
+  "build": "before (7afad34)",
+  "run": 1
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 2,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.5,
+  "peak_rss_mib": 59.1,
+  "median_rss_mib": 58.3,
+  "peak_reserved_mib": 512.1,
+  "peak_connections": 1,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.03,
+  "go_heap": {
+   "HeapInuse": 41164800,
+   "HeapSys": 49774592,
+   "HeapReleased": 5054464,
+   "Sys": 55687432,
+   "TotalAlloc": 51982376,
+   "NumGC": 6
+  },
+  "client": {
+   "attempted": 2,
+   "frame_interval_s": {
+    "max": 5.024838332,
+    "n": 4,
+    "p50": 5.018982188,
+    "p99": 5.024838332
+   },
+   "frame_transfer_s": {
+    "max": 0.157042497,
+    "n": 5,
+    "p50": 0.133365866,
+    "p99": 0.157042497
+   },
+   "frames": 5,
+   "handshake_status": {
+    "101": 1,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 1,
+    "rejected": 1
+   },
+   "wire_mib": 533.3338022232056,
+   "wire_mib_per_s": 17.777793407440186
+  },
+  "client_cpu_cores": 0.01,
+  "build": "before (7afad34)",
+  "run": 1
+ },
+ {
+  "scenario": "compact1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000&format=compact",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.0,
+  "peak_rss_mib": 156.4,
+  "median_rss_mib": 155.3,
+  "peak_reserved_mib": 136.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.17,
+  "go_heap": {
+   "HeapInuse": 143564800,
+   "HeapSys": 149848064,
+   "HeapReleased": 4841472,
+   "Sys": 157022504,
+   "TotalAlloc": 154593928,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.008939499,
+    "n": 3473,
+    "p50": 0.999973308,
+    "p99": 1.001763891
+   },
+   "frame_transfer_s": {
+    "max": 0.004140919,
+    "n": 3601,
+    "p50": 0.000148088,
+    "p99": 0.000720176
+   },
+   "frames": 3601,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 3601.109893798828,
+   "wire_mib_per_s": 120.03699645996093
+  },
+  "client_cpu_cores": 0.04,
+  "build": "after",
+  "run": 2
+ },
+ {
+  "scenario": "compact32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432&format=compact",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 24.8,
+  "peak_rss_mib": 1021.2,
+  "median_rss_mib": 1020.8,
+  "peak_reserved_mib": 993.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.28,
+  "go_heap": {
+   "HeapInuse": 1047207936,
+   "HeapSys": 1056243712,
+   "HeapReleased": 6070272,
+   "Sys": 1063713288,
+   "TotalAlloc": 1058132288,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.035174998,
+    "n": 310,
+    "p50": 4.999016211,
+    "p99": 5.015461058
+   },
+   "frame_transfer_s": {
+    "max": 0.049071447,
+    "n": 341,
+    "p50": 0.012728128,
+    "p99": 0.028637188
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 10912.01040649414,
+   "wire_mib_per_s": 181.86684010823566
+  },
+  "client_cpu_cores": 0.05,
+  "build": "after",
+  "run": 2
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.4,
+  "peak_rss_mib": 162.9,
+  "median_rss_mib": 162.0,
+  "peak_reserved_mib": 144.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.57,
+  "go_heap": {
+   "HeapInuse": 150626304,
+   "HeapSys": 158236672,
+   "HeapReleased": 6201344,
+   "Sys": 165411112,
+   "TotalAlloc": 161676840,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.014642156,
+    "n": 3472,
+    "p50": 0.99995976,
+    "p99": 1.004703866
+   },
+   "frame_transfer_s": {
+    "max": 0.01696989,
+    "n": 3600,
+    "p50": 0.003301624,
+    "p99": 0.007244831
+   },
+   "frames": 3600,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 12003.193733215332,
+   "wire_mib_per_s": 400.1064577738444
+  },
+  "client_cpu_cores": 0.24,
+  "build": "after",
+  "run": 2
+ },
+ {
+  "scenario": "json32-tls-slow",
+  "url": "wss://127.0.0.1:18443/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 4,
+  "idle_rss_mib": 25.4,
+  "peak_rss_mib": 1024.5,
+  "median_rss_mib": 1023.8,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.79,
+  "go_heap": {
+   "HeapInuse": 1051287552,
+   "HeapSys": 1060241408,
+   "HeapReleased": 8396800,
+   "Sys": 1068169736,
+   "TotalAlloc": 1062523064,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.586010727,
+    "n": 270,
+    "p50": 4.940628632,
+    "p99": 5.514584753
+   },
+   "frame_transfer_s": {
+    "max": 1.386147918,
+    "n": 297,
+    "p50": 0.88624817,
+    "p99": 1.306307643
+   },
+   "frames": 297,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "error: unexpected EOF": 4,
+    "measurement ended": 27,
+    "rejected": 1
+   },
+   "wire_mib": 31744.246594429016,
+   "wire_mib_per_s": 529.0707765738169
+  },
+  "client_cpu_cores": 0.32,
+  "build": "after",
+  "run": 2
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 1022.1,
+  "median_rss_mib": 1021.8,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.74,
+  "go_heap": {
+   "HeapInuse": 1049034752,
+   "HeapSys": 1051951104,
+   "HeapReleased": 1540096,
+   "Sys": 1059256840,
+   "TotalAlloc": 1059884752,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.490031622,
+    "n": 310,
+    "p50": 4.97966196,
+    "p99": 5.464312674
+   },
+   "frame_transfer_s": {
+    "max": 1.046307869,
+    "n": 341,
+    "p50": 0.598507214,
+    "p99": 0.97164497
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 36373.36531162262,
+   "wire_mib_per_s": 606.2227551937103
+  },
+  "client_cpu_cores": 0.19,
+  "build": "after",
+  "run": 2
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.4,
+  "peak_rss_mib": 150.7,
+  "median_rss_mib": 124.4,
+  "peak_reserved_mib": 1011.9,
+  "peak_connections": 63,
+  "rejected": {
+   "connections": 0,
+   "memory": 66,
+   "size": 0
+  },
+  "server_cpu_cores": 0.3,
+  "go_heap": {
+   "HeapInuse": 88047616,
+   "HeapSys": 141721600,
+   "HeapReleased": 3178496,
+   "Sys": 149162296,
+   "TotalAlloc": 162826352,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.019719579,
+    "n": 1749,
+    "p50": 0.999996144,
+    "p99": 1.00525895
+   },
+   "frame_transfer_s": {
+    "max": 0.014515081,
+    "n": 1812,
+    "p50": 0.003541048,
+    "p99": 0.007964563
+   },
+   "frames": 1812,
+   "handshake_status": {
+    "101": 63,
+    "503": 66
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 63,
+    "rejected": 66
+   },
+   "wire_mib": 6040.172229766846,
+   "wire_mib_per_s": 201.3390743255615
+  },
+  "client_cpu_cores": 0.13,
+  "build": "before (7afad34)",
+  "run": 2
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 2,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.6,
+  "peak_rss_mib": 58.3,
+  "median_rss_mib": 57.9,
+  "peak_reserved_mib": 512.1,
+  "peak_connections": 1,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.03,
+  "go_heap": {
+   "HeapInuse": 41041920,
+   "HeapSys": 49774592,
+   "HeapReleased": 5906432,
+   "Sys": 55695624,
+   "TotalAlloc": 51947648,
+   "NumGC": 6
+  },
+  "client": {
+   "attempted": 2,
+   "frame_interval_s": {
+    "max": 5.003804989,
+    "n": 4,
+    "p50": 5.001040746,
+    "p99": 5.003804989
+   },
+   "frame_transfer_s": {
+    "max": 0.122120906,
+    "n": 5,
+    "p50": 0.117399216,
+    "p99": 0.122120906
+   },
+   "frames": 5,
+   "handshake_status": {
+    "101": 1,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 1,
+    "rejected": 1
+   },
+   "wire_mib": 533.3338022232056,
+   "wire_mib_per_s": 17.777793407440186
+  },
+  "client_cpu_cores": 0.01,
+  "build": "before (7afad34)",
+  "run": 2
+ },
+ {
+  "scenario": "compact1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000&format=compact",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 156.6,
+  "median_rss_mib": 155.4,
+  "peak_reserved_mib": 136.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.18,
+  "go_heap": {
+   "HeapInuse": 143638528,
+   "HeapSys": 149913600,
+   "HeapReleased": 4767744,
+   "Sys": 157092152,
+   "TotalAlloc": 154596272,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.015316598,
+    "n": 3472,
+    "p50": 0.99998413,
+    "p99": 1.00202405
+   },
+   "frame_transfer_s": {
+    "max": 0.005775105,
+    "n": 3600,
+    "p50": 0.000152381,
+    "p99": 0.000693072
+   },
+   "frames": 3600,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 3600.1176567077637,
+   "wire_mib_per_s": 120.0039218902588
+  },
+  "client_cpu_cores": 0.04,
+  "build": "after",
+  "run": 3
+ },
+ {
+  "scenario": "compact32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432&format=compact",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.1,
+  "peak_rss_mib": 1021.2,
+  "median_rss_mib": 1020.9,
+  "peak_reserved_mib": 993.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.29,
+  "go_heap": {
+   "HeapInuse": 1047257088,
+   "HeapSys": 1056276480,
+   "HeapReleased": 6062080,
+   "Sys": 1063381496,
+   "TotalAlloc": 1058107168,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.02029748,
+    "n": 310,
+    "p50": 4.999984812,
+    "p99": 5.018698793
+   },
+   "frame_transfer_s": {
+    "max": 0.032580593,
+    "n": 341,
+    "p50": 0.012004547,
+    "p99": 0.021411285
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 10912.01040649414,
+   "wire_mib_per_s": 181.86684010823566
+  },
+  "client_cpu_cores": 0.04,
+  "build": "after",
+  "run": 3
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.0,
+  "peak_rss_mib": 162.9,
+  "median_rss_mib": 162.1,
+  "peak_reserved_mib": 144.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.59,
+  "go_heap": {
+   "HeapInuse": 150757376,
+   "HeapSys": 158236672,
+   "HeapReleased": 6037504,
+   "Sys": 165148968,
+   "TotalAlloc": 161679536,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.014006529,
+    "n": 3472,
+    "p50": 1.000002801,
+    "p99": 1.003966505
+   },
+   "frame_transfer_s": {
+    "max": 0.010912166,
+    "n": 3600,
+    "p50": 0.003647096,
+    "p99": 0.006565195
+   },
+   "frames": 3600,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 12003.529678344727,
+   "wire_mib_per_s": 400.1176559448242
+  },
+  "client_cpu_cores": 0.24,
+  "build": "after",
+  "run": 3
+ },
+ {
+  "scenario": "json32-tls-slow",
+  "url": "wss://127.0.0.1:18443/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 4,
+  "idle_rss_mib": 25.4,
+  "peak_rss_mib": 1024.3,
+  "median_rss_mib": 1023.6,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.84,
+  "go_heap": {
+   "HeapInuse": 1051197440,
+   "HeapSys": 1056079872,
+   "HeapReleased": 4423680,
+   "Sys": 1064229384,
+   "TotalAlloc": 1062364792,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.695728678,
+    "n": 270,
+    "p50": 4.954878828,
+    "p99": 5.634394444
+   },
+   "frame_transfer_s": {
+    "max": 1.599151103,
+    "n": 297,
+    "p50": 0.946511461,
+    "p99": 1.392431496
+   },
+   "frames": 297,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "error: unexpected EOF": 4,
+    "measurement ended": 27,
+    "rejected": 1
+   },
+   "wire_mib": 31733.918473243713,
+   "wire_mib_per_s": 528.8986412207286
+  },
+  "client_cpu_cores": 0.34,
+  "build": "after",
+  "run": 3
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.2,
+  "peak_rss_mib": 1022.3,
+  "median_rss_mib": 1021.9,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.69,
+  "go_heap": {
+   "HeapInuse": 1049059328,
+   "HeapSys": 1056145408,
+   "HeapReleased": 5496832,
+   "Sys": 1063713288,
+   "TotalAlloc": 1059885760,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.463519272,
+    "n": 310,
+    "p50": 4.991107137,
+    "p99": 5.3217513499999995
+   },
+   "frame_transfer_s": {
+    "max": 0.923226274,
+    "n": 341,
+    "p50": 0.506740953,
+    "p99": 0.803718389
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 36373.36531162262,
+   "wire_mib_per_s": 606.2227551937103
+  },
+  "client_cpu_cores": 0.17,
+  "build": "after",
+  "run": 3
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 134.7,
+  "median_rss_mib": 119.4,
+  "peak_reserved_mib": 1011.9,
+  "peak_connections": 63,
+  "rejected": {
+   "connections": 0,
+   "memory": 66,
+   "size": 0
+  },
+  "server_cpu_cores": 0.3,
+  "go_heap": {
+   "HeapInuse": 121077760,
+   "HeapSys": 129105920,
+   "HeapReleased": 7176192,
+   "Sys": 136444200,
+   "TotalAlloc": 162843624,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.013546436,
+    "n": 1749,
+    "p50": 1.000003902,
+    "p99": 1.005621715
+   },
+   "frame_transfer_s": {
+    "max": 0.017310976,
+    "n": 1812,
+    "p50": 0.003524704,
+    "p99": 0.007886561
+   },
+   "frames": 1812,
+   "handshake_status": {
+    "101": 63,
+    "503": 66
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 63,
+    "rejected": 66
+   },
+   "wire_mib": 6040.172229766846,
+   "wire_mib_per_s": 201.3390743255615
+  },
+  "client_cpu_cores": 0.12,
+  "build": "before (7afad34)",
+  "run": 3
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 2,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.1,
+  "peak_rss_mib": 58.5,
+  "median_rss_mib": 58.0,
+  "peak_reserved_mib": 512.1,
+  "peak_connections": 1,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.03,
+  "go_heap": {
+   "HeapInuse": 40992768,
+   "HeapSys": 49774592,
+   "HeapReleased": 5521408,
+   "Sys": 55695624,
+   "TotalAlloc": 51956504,
+   "NumGC": 7
+  },
+  "client": {
+   "attempted": 2,
+   "frame_interval_s": {
+    "max": 5.031810517,
+    "n": 4,
+    "p50": 5.021200176,
+    "p99": 5.031810517
+   },
+   "frame_transfer_s": {
+    "max": 0.133933745,
+    "n": 5,
+    "p50": 0.124746509,
+    "p99": 0.133933745
+   },
+   "frames": 5,
+   "handshake_status": {
+    "101": 1,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 1,
+    "rejected": 1
+   },
+   "wire_mib": 533.3338022232056,
+   "wire_mib_per_s": 17.777793407440186
+  },
+  "client_cpu_cores": 0.01,
+  "build": "before (7afad34)",
+  "run": 3
+ },
+ {
+  "scenario": "json1",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=1048576&refresh=1000",
+  "attempted": 129,
+  "slow_readers": 0,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 272.0,
+  "median_rss_mib": 221.9,
+  "peak_reserved_mib": 144.0,
+  "peak_connections": 128,
+  "rejected": {
+   "connections": 1,
+   "memory": 0,
+   "size": 0
+  },
+  "server_cpu_cores": 0.64,
+  "go_heap": {
+   "HeapInuse": 175210496,
+   "HeapSys": 271482880,
+   "HeapReleased": 6971392,
+   "Sys": 280181064,
+   "TotalAlloc": 309100672,
+   "NumGC": 12
+  },
+  "client": {
+   "attempted": 129,
+   "frame_interval_s": {
+    "max": 1.044762564,
+    "n": 3473,
+    "p50": 1.000003625,
+    "p99": 1.004650881
+   },
+   "frame_transfer_s": {
+    "max": 0.048116945,
+    "n": 3601,
+    "p50": 0.003892141,
+    "p99": 0.007438396
+   },
+   "frames": 3601,
+   "handshake_status": {
+    "101": 128,
+    "503": 1
+   },
+   "seconds": 30,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 128,
+    "rejected": 1
+   },
+   "wire_mib": 12003.6756067276,
+   "wire_mib_per_s": 400.1225202242533
+  },
+  "client_cpu_cores": 0.27,
+  "build": "reservation change only, per-frame encoder scratch",
+  "run": 1
+ },
+ {
+  "scenario": "json32-tls-slow",
+  "url": "wss://127.0.0.1:18443/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 4,
+  "idle_rss_mib": 25.3,
+  "peak_rss_mib": 1106.8,
+  "median_rss_mib": 1060.4,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.86,
+  "go_heap": {
+   "HeapInuse": 1135632384,
+   "HeapSys": 1139998720,
+   "HeapReleased": 3874816,
+   "Sys": 1149864472,
+   "TotalAlloc": 1144289056,
+   "NumGC": 11
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.552909519,
+    "n": 270,
+    "p50": 4.991256562,
+    "p99": 5.454433767
+   },
+   "frame_transfer_s": {
+    "max": 1.47090686,
+    "n": 297,
+    "p50": 0.981543391,
+    "p99": 1.456572543
+   },
+   "frames": 297,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "error: unexpected EOF": 4,
+    "measurement ended": 27,
+    "rejected": 1
+   },
+   "wire_mib": 31744.10597705841,
+   "wire_mib_per_s": 529.0684329509735
+  },
+  "client_cpu_cores": 0.34,
+  "build": "reservation change only, per-frame encoder scratch",
+  "run": 1
+ },
+ {
+  "scenario": "json32",
+  "url": "ws://127.0.0.1:18080/bytes?bytes=33554432",
+  "attempted": 32,
+  "slow_readers": 0,
+  "idle_rss_mib": 24.9,
+  "peak_rss_mib": 1116.0,
+  "median_rss_mib": 1063.0,
+  "peak_reserved_mib": 995.9,
+  "peak_connections": 31,
+  "rejected": {
+   "connections": 0,
+   "memory": 1,
+   "size": 0
+  },
+  "server_cpu_cores": 0.81,
+  "go_heap": {
+   "HeapInuse": 1145864192,
+   "HeapSys": 1152548864,
+   "HeapReleased": 6225920,
+   "Sys": 1162775064,
+   "TotalAlloc": 1153951408,
+   "NumGC": 10
+  },
+  "client": {
+   "attempted": 32,
+   "frame_interval_s": {
+    "max": 5.664014724,
+    "n": 310,
+    "p50": 5.009780571,
+    "p99": 5.575222063
+   },
+   "frame_transfer_s": {
+    "max": 1.280335521,
+    "n": 341,
+    "p50": 0.715031101,
+    "p99": 1.141427162
+   },
+   "frames": 341,
+   "handshake_status": {
+    "101": 31,
+    "503": 1
+   },
+   "seconds": 60,
+   "slow_frame_transfer_s": null,
+   "stream_end": {
+    "measurement ended": 31,
+    "rejected": 1
+   },
+   "wire_mib": 36373.36531162262,
+   "wire_mib_per_s": 606.2227551937103
+  },
+  "client_cpu_cores": 0.19,
+  "build": "reservation change only, per-frame encoder scratch",
+  "run": 1
+ }
+]

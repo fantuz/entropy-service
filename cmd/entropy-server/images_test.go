@@ -77,7 +77,15 @@ func TestPreviewSizeAndProportionalAdmission(t *testing.T) {
 				t.Fatalf("preview did not preserve the requested resolution: %v", err)
 			}
 
-			expected, err := renderSampleImage(reference, size, tc.heatmap)
+			// Each request renders from its own private stream.
+			child, err := drbg.NewConnectionDRBG(reference)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			expected, err := renderSampleImage(&child, size, tc.heatmap)
+			_ = child.Close()
+
 			if err != nil {
 				t.Fatal(err)
 			}

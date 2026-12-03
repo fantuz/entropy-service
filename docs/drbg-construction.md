@@ -59,17 +59,25 @@ erasure of opaque cipher state or Go runtime copies.
 
 ## Generate
 
-A locked `DRBG.Read(p)` fills `p` with the current stream keystream and
-advances its internal stream position. Reads are serialized per DRBG.
+`DRBG.Read(p)` fills `p` with the current stream keystream and advances its
+internal stream position. Large reads are generated in 64 KiB chunks. The
+generator's mutex is held for one chunk at a time, so a reseed or shutdown is
+applied between chunks instead of after the whole request, and the serving
+decision is checked again before each chunk. The output is the same stream
+whatever the read sizes. `Read` is all-or-nothing: on an error it returns
+`0` and erases any chunks it had already written. Concurrent reads on one
+generator may interleave their chunks; every served request and connection
+owns its generator, so this only concerns code that shares one deliberately.
 A configured implementation ceiling of `2^38` bytes (256 GiB) per key is
 enforced; a read crossing this ceiling returns an error *without* writing the
 destination. This ceiling is a usage rule, not a security-strength proof.
 
 The stream is deterministic once its current key, nonce and position are
-known. HTTP `/v1/data/random` allocates a distinct derived child for each
-request; WebSockets allocate a private child lazily on first output and
-refresh it on epoch change or key-output exhaustion. Some legacy/media routes
-still use the root directly: the root is **not derivation-only**.
+known. Every generated HTTP response allocates a distinct derived child for
+its request; WebSockets allocate a private child lazily on first output and
+refresh it on epoch change or key-output exhaustion. Served output never
+comes from the root's own stream. The root supplies child seeds, plus one
+internal startup probe in the experimental RDRAND mode.
 
 ## Child derivation
 
@@ -89,7 +97,8 @@ seed unpredictability; it is not a guarantee of certified multi-tenant
 isolation.
 
 For a persistent `ConnectionReader`, derivation of `C` and reading of
-`e` occur while holding the root mutex. The child refreshes its own stream
+`e` occur while holding the root mutex; this 64-byte derivation is the only
+time a child takes it. The child refreshes its own stream
 when its remembered epoch differs or its output budget is exhausted. A child
 refresh **does not** itself read fresh entropy from a hardware device.
 

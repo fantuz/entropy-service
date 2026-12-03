@@ -125,7 +125,9 @@ clock, firmware, contention, VM exits and host scheduling affect latency.
 Neither an instruction nor a currently executing synchronous Go `Read` can be
 interrupted by its caller's context. HTTP generation checks cancellation between
 32 KiB copy reads; WebSocket generation fills its selected frame before the
-next context check. Root freshness-policy changes synchronize with active reads.
+next context check. A frame is generated in 64 KiB chunks. Root freshness
+changes do not wait for an active read, and a read stops at its next chunk,
+returning no bytes, once the root denies generation.
 Choose moderate frame sizes for responsive cancellation and test under actual
 load. Do not interpret a microbenchmark or `-source-timeout` as a hard deadline
 for CPU output generation.
@@ -178,35 +180,42 @@ Benchmarks are opt-in and do not run during ordinary `go test`.
 
 ## Reseed latency during concurrent reads
 
-On a Linux KVM guest, four simultaneous 32 MiB RDRAND reads delayed the server's
-root freshness update by **133 ms at p95**. The p99 varied from **155 to 208 ms**
-across three runs. The same four connections reading 1 MiB each produced a
-median run p95 of 4.69 ms.
+A root freshness update does not wait for active RDRAND reads. Each connection
+checks the root's published serving decision before every 64 KiB chunk and
+never holds a root lock while executing the instruction. On a 4-vCPU Linux KVM
+guest, four simultaneous 32 MiB reads delayed `root.Reseed` by **0.005 ms at
+p95**. Before this design the same host measured **447 ms**, because every read
+held the root's shared freshness lock for its whole length.
 
-| Bytes per active read | Concurrent reads | p50 (ms) | p95 (ms) | p99 (ms) | Range of run p99s (ms) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Idle | 0 | 0.000120 | 0.000160 | 0.000211 | 0.000191–0.000331 |
-| 1 MiB | 1 | 3.15 | 4.36 | 5.61 | 3.76–7.14 |
-| 1 MiB | 4 | 3.52 | 4.69 | 6.62 | 6.30–12.23 |
-| 8 MiB | 1 | 25.66 | 29.80 | 38.01 | 32.57–46.40 |
-| 8 MiB | 4 | 27.77 | 33.90 | 37.29 | 35.49–72.00 |
-| 32 MiB | 1 | 101.2 | 113.4 | 124.8 | 124.4–128.3 |
-| 32 MiB | 4 | 110.9 | 133.2 | 202.1 | 155.1–208.3 |
+| Bytes per active read | Concurrent reads | Before: p50 / p95 / p99 (ms) | After: p50 / p95 / p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Idle | 0 | 0.00017 / 0.00033 / 0.00069 | 0.00015 / 0.00038 / 0.0010 |
+| 1 MiB | 1 | 7.74 / 11.2 / 13.7 | 0.0013 / 0.0019 / 0.0031 |
+| 1 MiB | 4 | 14.1 / 19.0 / 23.3 | 0.0021 / 0.0047 / 0.0061 |
+| 8 MiB | 1 | 62.0 / 80.6 / 100 | 0.0026 / 0.0040 / 0.0094 |
+| 8 MiB | 4 | 98.4 / 123 / 129 | 0.0027 / 0.0059 / 0.0065 |
+| 32 MiB | 1 | 245 / 424 / 452 | 0.0028 / 0.0037 / 0.0048 |
+| 32 MiB | 4 | 372 / 447 / 467 | 0.0025 / 0.0054 / 0.0089 |
 
 Each run measured 100 updates per case. The table gives the median of the
-three run percentiles, with nearest-rank percentiles within each run. All reads
-and reseed calls completed successfully. The host reported an AMD EPYC 9V74
-with RDRAND exposed through KVM, Linux 6.18.57 and Go 1.26.11. The benchmark
-was pinned to four logical CPUs with `-cpu=4`. [Raw results](benchmark-results/rdrand-reseed-kvm-2026-11-20.txt)
+three run percentiles, with nearest-rank percentiles within each run. The
+slowest single update after the change took 0.14 ms. All reads and reseed
+calls completed successfully. These are author-reported results from one
+shared virtual machine: an Intel Xeon at 2.10 GHz with RDRAND exposed through
+KVM, Linux 6.18.44 and Go 1.26.11, with `-cpu=4`. "Before" is commit
+`7afad34`. [Raw results](benchmark-results/private-generators-2026-12-03/README.md)
 
-Each connection enters the actual CPU reader while holding the serving root's
-shared freshness lock. The benchmark releases all readers together and times
-`root.Reseed` with a 256-byte input already in memory. That interval includes
-waiting for the lock and recording the freshness update. Seed-device access,
-network delivery and the CPU's internal DRNG reseeding are outside this timing.
-Synchronizing the reads measures contention at the start of full-size reads.
-Ordinary traffic arrives at different points in a read. Use an identified
-bare-metal host to establish a physical CPU baseline.
+An earlier run of the previous design on an AMD EPYC 9V74 KVM guest recorded
+133 ms at p95 and 155–208 ms at p99 for four 32 MiB reads.
+[Raw results](benchmark-results/rdrand-reseed-kvm-2026-11-20.txt)
+
+The benchmark holds every reader inside the CPU reader at the start of a read,
+releases them together and times `root.Reseed` with a 256-byte input already
+in memory. Seed-device access, network delivery and the CPU's internal DRNG
+reseeding are outside this timing. The reads themselves are not faster: a
+32 MiB RDRAND frame still takes its full generation time, and a reader that
+started before a failure is stopped at its next 64 KiB chunk, not instantly.
+Use an identified bare-metal host to establish a physical CPU baseline.
 
 Repeat on a native amd64 binary with RDRAND available. The benchmark skips
 unsupported hosts and pure-Go builds. The custom p50/p95/p99 metrics time
