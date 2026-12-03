@@ -1,7 +1,7 @@
 class EntropyService < Formula
   desc "Self-hosted random data server and analysis client"
   homepage "https://github.com/fantuz/entropy-service"
-  version "2.10.0"
+  version "2.10.1"
   license "MIT"
 
   depends_on "gtk4"
@@ -9,13 +9,13 @@ class EntropyService < Formula
   depends_on "pygobject3"
 
   on_arm do
-    url "https://github.com/fantuz/entropy-service/releases/download/v2.10.0/entropy-service_2.10.0_darwin_arm64.tar.gz"
-    sha256 "c774daf99bfae288f186fe292e7fce28a7a937d9e1477b7210621fdfef2a3b4f"
+    url "https://github.com/fantuz/entropy-service/releases/download/v2.10.1/entropy-service_2.10.1_darwin_arm64.tar.gz"
+    sha256 "edb5c45ba28ff01feef5ae412601ad0dbec569d91cb37fe85d13d72280da36c8"
   end
 
   on_intel do
-    url "https://github.com/fantuz/entropy-service/releases/download/v2.10.0/entropy-service_2.10.0_darwin_amd64.tar.gz"
-    sha256 "683be75a1558009a3cdc977ccf15697fc543924f018434002b0b8a6551619973"
+    url "https://github.com/fantuz/entropy-service/releases/download/v2.10.1/entropy-service_2.10.1_darwin_amd64.tar.gz"
+    sha256 "1c77b4ac3726f8ddf58093f207aa773de7748bb47b6309272b6647d2d2345cab"
   end
 
   def install
