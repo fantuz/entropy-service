@@ -19,6 +19,7 @@ type hookedStream struct {
 
 func (s *hookedStream) XORKeyStream(dst, _ []byte) {
 	call := s.calls.Add(1)
+
 	for i := range dst {
 		dst[i] = 0xee
 	}

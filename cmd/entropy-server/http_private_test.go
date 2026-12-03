@@ -172,6 +172,7 @@ func TestPrivateHTTPGeneratorsFollowTheServingRoot(t *testing.T) {
 
 			// HEAD describes the representation without seeding a generator.
 			instances := drbg.ActiveInstances()
+
 			handler(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodHead, path, nil))
 
 			if drbg.ActiveInstances() != instances {

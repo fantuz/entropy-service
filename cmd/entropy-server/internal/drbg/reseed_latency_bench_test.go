@@ -85,6 +85,7 @@ func benchmarkReseedLatency(b *testing.B, readers, size int) {
 
 	for i := range b.N {
 		release = make(chan struct{})
+
 		waiting.Store(int64(readers))
 
 		for j, connection := range connections {
