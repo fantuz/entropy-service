@@ -199,11 +199,13 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
         editor = _options(context, window)
         assert editor.get_value("url") == displayed_endpoint, "Reopening options exposed endpoint secrets"
         editor.set_value("shannon-threshold", "9")
+        assert "-shannon-threshold=9" in editor.candidate_arguments(), "Invalid threshold edit was lost"
         editor.apply_button.emit("clicked")
-        wait_for(context, lambda: editor.apply_button.get_sensitive() and
-                 "threshold" in editor.status_label.get_text().lower(),
-                 "invalid threshold rejection in the editor")
-        assert editor.get_visible()
+        wait_for(context, lambda: not window._inspection_busy, "client threshold validation to finish")
+        assert editor.get_visible(), "The editor accepted an invalid Shannon threshold"
+        diagnostic = editor.status_label.get_text()
+        assert "shannon-threshold" in diagnostic.lower(), f"Unexpected threshold validation message: {diagnostic!r}"
+        assert editor.apply_button.get_sensitive(), "Cannot correct the rejected threshold"
         assert window.arguments == applied_arguments, "Invalid edits replaced the validated invocation"
         assert window.descriptor["settings"]["shannon_threshold_bits_per_byte"] == 6.123456
         assert window.session is None

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """GTK-independent tests for bounded reports and owned-process cancellation."""
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/desktop-gui"))
 from entropy_gui.model import MAX_RECORD_BYTES, ReportError, StreamModel, configuration, decode_record, safe_text
-from entropy_gui.process import ClientSession, MAX_STDERR_BYTES, describe, spawn_owned, stop_owned, _signal
+from entropy_gui.process import ClientSession, MAX_STDERR_BYTES, _PipeReader, describe, spawn_owned, stop_owned, _signal
+from entropy_gui.server_process import ServerSession
 
 
 def start_record():
@@ -341,6 +343,51 @@ class ProcessTests(unittest.TestCase):
 
 
 class SpawnTests(unittest.TestCase):
+    @contextmanager
+    def child_exiting_after_empty_read(self, body):
+        # Hold both output pipes open and empty until a real read returns.
+        # Then make the child write and exit before the pump resumes.
+        command = [sys.executable, "-c", "import os, sys\nsys.stdin.buffer.read(1)\n" + body]
+        read = _PipeReader.read
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, bufsize=0) as child:
+            def read_then_exit(reader, timeout=.05):
+                if child.stdin.closed:
+                    return read(reader, timeout)
+                ready = read(reader, timeout=0)
+                self.assertEqual(ready, [])
+                child.stdin.close()
+                child.wait(timeout=4)
+                return ready
+
+            with mock.patch.object(_PipeReader, "read", read_then_exit):
+                yield child
+
+    def test_inspection_preserves_last_validation_error(self):
+        body = "os.write(2, b'shannon-threshold must be between 0 and 8\\n')\nsys.exit(2)"
+        with self.child_exiting_after_empty_read(body) as child, \
+                mock.patch("entropy_gui.process._spawn_utility", return_value=child):
+            with self.assertRaisesRegex(RuntimeError, "shannon-threshold must be between 0 and 8"):
+                describe("entropy-client", ["-shannon-threshold=9"], "client")
+
+    def test_owned_sessions_preserve_final_output_after_empty_read(self):
+        for session_type, module in ((ClientSession, "process"), (ServerSession, "server_process")):
+            with self.subTest(session=session_type.__name__):
+                session = session_type("owned-fixture", [])
+                report = encode(summary_record())
+                body = f"os.write(1, {report!r})\nos.write(2, b'final diagnostic\\n')"
+                with self.child_exiting_after_empty_read(body) as child, \
+                        mock.patch(f"entropy_gui.{module}._spawn_utility", return_value=child):
+                    session.start()
+                    try:
+                        wait_until(lambda: not session.snapshot()["running"])
+                    finally:
+                        session.stop()
+                state = session.snapshot()
+                self.assertIn("final diagnostic", state["stderr"])
+                if session_type is ClientSession:
+                    self.assertEqual(state["summary"]["received_bytes"], 1048576)
+
     def test_explicit_file_outputs_are_supported_for_server_fixtures(self):
         with tempfile.TemporaryFile() as output:
             child = spawn_owned([sys.executable, "-c", "print('fixture output')"], stdout=output, stderr=output)

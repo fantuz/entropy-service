@@ -107,7 +107,7 @@ class ServerSession:
                     if exit_deadline is not None and now >= exit_deadline:
                         break
                     ready = reader.read()
-                    if not ready and child.poll() is not None:
+                    if not ready and exit_deadline is not None:
                         break
                     for _pipe, chunk in ready:
                         if chunk:

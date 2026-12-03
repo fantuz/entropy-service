@@ -228,8 +228,11 @@ def describe(binary, args, role):
             while reader.pipes:
                 if time.monotonic() > deadline:
                     raise RuntimeError("Configuration inspection timed out")
+                # A child can write and exit just after a read times out.
+                # Only an empty read taken after observing exit is conclusive.
+                exited_before_read = child.poll() is not None
                 ready = reader.read()
-                if not ready and child.poll() is not None:
+                if not ready and exited_before_read:
                     break
                 for pipe, chunk in ready:
                     if not chunk:
@@ -344,7 +347,7 @@ class ClientSession:
                         _signal(child, kill=True)
                         forced_requested = True
                     ready = reader.read()
-                    if not ready and child.poll() is not None:
+                    if not ready and exit_deadline is not None:
                         break
                     for pipe, chunk in ready:
                         if not chunk:
