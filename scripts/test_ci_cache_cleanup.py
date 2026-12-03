@@ -145,12 +145,18 @@ class CleanupTests(unittest.TestCase):
             self.assertIn("deleted 0", summary.read_text())
         self.assertEqual([], api.deleted)
 
-    def test_closed_event_only_lists_its_two_exact_refs(self):
+    def test_targeted_cleanup_only_lists_its_two_exact_refs(self):
         api = API([cache(1, "refs/pull/1/merge"), cache(2, "refs/pull/1/head"),
                    cache(3, "refs/pull/2/merge"), cache(4)])
         self.assertEqual(2, cleanup(api, dry_run=False, closed_pr=1))
         self.assertEqual(["refs/pull/1/merge", "refs/pull/1/head"], api.listed_refs)
         self.assertEqual(["actions/caches/1", "actions/caches/2"], api.deleted)
+
+    def test_targeted_cleanup_retains_open_and_unknown_prs(self):
+        api = API([cache(1, "refs/pull/2/merge"), cache(2, "refs/pull/3/head")])
+        for number in (2, 3):
+            self.assertEqual(0, cleanup(api, dry_run=False, closed_pr=number))
+        self.assertEqual([], api.deleted)
 
     def test_wrong_ref_invalid_response_and_api_errors_remain_failures(self):
         for payload in ({"total_count": "1", "actions_caches": []},

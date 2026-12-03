@@ -195,3 +195,11 @@ fullscreen, resizing and joined process shutdown on both Mac architectures.
 Native fullscreen completion/failure checks run in separate application processes
 to match AppKit’s process-wide application lifecycle. Qualification also closes
 a running fullscreen client and checks that its owned process is reaped.
+
+Finder qualification and CodeQL Swift autobuild use the same dependency-free
+package to check window ownership and geometry. From the repository root on
+macOS, build the test helper with `swift build --package-path scripts/macos-window-probe`.
+Changes to the probe also run the standard Swift CodeQL queries on macOS.
+The **Swift CodeQL** workflow checks that the database contains the helper's
+source and retains its SARIF report for seven days. GitHub's default CodeQL
+setup manages the repository's code-scanning alerts.
