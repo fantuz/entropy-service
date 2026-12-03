@@ -330,9 +330,12 @@ func qrHandler(d *drbg.DRBG) http.HandlerFunc {
 			return
 		}
 
+		source, release := requestGenerator(d)
+		defer release()
+
 		// 1. get entropy
 		buf := make([]byte, 64)
-		if _, err := io.ReadFull(d, buf); err != nil {
+		if _, err := io.ReadFull(source, buf); err != nil {
 			writeGenerationError(w, err, err.Error())
 
 			return
@@ -380,7 +383,10 @@ func randomHandler(d *drbg.DRBG, maxBytes int, budget *httpRequestBudget) http.H
 		}
 		defer release()
 
-		if err := streamEntropyResponse(w, r, d, n); err != nil {
+		source, closeSource := requestGenerator(d)
+		defer closeSource()
+
+		if err := streamEntropyResponse(w, r, source, n); err != nil {
 			log.Printf("test entropy stream interrupted: %v", err)
 		}
 	}
@@ -549,7 +555,11 @@ func randomWordsHandler(source io.Reader, quantity int, refreshMs int, maxBytes 
 		}
 		defer release()
 
-		frame, err := newWordFrameFromList(source, prefs.Words, dictionary)
+		// One private stream serves every word of this page.
+		words, closeWords := requestGenerator(source)
+		defer closeWords()
+
+		frame, err := newWordFrameFromList(words, prefs.Words, dictionary)
 		if err != nil {
 			writeGenerationError(w, err, "word generation failed")
 

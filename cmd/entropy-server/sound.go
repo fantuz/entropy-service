@@ -57,7 +57,7 @@ func parseSoundOptions(rawQuery string) (soundOptions, error) {
 }
 
 // randomSoundHandler consumes 64 DRBG bytes per sound, not per PCM sample.
-// source must support concurrent reads (the server's DRBG does).
+// source must support concurrent use (see requestGenerator).
 func randomSoundHandler(source io.Reader) http.HandlerFunc {
 	// Bound synthesis work and slow downloads without queuing more requests.
 	slots := make(chan struct{}, 2)
@@ -97,7 +97,13 @@ func randomSoundHandler(source io.Reader) http.HandlerFunc {
 			}
 
 			var entropy [64]byte
-			if _, err = io.ReadFull(source, entropy[:]); err != nil {
+
+			parameters, closeParameters := requestGenerator(source)
+			_, err = io.ReadFull(parameters, entropy[:])
+
+			closeParameters()
+
+			if err != nil {
 				log.Printf("sound parameter read: %v", err)
 				writeGenerationError(w, err, "entropy source unavailable")
 
