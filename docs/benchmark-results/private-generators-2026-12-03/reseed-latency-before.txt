@@ -1,0 +1,24 @@
+goos: linux
+goarch: amd64
+pkg: github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/0-readers-4         	     200	   1137868 ns/op	         0.1101 p100-ms	         0.006218 p50-ms	         0.04968 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/0-readers-4         	     200	   1158311 ns/op	         0.05625 p100-ms	         0.007158 p50-ms	         0.03438 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/0-readers-4         	     200	   1136340 ns/op	         0.05233 p100-ms	         0.006480 p50-ms	         0.03509 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/1-readers-4         	     200	  10782567 ns/op	        19.37 p100-ms	         9.531 p50-ms	        13.46 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/1-readers-4         	     200	  10559530 ns/op	        26.48 p100-ms	         9.317 p50-ms	        12.34 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/1-readers-4         	     200	  10327274 ns/op	        13.19 p100-ms	         9.257 p50-ms	        11.50 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/4-readers-4         	     200	  19306428 ns/op	        16.51 p100-ms	         8.016 p50-ms	        13.13 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/4-readers-4         	     200	  19437638 ns/op	        15.72 p100-ms	         8.026 p50-ms	        14.85 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/AES-256-CTR/4-readers-4         	     200	  20294101 ns/op	        94.17 p100-ms	         8.558 p50-ms	        15.91 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/0-readers-4            	     200	   1140419 ns/op	         0.05261 p100-ms	         0.004078 p50-ms	         0.02978 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/0-readers-4            	     200	   1147637 ns/op	         0.04350 p100-ms	         0.006203 p50-ms	         0.03164 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/0-readers-4            	     200	   1133062 ns/op	         0.1263 p100-ms	         0.004386 p50-ms	         0.03200 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/1-readers-4            	     200	  59907637 ns/op	        79.07 p100-ms	        61.29 p50-ms	        71.47 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/1-readers-4            	     200	  59374415 ns/op	        87.03 p100-ms	        59.41 p50-ms	        84.07 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/1-readers-4            	     200	  58558531 ns/op	        85.05 p100-ms	        56.54 p50-ms	        80.17 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/4-readers-4            	     200	  72932235 ns/op	        92.90 p100-ms	        59.25 p50-ms	        90.11 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/4-readers-4            	     200	  77849612 ns/op	       121.7 p100-ms	        64.83 p50-ms	       109.2 p99-ms
+BenchmarkReseedLatencyDuringPrivateReads/ChaCha20/4-readers-4            	     200	  78076056 ns/op	       110.0 p100-ms	        66.72 p50-ms	       103.0 p99-ms
+PASS
+ok  	github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg	101.759s

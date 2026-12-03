@@ -1,0 +1,66 @@
+goos: linux
+goarch: amd64
+pkg: github.com/fantuz/entropy-service/cmd/entropy-server
+cpu: Intel(R) Xeon(R) Processor @ 2.10GHz
+BenchmarkByteFrameFormats/2KiB/json-4         	  241386	      4802 ns/op	 426.52 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/json-4         	  245876	      5931 ns/op	 345.30 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/json-4         	  232658	      4840 ns/op	 423.17 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/json-4         	  309210	      4197 ns/op	 488.02 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/json-4         	  312740	      4410 ns/op	 464.42 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/compact-4      	  775005	      1395 ns/op	1468.20 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/compact-4      	  831306	      1487 ns/op	1377.01 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/compact-4      	  882990	      1336 ns/op	1533.01 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/compact-4      	  826174	      1370 ns/op	1495.12 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/compact-4      	  783109	      1478 ns/op	1385.48 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/2KiB/preview-4      	  699237	      1524 ns/op	1343.94 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/2KiB/preview-4      	  878367	      1507 ns/op	1358.55 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/2KiB/preview-4      	  806114	      1516 ns/op	1350.91 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/2KiB/preview-4      	  873070	      1484 ns/op	1379.68 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/2KiB/preview-4      	  902704	      1575 ns/op	1300.69 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/2KiB/hash-4         	  654601	      1675 ns/op	1222.87 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/2KiB/hash-4         	  670554	      1661 ns/op	1233.29 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/2KiB/hash-4         	  657146	      1735 ns/op	1180.70 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/2KiB/hash-4         	  676640	      1775 ns/op	1153.85 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/2KiB/hash-4         	  602098	      1750 ns/op	1170.62 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/512KiB/json-4       	    1222	    970501 ns/op	 540.22 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/json-4       	    1137	   1050718 ns/op	 498.98 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/json-4       	    1148	   1028063 ns/op	 509.98 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/json-4       	     883	   1187701 ns/op	 441.43 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/json-4       	    1006	   1128087 ns/op	 464.76 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/compact-4    	    3579	    332247 ns/op	1578.01 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/compact-4    	    3229	    355616 ns/op	1474.31 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/compact-4    	    3562	    315320 ns/op	1662.72 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/compact-4    	    4545	    302059 ns/op	1735.71 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/compact-4    	    4405	    270677 ns/op	1936.95 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/512KiB/preview-4    	    3130	    337253 ns/op	1554.58 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/512KiB/preview-4    	    3706	    310149 ns/op	1690.44 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/512KiB/preview-4    	    3770	    332059 ns/op	1578.90 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/512KiB/preview-4    	    3560	    292957 ns/op	1789.64 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/512KiB/preview-4    	    3378	    306647 ns/op	1709.74 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/512KiB/hash-4       	    3520	    334828 ns/op	1565.84 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/512KiB/hash-4       	    4317	    273773 ns/op	1915.04 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/512KiB/hash-4       	    3525	    333719 ns/op	1571.05 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/512KiB/hash-4       	    3780	    291097 ns/op	1801.08 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/512KiB/hash-4       	    3672	    341390 ns/op	1535.75 MB/s	     184 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/8192KiB/json-4      	      69	  16660683 ns/op	 503.50 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/json-4      	      68	  18550257 ns/op	 452.21 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/json-4      	      64	  19316192 ns/op	 434.28 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/json-4      	      54	  19649405 ns/op	 426.91 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/json-4      	      60	  19308355 ns/op	 434.45 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/compact-4   	     234	   5272510 ns/op	1591.01 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/compact-4   	     244	   5052692 ns/op	1660.23 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/compact-4   	     250	   4642659 ns/op	1806.85 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/compact-4   	     247	   4847430 ns/op	1730.53 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/compact-4   	     220	   5305899 ns/op	1581.00 MB/s	      32 B/op	       1 allocs/op
+BenchmarkByteFrameFormats/8192KiB/preview-4   	     249	   5049641 ns/op	1661.23 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/8192KiB/preview-4   	     242	   5000578 ns/op	1677.53 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/8192KiB/preview-4   	     222	   5060723 ns/op	1657.59 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/8192KiB/preview-4   	     219	   5197001 ns/op	1614.12 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/8192KiB/preview-4   	     219	   5537721 ns/op	1514.81 MB/s	     352 B/op	       2 allocs/op
+BenchmarkByteFrameFormats/8192KiB/hash-4      	     247	   5189743 ns/op	1616.38 MB/s	     187 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/8192KiB/hash-4      	     218	   5616599 ns/op	1493.54 MB/s	     188 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/8192KiB/hash-4      	     261	   4627288 ns/op	1812.86 MB/s	     187 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/8192KiB/hash-4      	     224	   4930461 ns/op	1701.38 MB/s	     188 B/op	       4 allocs/op
+BenchmarkByteFrameFormats/8192KiB/hash-4      	     277	   4718979 ns/op	1777.63 MB/s	     187 B/op	       4 allocs/op
+PASS
+ok  	github.com/fantuz/entropy-service/cmd/entropy-server	71.429s

@@ -383,15 +383,14 @@ flowchart TD
     I --> P["Serving root DRBG"]
     P --> M["Serving health and metrics"]
     P --> G["Private request or connection generators"]
-    P --> D["Other HTTP generators"]
-    G --> B["Binary HTTP and WebSocket consumers"]
+    G --> B["HTTP and WebSocket consumers"]
 ```
 
 In the default software mode, the service creates **one root DRBG**, seeded from a full 64-byte startup read and refreshed by one reseed loop. This root serves all generation endpoints and seeds their private generators. The former reference root, background producer, software ring buffer and experimental generator-pool path are no longer active.
 
-`/v1/data/random` creates a private generator per request. Each entropy WebSocket creates its own generator lazily on the first output read, then refreshes it after a parent reseed or before exceeding the 256 GiB per-key output limit. Child seeds come from the serving DRBG; they are not additional hardware reads. `/v1/data/test` and the other generated HTTP representations read the serving root directly.
+Every generated HTTP response creates a private generator for that request: `/v1/data/random`, `/v1/data/test`, images, QR codes, sound and word outputs. Each entropy WebSocket creates its own generator lazily on the first output read, then refreshes it after a parent reseed or before exceeding the 256 GiB per-key output limit. Child seeds come from the serving DRBG; they are not additional hardware reads. No response body is a segment of the root's own stream.
 
-This lets independent bulk consumers use multiple CPU cores without holding one shared lock for all their output. Parent seed derivation and reseeding still synchronise, and each individual generator serialises its own reads. AES acceleration, message size, encoding, TLS, network capacity and client work determine actual scaling.
+This lets independent consumers use multiple CPU cores without holding one shared lock for their output. A private generator takes the root's mutex only to derive its 64-byte seed. For every 64 KiB it generates, it checks the root's serving decision (seed freshness, failure, shutdown) from a published snapshot, without a lock. A reseed or a failure update therefore waits for at most one seed derivation, never for a client's bulk read, and a read in progress stops at its next 64 KiB chunk when the root denies generation. Each individual generator serialises its own reads. AES acceleration, message size, encoding, TLS, network capacity and client work determine actual scaling.
 
 Fresh entropy is read before taking the root generator's reseed lock. At the default settings, periodic reads nominally request `256 bytes / 15 s ≈ 17.1 bytes/s`, in addition to startup/validation reads. This is seed-source demand, not the service's output throughput or a claim about measured physical entropy.
 

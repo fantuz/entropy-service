@@ -99,13 +99,17 @@ operator does not need to restart after a recoverable source outage.
 
 **Enforce below the HTTP layer as well.** A route-only check misses long
 downloads and private child streams already open when failure occurs. Root
-and descendant reads therefore share a serving-root freshness gate. Private
-reads use a shared policy read lock, separate from the root cipher mutex,
-so independent generators still run in parallel. Failure/reseed transitions
-take the policy write lock; reads admitted before a transition may finish.
-Neither source I/O nor network writes hold that policy lock. The existing
-regression asserting that private bulk generation does not wait on the root
-cipher mutex remains in force.
+and descendant reads therefore share a serving-root freshness gate. The root
+publishes its serving decision (closed, failed, policy, seed time and maximum
+age) as an immutable snapshot. Private generators and admission checks load it
+without taking a root lock, so independent generators run in parallel and a
+failure or reseed transition never waits for a client's read. A generator
+checks the gate before each 64 KiB chunk it produces. A read that is denied
+part-way returns no bytes and erases the chunks it had already written to the
+caller's buffer; only the chunk being generated when the transition happened
+can complete. Neither source I/O nor network writes hold a root lock.
+Regressions assert that root updates do not wait for an in-flight private
+read and that a mid-read denial releases nothing.
 
 **Preserve cryptographic state and deterministic fixtures.** Refusing output
 does not reseed with empty material, reset the byte budget, change the stream
