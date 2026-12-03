@@ -230,11 +230,16 @@ class WorkflowContracts(unittest.TestCase):
 
     def test_cache_maintenance_uses_only_default_branch_tools(self):
         document = workflow("cache-maintenance")
-        self.assertEqual(["closed"], document["on"]["pull_request_target"]["types"])
-        checkout = document["jobs"]["cleanup"]["steps"][0]
+        self.assertEqual({"schedule", "workflow_dispatch"}, set(document["on"]))
+        job = document["jobs"]["cleanup"]
+        self.assertEqual("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", job["if"])
+        checkout = job["steps"][0]
         self.assertEqual("${{ github.event.repository.default_branch }}", checkout["with"]["ref"])
         self.assertEqual("false", checkout["with"]["persist-credentials"])
-        self.assertEqual("true", document["on"]["workflow_dispatch"]["inputs"]["dry_run"]["default"])
+        inputs = document["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual("true", inputs["dry_run"]["default"])
+        self.assertEqual("string", inputs["closed_pr"]["type"])
+        self.assertEqual("${{ inputs.closed_pr }}", job["steps"][1]["env"]["CLOSED_PR"])
         self.assertEqual("write", document["permissions"]["actions"])
         self.assertEqual("read", workflow("build")["permissions"]["contents"])
 

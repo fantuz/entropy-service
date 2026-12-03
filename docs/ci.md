@@ -112,11 +112,11 @@ run Playwright's revision-aware installer after cache restoration. Changing
 the pinned version invalidates the browser cache. Firefox virtual audio,
 all browser suites and failure artifacts remain enabled.
 
-`Bound CI input caches` runs weekly and when a PR closes. It executes only
-tools checked out from the repository's default branch, including on
-`pull_request_target`; it never checks out or executes PR code. It first
-obtains a validated cache inventory and checks PR states, then deletes at most
-100 entries per run:
+`Bound CI input caches` sweeps the repository every six hours, at minute 17 UTC.
+Keeping cleanup on the default branch avoids requiring a public-repository
+exception for `pull_request_target`. Each sweep checks the cache inventory and
+current PR states before deleting up to 100 eligible entries, oldest first.
+Later sweeps handle any backlog.
 
 - Caches scoped to confirmed closed PR refs can be removed. Open and
   unknown-state PRs are retained.
@@ -126,10 +126,15 @@ obtains a validated cache inventory and checks PR states, then deletes at most
 - Other branch refs are retained. Listing/deletion permission errors, malformed
   responses and safety-bound violations remain failures.
 
-Closing a PR queries only its exact `refs/pull/N/merge` and `refs/pull/N/head`
-cache scopes. Unrelated main/PR builds can continue creating caches without
-changing those filtered counts. Scheduled/manual repository-wide maintenance
-still handles closed PRs missed by an event and excess main compiler snapshots.
+For earlier cleanup, select **Run workflow** on the default branch and enter
+the PR number under `closed_pr`. This queries only `refs/pull/N/merge` and
+`refs/pull/N/head` and confirms the PR is closed. Leave `closed_pr` empty
+for a repository sweep. Manual runs default to a preview. Clear `dry_run` to
+apply the same deletion limit. This command previews the caches for PR 137.
+
+```sh
+gh workflow run cache-maintenance.yml --ref main -f closed_pr=137
+```
 
 GitHub cache pagination is not an atomic snapshot: concurrent saves and quota
 or retention evictions can change counts or shift IDs between pages. A changed
@@ -137,7 +142,7 @@ count, repeated ID or incomplete pass restarts the whole inventory from page
 one, up to three attempts with short bounded backoff. No deletion plan is made
 from a partial attempt. If all three attempts observe churn, maintenance emits
 a warning and a **deferred, zero deletions** step summary and exits successfully;
-the weekly schedule or a later manual run can try again. This is distinct from
+the next scheduled or manual run can try again. This is distinct from
 completed cleanup and does not hide listing/authentication errors. A cache that
 is already gone when its DELETE runs (HTTP 404) is counted separately and does
 not fail the remaining cleanup. Other deletion errors still stop the job.

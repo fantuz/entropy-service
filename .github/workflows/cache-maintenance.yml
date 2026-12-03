@@ -1,16 +1,17 @@
 name: Bound CI input caches
 on:
   schedule:
-    - cron: 17 5 * * 1
+    - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
         description: Report candidates without deleting caches
         type: boolean
         default: true
-  pull_request_target:
-    types:
-      - closed
+      closed_pr:
+        description: Limit cleanup to one closed PR number (leave empty for a repository sweep)
+        type: string
+        required: false
 permissions:
   contents: read
   actions: write
@@ -20,6 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   cleanup:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -33,13 +35,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run }}
           EVENT_NAME: ${{ github.event_name }}
-          CLOSED_PR: ${{ github.event.pull_request.number }}
+          CLOSED_PR: ${{ inputs.closed_pr }}
         run: |
           args=(--max-delete 100)
-          if [[ "$EVENT_NAME" == workflow_dispatch && "$DRY_RUN" != false ]]; then
-            args+=(--dry-run)
-          else
+          if [[ "$EVENT_NAME" == schedule || "$DRY_RUN" == false ]]; then
             args+=(--apply)
           fi
-          if [[ "$EVENT_NAME" == pull_request_target ]]; then args+=(--closed-pr "$CLOSED_PR"); fi
+          if [[ -n "$CLOSED_PR" ]]; then args+=(--closed-pr "$CLOSED_PR"); fi
           python3 scripts/ci_cache_cleanup.py "${args[@]}"

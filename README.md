@@ -31,6 +31,13 @@ Software Architecture, Build Pipelines and Security Audit by Massimiliano Fantuz
 Entropy Service is a Go server and command-line client for generating, distributing, and inspecting pseudorandom data from a cryptographic deterministic random bit generator (DRBG). It supports hardware or operating-system seed sources; ChaCha20 and AES-256-CTR backends; bounded HTTP and WebSocket delivery; and a browser-based showcase for experiments and diagnostics.
 
 <p align="center">
+  <a href="docs/images/http-endpoint-gallery.webp"><img src="docs/images/http-endpoint-gallery.webp" width="420" alt="Live HTTP gallery showing an RGB mosaic, bit-count heatmap, QR code and eight words with their SHA-256 digest"></a>
+  <a href="docs/images/client-fullscreen.png"><img src="docs/images/client-fullscreen.png" width="420" alt="Wide terminal dashboard with sample statistics, history graphs and a byte-hue waterfall showing a repeating test pattern"></a>
+</p>
+
+Explore four live server responses in the [browser gallery](docs/browser-ui.md#endpoint-gallery), or follow a byte stream across the [client terminal dashboard](docs/client-terminal.md#preview-and-validation).
+
+<p align="center">
   <a href="https://github.com/fantuz/entropy-service/releases/latest/download/entropy-service_linux_amd64.tar.gz"><img src="https://img.shields.io/badge/Download%20for%20Linux-x86--64%20(amd64)%20TAR.GZ-2e7d32?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux — x86-64 (amd64) (tar.gz)" height="28"></a>
 </p>
 

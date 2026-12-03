@@ -116,9 +116,11 @@ def main():
         alias = root / "Current Apps"
         alias.symlink_to(payload, target_is_directory=True)
         subprocess.run(["/usr/bin/ditto", "-x", "-k", archive, payload], check=True)
-        window_probe = root / "check-window"
-        source = Path(__file__).with_name("check_macos_window.swift")
-        subprocess.run(["/usr/bin/xcrun", "swiftc", source, "-o", window_probe], check=True, timeout=120)
+        swift_build = ["/usr/bin/swift", "build", "--package-path", Path(__file__).with_name("macos-window-probe"),
+                       "--scratch-path", root / "Swift build"]
+        subprocess.run(swift_build, check=True, timeout=120)
+        bin_path = subprocess.check_output([*swift_build, "--show-bin-path"], text=True, timeout=30).strip()
+        window_probe = Path(bin_path) / "check-window"
         for role in ("server", "client"):
             info = bundle_info(role, receipt["version"])
             app = alias / (info["CFBundleName"] + ".app")

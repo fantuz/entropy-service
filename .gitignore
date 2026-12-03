@@ -21,6 +21,7 @@ vendor/
 /dist/
 __pycache__/
 /gui-artifacts/
+/scripts/macos-window-probe/.build/
 
 # Editor / OS files
 .DS_Store

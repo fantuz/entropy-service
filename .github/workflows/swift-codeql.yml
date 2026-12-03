@@ -1,0 +1,61 @@
+name: Swift CodeQL
+on:
+  pull_request:
+    paths:
+      - 'scripts/macos-window-probe/**'
+      - '.github/workflows/swift-codeql.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/macos-window-probe/**'
+      - '.github/workflows/swift-codeql.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  security-events: read
+concurrency:
+  group: swift-codeql-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  analyze:
+    name: Analyze Finder window probe
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: swift
+          build-mode: autobuild
+      - name: Run the standard Swift queries
+        id: analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          upload: never
+          upload-database: false
+      - name: Check the extracted source and results
+        shell: bash
+        env:
+          DATABASE: ${{ fromJSON(steps.analysis.outputs.db-locations).swift }}
+          RESULTS: ${{ steps.analysis.outputs.sarif-output }}
+        run: |
+          probe=scripts/macos-window-probe/Sources/check-window/main.swift
+          unzip -p "$DATABASE/src.zip" "*$probe" | cmp - "$probe"
+          jq -e '
+            [.runs[].tool | .driver, .extensions[]? | .rules[]?.id | select(startswith("swift/"))]
+            | if length > 0 then "Swift rules evaluated: \(unique | length)" else error("No Swift rules found") end
+          ' "$RESULTS/swift.sarif"
+          jq -e '
+            [.runs[].results[]? | select((.kind // "fail") == "fail")]
+            | if length == 0 then "No findings" else error("Review the findings in the Swift SARIF artifact") end
+          ' "$RESULTS/swift.sarif"
+      - name: Preserve the Swift SARIF report
+        if: ${{ !cancelled() && steps.analysis.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: swift-codeql-results
+          path: ${{ steps.analysis.outputs.sarif-output }}/swift.sarif
+          if-no-files-found: error
+          retention-days: 7
