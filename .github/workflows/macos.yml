@@ -5,13 +5,29 @@ on:
       full:
         type: boolean
         default: true
+    outputs:
+      amd64_artifact_id:
+        description: Qualified Intel Finder ZIP and receipt
+        value: ${{ jobs.macos.outputs.amd64_artifact_id }}
+      arm64_artifact_id:
+        description: Qualified Apple Silicon Finder ZIP and receipt
+        value: ${{ jobs.macos.outputs.arm64_artifact_id }}
 permissions:
   contents: read
+env:
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  TMPDIR: /tmp
+  GSK_RENDERER: cairo
+  GDK_BACKEND: macos
 jobs:
   macos:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ inputs.full && matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    timeout-minutes: 35
+    outputs:
+      amd64_artifact_id: ${{ steps.qualified.outputs.amd64_artifact_id }}
+      arm64_artifact_id: ${{ steps.qualified.outputs.arm64_artifact_id }}
     strategy:
       fail-fast: false
       matrix:
@@ -21,12 +37,10 @@ jobs:
           - runner: macos-15
             arch: arm64
     env:
-      HOMEBREW_NO_AUTO_UPDATE: '1'
-      TMPDIR: /tmp
-      GSK_RENDERER: cairo
-      GDK_BACKEND: macos
+      MACOS_ARCH: ${{ matrix.arch }}
     steps:
       - name: Checkout matching source
+        id: checkout
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -52,9 +66,7 @@ jobs:
       - name: Check and extract actual release binaries
         id: archives
         if: (inputs.full)
-        env:
-          MACOS_ARCH: ${{ matrix.arch }}
-        run: python3 scripts/test_macos.py --prepare macos-downloads --output "$RUNNER_TEMP/Entropy portable binaries"
+        run: python3 scripts/test_macos.py --prepare macos-downloads --source-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/Entropy portable binaries"
       - name: Install Homebrew GTK bindings
         id: bindings
         if: (inputs.full) && !cancelled() && steps.archives.outcome == 'success'
@@ -67,6 +79,19 @@ jobs:
           bundle="$RUNNER_TEMP/Entropy portable binaries"
           "$bundle/entropy-gui-macos" --view client --help
           "$bundle/entropy-gui-macos" --python-check scripts/test_macos_gui.py --bin "$bundle" --artifacts macos-gui-artifacts
+      # A failure in the source GUI tests must still leave a native package result.
+      - name: Build and test the relocated Finder apps
+        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && steps.bindings.outcome == 'success'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
+          python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
+            --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
+          python3 scripts/native_release.py verify-macos-app --artifacts macos-apps --native macos-downloads \
+            --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA"
+          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
+      - name: Install and exercise the pinned Homebrew formula on Intel
+        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && matrix.arch == 'amd64'
+        run: bash scripts/test_macos_formula.sh
       - name: Test native Go code with race detector
         if: (inputs.full)
         run: go test -race -count=1 -timeout=8m ./...
@@ -91,8 +116,63 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: macos-${{ matrix.arch }}-evidence
+          overwrite: true
           path: |
             macos-runtime.txt
             macos-gui-artifacts/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Preserve qualified Finder ZIP and signature evidence
+        id: macos-gui-upload
+        if: inputs.full
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macos-gui-${{ matrix.arch }}
+          path: macos-apps/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+      - name: Qualified macOS GUI artifact ${{ steps.macos-gui-upload.outputs.artifact-id }}
+        id: qualified
+        if: inputs.full
+        env:
+          ID: ${{ steps.macos-gui-upload.outputs.artifact-id }}
+        run: |
+          [[ "$ID" =~ ^[1-9][0-9]*$ ]]
+          echo "${MACOS_ARCH}_artifact_id=$ID" >> "$GITHUB_OUTPUT"
+
+  compatibility:
+    name: macOS 26 (arm64) package compatibility
+    needs: macos
+    if: inputs.full && !cancelled() && (needs.macos.result == 'success' || needs.macos.outputs.arm64_artifact_id != '')
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      ARM64_ARTIFACT_ID: ${{ needs.macos.outputs.arm64_artifact_id }}
+    steps:
+      - name: Checkout matching source
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require an immutable qualified artifact ID
+        run: '[[ "$ARM64_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - name: Download the Apple Silicon package qualified on macOS 15
+        id: delivered
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.macos.outputs.arm64_artifact_id }}
+          merge-multiple: true
+          path: macos-apps
+      - name: Setup fixture Python
+        id: python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install and exercise the pinned Homebrew formula on Apple Silicon
+        run: bash scripts/test_macos_formula.sh
+      - name: Verify signatures and launch the same Finder ZIP on macOS 26
+        if: "!cancelled() && steps.delivered.outcome == 'success' && steps.python.outcome == 'success'"
+        run: python3 scripts/test_macos_finder.py --packages macos-apps --os-major 26 --arch arm64 --source-sha "$GITHUB_SHA"
+      - name: Qualified macOS GUI artifact ${{ needs.macos.outputs.arm64_artifact_id }}
+        run: echo "Verified artifact $ARM64_ARTIFACT_ID on macOS 26"

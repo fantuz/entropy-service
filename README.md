@@ -56,7 +56,7 @@ Entropy Service is a Go server and command-line client for generating, distribut
 
 Each native archive contains both `entropy-server` and `entropy-client`.
 From v2.9.3, it also contains the [desktop GUI launcher](docs/desktop-gui.md#portable-archives).
-[Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows setup](docs/windows.md) · [macOS CLI and Homebrew GUI](docs/macos.md).
+[Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows setup](docs/windows.md) · [macOS Finder apps, Homebrew and CLI setup](docs/macos.md).
 The buttons track the latest stable release automatically.
 
 **From photons to bytes** describes the project's hardware-origin story: an ID Quantique Quantis PCI card inspired the first demonstration. The same architecture can also be seeded from the operating system CSPRNG. DRBG output is generated from seed material, **not a claim that each output byte is an independent hardware-entropy measurement**.
@@ -192,7 +192,8 @@ local run. [Desktop HTTPS setup](docs/desktop-gui.md#set-up-local-https)
 Linux DEB and RPM packages from v2.9.3 provide `entropy-server-gui` and
 `entropy-client-gui`. See the [Linux GUI setup](docs/desktop-gui.md#linux-setup)
 for dependencies and the source launcher for older releases. Portable archives
-use the host's GTK runtime. macOS includes a [Homebrew launcher](docs/macos.md).
+use the host's GTK runtime. On macOS, choose the [Homebrew commands](docs/macos.md#homebrew-installation)
+or the [Finder apps](docs/macos.md#finder-apps) when your release includes the GUI ZIP.
 The [Windows GUI installer](docs/windows-gui-installer.md) bundles its private runtime.
 Repository installer builds also offer an explicit, default-off Windows server
 service through administrative all-users setup; desktop-only setup remains per-user.

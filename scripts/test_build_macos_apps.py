@@ -1,0 +1,126 @@
+"""Check Darwin distribution inputs and Finder metadata without a signing identity."""
+
+import io
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+
+from macos_installed_tree import unchanged_tree
+
+from build_macos_apps import (
+    archive_version, bundle_info, check_deployment, check_system_libraries,
+    extract_inputs, GUI, NOTICES, SCRIPTS, signature_cdhash,
+)
+
+
+def fixture(archive, *, missing=None, replace=None, duplicate=None):
+    names = ["entropy-server", "entropy-client", *NOTICES, *SCRIPTS]
+    names.extend("entropy_gui/" + p.name for p in (GUI / "entropy_gui").glob("*.py"))
+    with tarfile.open(archive, "w:gz") as output:
+        for name in [*names, "../../outside", "entropy_gui/__pycache__/unexpected.pyc"]:
+            if name == missing:
+                continue
+            member = tarfile.TarInfo(name)
+            if name == replace:
+                member.type = tarfile.SYMTYPE
+                member.linkname = "../../outside"
+            else:
+                member.size = 7
+            output.addfile(member, io.BytesIO(b"fixture"))
+            if name == duplicate:
+                output.addfile(member, io.BytesIO(b"fixture"))
+
+
+class AppPackageTests(unittest.TestCase):
+    def test_inputs_are_copied_from_the_archive_by_exact_name(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            portable = work / "archive.tar.gz"
+            fixture(portable)
+            extract_inputs(portable, work / "in")
+            self.assertEqual((work / "in/entropy_gui/app.py").read_bytes(), b"fixture")
+            self.assertEqual((work / "in/entropy-client").stat().st_mode & 0o777, 0o755)
+            self.assertFalse((work / "in/entropy_gui/__pycache__").exists())
+            self.assertFalse((work / "outside").exists())
+
+    def test_reject_missing_duplicate_or_linked_inputs(self):
+        for args, match in [({"missing": "LICENSE"}, "missing.*LICENSE"),
+                            ({"duplicate": "entropy-client"}, "duplicate.*entropy-client"),
+                            ({"replace": "entropy-gui-macos"}, "non-regular.*entropy-gui-macos")]:
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                portable = work / "archive.tar.gz"
+                fixture(portable, **args)
+                with self.assertRaisesRegex(ValueError, match):
+                    extract_inputs(portable, work / "in")
+
+    def test_installed_tree_reports_new_cache_and_modified_resource_through_alias(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            keg, alias = root / "versioned", root / "opt"
+            keg.mkdir()
+            alias.symlink_to(keg, target_is_directory=True)
+            resource = keg / "options.py"
+            resource.write_text("original")
+            with unchanged_tree(alias):
+                self.assertEqual((alias / resource.name).read_text(), "original")
+            with self.assertRaisesRegex(RuntimeError, r"__pycache__.*options\.py"):
+                with unchanged_tree(alias):
+                    (keg / "__pycache__").mkdir()
+                    resource.write_text("changed")
+
+    def test_deployment_rejects_drift_and_allows_older_cli(self):
+        check_deployment("12.0.0", "12", "11.6")
+        check_deployment("12.0", "12.0.0", "12.0")
+        for targets in [("11.0", "12.0", "12"), ("12.0", "11.0", "11"),
+                        ("12", "12.0.1", "12"), ("12", "12", "13.0"),
+                        ("12", "12", "12.0.1"), (None, "12", "12"), ("12", "12.", "12")]:
+            with self.subTest(targets=targets), self.assertRaises(ValueError):
+                check_deployment(*targets)
+
+    def test_cdhash_requires_one_selected_hash_for_the_expected_identifier(self):
+        ident = "org.fantuz.entropy-service.server"
+        base = f"Signature=adhoc\nIdentifier={ident}\nCandidateCDHash sha256={'1' * 40}\nCDHashFull={'2' * 64}\n"
+        selected = f"CDHash={'AB' * 20}"
+        self.assertEqual(signature_cdhash(base + selected, ident), "ab" * 20)
+        for detail in (base, base + "CDHash=" + "a" * 39, base + "CDHash=" + "G" * 40,
+                       base + selected + "\n" + selected, base.replace(ident, ident + ".other") + selected,
+                       base.replace("Signature=adhoc", "Authority=unknown") + selected):
+            with self.subTest(detail=detail), self.assertRaises(ValueError):
+                signature_cdhash(detail, ident)
+
+    def test_only_system_native_libraries_are_accepted(self):
+        def listing(*paths):
+            return "A directory with spaces/Entropy Server:\n" + "".join(
+                f"\t{path} (compatibility version 1.0.0, current version 1.1.0)\n" for path in paths)
+        check_system_libraries(listing("/usr/lib/libSystem.B.dylib",
+                                       "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"))
+        for path in ("@rpath/mine.dylib", "@executable_path/relative.dylib", "/opt/homebrew/lib/libgtk.dylib",
+                     "/usr/local/lib/other.dylib", "/usr/lib/../../Users/me/escape.dylib", ""):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_system_libraries(listing(path))
+        with self.assertRaises(ValueError):
+            check_system_libraries(listing())
+
+    def test_versions_and_role_identity(self):
+        v = "2.9.5-ci.10045.2"
+        archive = Path(f"entropy-service_{v}_darwin_arm64.tar.gz")
+        self.assertEqual(archive_version(archive, "arm64"), v)
+        with self.assertRaisesRegex(ValueError, "amd64"):
+            archive_version(archive, "amd64")
+        with self.assertRaisesRegex(ValueError, "versioned"):
+            archive_version(Path("entropy-service_darwin_arm64.tar.gz"), "arm64")
+        ids = set()
+        for role in ("server", "client"):
+            info = bundle_info(role, v)
+            ids.add(info["CFBundleIdentifier"])
+            self.assertEqual(info["CFBundleVersion"], "2.9.5")
+            self.assertEqual(info["CFBundleExecutable"], "entropy-gui")
+            self.assertEqual(info["EntropyView"], role)
+            self.assertEqual(info["LSMinimumSystemVersion"], "12.0")
+        self.assertEqual(ids, {"org.fantuz.entropy-service.server", "org.fantuz.entropy-service.client"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 | Document | Contents |
 | --- | --- |
 | [LAB across Linux, Windows and macOS](lab-platforms.md) | Always-available LAB tools, registry types, browser/device/FFmpeg requirements and the GUI pprof startup control. |
+| [v2.10.0 release notes](releases/v2.10.0.md) | Mac Finder apps, Homebrew installation and signed executable hashes for Intel and Apple Silicon. |
 | [v2.9.5 release notes](releases/v2.9.5.md) | Updated container CA trust, client redirect privacy, listener and stream recovery, generation endpoints and seed diagnostics. |
 | [v2.9.4 release notes](releases/v2.9.4.md) | Server GUI discovery on localhost, self-signed certificate setup and the Linux desktop seed source. |
 | [v2.9.3 release notes](releases/v2.9.3.md) | Server and client GUI launchers in Linux packages and portable Linux, macOS and Windows archives. |
@@ -18,7 +19,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 | [Linux desktop GUI](desktop-gui.md#linux-setup) | Packaged and source launchers, GTK dependencies, service monitoring and the client waterfall. |
 | [GUI validation and load observations](desktop-gui-validation.md) | Large-frame investigation, failure diagnostics, native settings checks and remaining manual coverage. |
 | [Windows Service](windows-service.md) | Native SCM installation, account/state policy, certificates, stop/restart, logs and upgrades. |
-| [macOS CLI and GUI](macos.md) | Intel/Apple Silicon binaries, Homebrew GTK launcher, OS source and platform limits. |
+| [macOS CLI and GUI](macos.md) | Finder apps, Homebrew installation, Intel/Apple Silicon CLI downloads and platform limits. |
 | [v2.6.0 release notes](releases/v2.6.0.md) | Linux/Windows/macOS downloads, Homebrew GUI and offline OCI distribution. |
 | [v2.5.0 release notes](releases/v2.5.0.md) | Experimental direct CPU output, resilient GHCR publication and parallel CI. |
 | [v2.4.1 release notes](releases/v2.4.1.md) | Tested Windows GUI installer, matching runtime sources and release checksums. |

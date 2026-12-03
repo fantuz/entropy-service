@@ -160,27 +160,47 @@ func TestUploadShutdownInterruptsStalledBody(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
+	// Keep the upload incomplete while observing the handler's response.
+	// net/http can half-close, delay TCP teardown and poll for idle connections
+	// after the handler has already released its admission slot.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	stopped := make(chan struct{})
 
-	if err := managed.Shutdown(ctx); err != nil {
-		t.Fatalf("shutdown did not interrupt the upload body: %v", err)
+	var shutdownErr error
+
+	go func() {
+		defer close(stopped)
+
+		shutdownErr = managed.Shutdown(ctx)
+	}()
+
+	defer func() {
+		cancel()
+		<-stopped
+	}()
+
+	if err := conn.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
 	}
-
-	if budget.usage().Active != 0 || budget.usage().Reserved != 0 {
-		t.Fatal("shutdown left upload capacity occupied")
-	}
-
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("stalled upload did not receive a shutdown response: %v", err)
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusServiceUnavailable {
-		t.Fatal("shutdown acknowledged an incomplete upload as successful")
+		t.Fatalf("incomplete upload returned HTTP %d during shutdown", response.StatusCode)
+	}
+
+	if used := budget.usage(); used.Active != 0 || used.Reserved != 0 {
+		t.Fatal("shutdown response left upload capacity occupied")
+	}
+
+	<-stopped
+
+	if shutdownErr != nil {
+		t.Fatalf("HTTP server did not finish graceful shutdown: %v", shutdownErr)
 	}
 }
 

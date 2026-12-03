@@ -60,6 +60,13 @@ exit. A new window starts with the default layout. Resizing changes display
 space, not acquisition settings, sample contents or the bounded waterfall
 history. Adjustable panels are available from v2.8.1.
 
+## macOS desktop installation
+
+Use **Entropy Server.app** and **Entropy Client.app** from the macOS GUI ZIP
+when it is available in your release. Homebrew also provides
+`entropy-server-gui` and `entropy-client-gui` through the project tap.
+[macOS installation and first launch](macos.md)
+
 ## Portable archives
 
 From v2.9.3, extract the entire Linux or macOS TAR.GZ or Windows ZIP for your
@@ -392,6 +399,12 @@ An interval of 100 ms requests up to 10 frames/s; it cannot guarantee
 especially with direct RDRAND output. The server can remain healthy while an
 individual connection times out or closes. Readiness does not measure the
 client connection or promise a requested throughput.
+
+For HTTP pull, the server has a 10-second write deadline. If a large response
+is cut short, the client can report `unexpected EOF` while the server logs
+`write ... i/o timeout`. Reduce **Bytes per response** to leave time for both
+generation and transfer. Increasing the client request timeout alone leaves
+the server deadline in effect.
 
 On failure, the client reveals the reported cause and opens **Client
 diagnostics**, with bounded, selectable CLI output and URL credentials/query

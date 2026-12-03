@@ -5,6 +5,7 @@ The parent suite supplies real companion binaries and an independently running
 server. This module deliberately has no standalone fixtures or GUI imports at
 module load, so the core unittest discovery can import it without GTK.
 """
+from contextlib import contextmanager
 import http.client
 import http.server
 from http.cookies import SimpleCookie
@@ -16,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 from test_desktop_gui_gtk import OS_SOURCE, capture_window, close_window, free_port, wait_for
 
@@ -96,6 +98,61 @@ def _final_server_drain_view(window):
         # following restart; no synthetic snapshot escapes this boundary test.
         window._revision = None
         window._tick_server()
+
+
+@contextmanager
+def _maximum_sample_endpoint(remote_port):
+    """Exercise the GUI's size limit independently of the RNG's throughput."""
+    size = 32 << 20
+    route = "/v1/data/random"
+    real = http.client.HTTPConnection("127.0.0.1", remote_port, timeout=5)
+    try:
+        real.request("HEAD", f"{route}?bytes={size}")
+        response = real.getresponse()
+        assert response.status == 200 and int(response.getheader("Content-Length")) == size
+        response.read()
+        real.request("GET", "/v1/capabilities")
+        response = real.getresponse()
+        assert response.status == 200
+        capabilities = response.read()
+    finally:
+        real.close()
+
+    # One immutable block contains equal numbers of all 256 byte values.
+    # The expected Shannon value therefore also checks the reported analysis.
+    block = bytes(range(256)) * 256
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            target = urlsplit(self.path)
+            if target.path == "/v1/capabilities":
+                body, copies, media = capabilities, 1, "application/json"
+            elif target.path == route and parse_qs(target.query).get("bytes") == [str(size)]:
+                body, copies, media = block, size // len(block), "application/octet-stream"
+            else:
+                self.send_error(400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", media)
+            self.send_header("Content-Length", str(len(body) * copies))
+            self.end_headers()
+            try:
+                for _ in range(copies):
+                    self.wfile.write(body)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # Stop may cancel a subsequent sample in flight.
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}{route}"
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def _client_options(context, application_type, binary, remote_port, artifacts):
@@ -220,35 +277,35 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
                  "threshold-adjusted client clean shutdown", timeout=5)
         assert restarted.poll() is not None and not window.session.snapshot()["forced_stop"]
         wait_for(context, lambda: window.options_button.get_sensitive(), "options ready for a maximum-size run")
-        editor = _options(context, window)
-        editor.set_value("slice", "33554432")
-        editor.set_value("analysis-bytes", "0")
-        editor.set_value("refresh", "1s")
-        editor.set_value("duration", "10s")
-        # Qualify payload acceptance/analysis independently of a shared runner's
-        # ability to generate 32 MiB within the normal three-second deadline.
-        editor.set_value("request-timeout", "15s")
-        editor.set_value("duration", "30s")
-        editor.apply_button.emit("clicked")
-        wait_for(context, lambda: not editor.get_visible() and
-                 window.descriptor["settings"]["payload_bytes"] == 33554432,
-                 "server-maximum sample size accepted by the GUI")
-        window.start_button.emit("clicked")
-        try:
-            wait_for(context, lambda: window.session.snapshot()["sample"].get("sample_bytes") == 33554432,
-                     "full 32 MiB acquisition and analysis", timeout=25)
-        except AssertionError as error:
-            failure = {key: value for key, value in window.session.snapshot().items() if key != "rows"}
-            failure["visible_status"] = window.status_label.get_text()
-            (artifacts / "client-max-size-failure.json").write_text(json.dumps(failure, indent=2))
-            raise AssertionError("Maximum-size acquisition failed: " + json.dumps(failure)) from error
-        maximum = window.session.snapshot()
-        assert maximum["sample"]["frame_bytes"] == 33554432 and maximum["sample"]["analysed_bytes"] >= 33554432
-        assert len(window.model.snapshot()["rows"]) <= 128
-        window.stop_button.emit("clicked")
-        wait_for(context, lambda: not window.session.snapshot()["running"] and not window._stopping,
-                 "maximum-size client clean shutdown", timeout=5)
-        assert not window.session.snapshot()["forced_stop"]
+        with _maximum_sample_endpoint(remote_port) as maximum_endpoint:
+            editor = _options(context, window)
+            editor.set_value("url", maximum_endpoint)
+            editor.set_value("slice", "33554432")
+            editor.set_value("analysis-bytes", "0")
+            editor.set_value("refresh", "1s")
+            editor.set_value("request-timeout", "15s")
+            editor.set_value("duration", "30s")
+            editor.apply_button.emit("clicked")
+            wait_for(context, lambda: not editor.get_visible() and
+                     window.descriptor["settings"]["payload_bytes"] == 33554432,
+                     "server-maximum sample size accepted by the GUI")
+            window.start_button.emit("clicked")
+            try:
+                wait_for(context, lambda: window.session.snapshot()["sample"].get("sample_bytes") == 33554432,
+                         "full 32 MiB acquisition and analysis", timeout=25)
+            except AssertionError as error:
+                failure = {key: value for key, value in window.session.snapshot().items() if key != "rows"}
+                failure["visible_status"] = window.status_label.get_text()
+                (artifacts / "client-max-size-failure.json").write_text(json.dumps(failure, indent=2))
+                raise AssertionError("Maximum-size acquisition failed: " + json.dumps(failure)) from error
+            maximum = window.session.snapshot()
+            assert maximum["sample"]["frame_bytes"] == 33554432 and maximum["sample"]["analysed_bytes"] >= 33554432
+            assert maximum["sample"]["shannon_bits_per_byte"] == 8.0
+            assert len(window.model.snapshot()["rows"]) <= 128
+            window.stop_button.emit("clicked")
+            wait_for(context, lambda: not window.session.snapshot()["running"] and not window._stopping,
+                     "maximum-size client clean shutdown", timeout=5)
+            assert not window.session.snapshot()["forced_stop"]
         assert _live_status(remote_port) == 200, "Client settings or Stop affected the independent server"
         return {"validated_payload_bytes": 8192, "validated_threshold": 6.123456,
                 "actual_sample_bytes": state["sample"]["sample_bytes"],

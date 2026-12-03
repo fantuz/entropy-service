@@ -6,7 +6,9 @@ import unittest
 
 import yaml
 
-from validate_release_recovery import GUI_ARTIFACT_PREFIX, GUI_GATE, LEGACY_GUI_STEP, REQUIRED, SPLIT_GUI_JOBS, validate
+from validate_release_recovery import (GUI_ARTIFACT_PREFIX, GUI_GATE, LEGACY_GUI_STEP, MACOS_26,
+                                      MACOS_ARTIFACT_PREFIX, MACOS_JOB_PREFIX, REQUIRED, SPLIT_GUI_JOBS,
+                                      qualified_macos_artifacts, validate)
 
 
 SHA = "1" * 40
@@ -50,6 +52,48 @@ class RecoveryTests(unittest.TestCase):
     def test_publication_failure_with_all_validation_passed(self):
         run, jobs = evidence()
         self.assertEqual("", validate(run, jobs, "v2.4.1", SHA, NOW))
+
+    def test_macos_recovery_requires_successful_tests_of_the_same_archive_ids(self):
+        _, legacy = evidence(split=True)
+        self.assertEqual("", qualified_macos_artifacts(legacy))
+        jobs = []
+        for name, artifact in [(MACOS_JOB_PREFIX + "macOS (amd64)", "123"),
+                               (MACOS_JOB_PREFIX + "macOS (arm64)", "456"), (MACOS_26, "456")]:
+            jobs.append({**passed(name), "steps": [passed(MACOS_ARTIFACT_PREFIX + artifact)]})
+        self.assertEqual("123,456", qualified_macos_artifacts(legacy + jobs))
+        for i in range(3):
+            with self.subTest(missing=i), self.assertRaisesRegex(ValueError, "qualification"):
+                qualified_macos_artifacts(jobs[:i] + jobs[i + 1:])
+            with self.subTest(skipped=i), self.assertRaisesRegex(ValueError, "qualification"):
+                modified = copy.deepcopy(jobs)
+                modified[i]["conclusion"] = "skipped"
+                qualified_macos_artifacts(modified)
+        for index, value in ((0, "456"), (2, "999"), (1, "untrusted")):
+            with self.subTest(changed=index), self.assertRaises(ValueError):
+                modified = copy.deepcopy(jobs)
+                modified[index]["steps"][0]["name"] = MACOS_ARTIFACT_PREFIX + value
+                qualified_macos_artifacts(modified)
+
+    def test_macos_recovery_downloads_by_id_only_for_tags_that_ship_apps(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        recovery = yaml.load((workflows / "release-recovery.yml").read_text(), Loader=yaml.BaseLoader)
+        steps = recovery["jobs"]["recover"]["steps"]
+        select = next(s for s in steps if s.get("id") == "packaging")
+        download = next(s for s in steps if s.get("with", {}).get("path") == "source/bin/macos-gui")
+        self.assertIn("scripts/build_macos_apps.py", select["run"])
+        self.assertIn("MACOS_ARTIFACT_IDS", select["run"])
+        self.assertEqual("steps.packaging.outputs.macos_apps == 'true'", download["if"])
+        self.assertEqual("${{ inputs.validated_run_id }}", download["with"]["run-id"])
+        self.assertEqual(select["env"]["MACOS_ARTIFACT_IDS"], download["with"]["artifact-ids"])
+        self.assertNotIn("merge-multiple", download["with"])
+        release = yaml.load((workflows / "release.yml").read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(release["jobs"]["macos"]["name"] + " / ", MACOS_JOB_PREFIX)
+        native = yaml.load((workflows / "macos.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
+        self.assertEqual(MACOS_JOB_PREFIX + native["compatibility"]["name"], MACOS_26)
+        self.assertEqual("macOS (${{ matrix.arch }})", native["macos"]["name"])
+        for job, artifact in ((native["macos"], "${{ steps.macos-gui-upload.outputs.artifact-id }}"),
+                              (native["compatibility"], "${{ needs.macos.outputs.arm64_artifact_id }}")):
+            self.assertIn(MACOS_ARTIFACT_PREFIX + artifact, [s["name"] for s in job["steps"] if "name" in s])
 
     def test_retried_publication_uses_qualified_artifact_id(self):
         run, jobs = evidence(split=True)

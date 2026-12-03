@@ -17,6 +17,9 @@ SPLIT_GUI_JOBS = {
 }
 LEGACY_GUI_STEP = "Install and test with the original MSYS2 runtime unavailable"
 GUI_ARTIFACT_PREFIX = "Qualified GUI release artifact "
+MACOS_JOB_PREFIX = "Validate macOS before publishing / "
+MACOS_26 = MACOS_JOB_PREFIX + "macOS 26 (arm64) package compatibility"
+MACOS_ARTIFACT_PREFIX = "Qualified macOS GUI artifact "
 
 REQUIRED = {
     "Validate tagged commit before publishing",
@@ -38,6 +41,18 @@ PUBLICATION = {
 }
 
 
+def attested_artifact(job, prefix):
+    attestations = [s for s in job.get("steps", []) if s["name"].startswith(prefix)]
+    if len(attestations) != 1:
+        raise ValueError("expected one artifact attestation in " + job["name"])
+    step = attestations[0]
+    artifact_id = step["name"].removeprefix(prefix)
+    if (not re.fullmatch(r"[1-9][0-9]*", artifact_id) or step["status"] != "completed"
+            or step["conclusion"] != "success"):
+        raise ValueError("invalid artifact attestation in " + job["name"])
+    return artifact_id
+
+
 def qualified_gui_artifact(by_name):
     # Historical tags installed and tested the package inside the job whose
     # name is now the final gate. They published one stable same-run artifact.
@@ -50,15 +65,26 @@ def qualified_gui_artifact(by_name):
         raise ValueError("missing Windows GUI installer qualification evidence")
     # The successful gate records the exact package it qualified, including
     # when a later attempt of the same run retries only the publication jobs.
-    attestations = [s for s in steps if s["name"].startswith(GUI_ARTIFACT_PREFIX)]
-    if len(attestations) != 1:
-        raise ValueError("expected one qualified GUI artifact ID")
-    step = attestations[0]
-    artifact_id = step["name"].removeprefix(GUI_ARTIFACT_PREFIX)
-    if (not re.fullmatch(r"[1-9][0-9]*", artifact_id) or step["status"] != "completed"
-            or step["conclusion"] != "success"):
-        raise ValueError("invalid qualified GUI artifact evidence")
-    return artifact_id
+    return attested_artifact(by_name[GUI_GATE], GUI_ARTIFACT_PREFIX)
+
+
+def qualified_macos_artifacts(jobs):
+    # Older tags have no Finder archives. After checking out the immutable tag,
+    # recovery requires both IDs whenever that source ships the app packager.
+    by_name = {job["name"]: job for job in jobs}
+    if MACOS_26 not in by_name and not any(step["name"].startswith(MACOS_ARTIFACT_PREFIX)
+            for job in jobs for step in job.get("steps", [])):
+        return ""
+    ids = []
+    for name in (MACOS_JOB_PREFIX + "macOS (amd64)", MACOS_JOB_PREFIX + "macOS (arm64)", MACOS_26):
+        job = by_name.get(name)
+        if not job or job["status"] != "completed" or job["conclusion"] != "success":
+            raise ValueError("missing successful macOS GUI qualification: " + name)
+        ids.append(attested_artifact(job, MACOS_ARTIFACT_PREFIX))
+    intel, arm, tested_on_26 = ids
+    if intel == arm or tested_on_26 != arm:
+        raise ValueError("inconsistent qualified macOS GUI artifact IDs")
+    return intel + "," + arm
 
 
 def validate(run, jobs, tag, sha, now):
@@ -128,8 +154,10 @@ def main():
     if len(jobs) != batch["total_count"]:
         raise ValueError("incomplete job evidence")
     artifact_id = validate(run, jobs, args.tag, obj["sha"], datetime.now(timezone.utc))
+    macos_ids = qualified_macos_artifacts(jobs)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"sha={obj['sha']}\nversion={args.tag.removeprefix('v')}\ngui_artifact_id={artifact_id}\n")
+        output.write(f"macos_artifact_ids={macos_ids}\n")
     print("Validated all release gates for", args.tag, "at", obj["sha"], "using run", args.run_id)
 
 
