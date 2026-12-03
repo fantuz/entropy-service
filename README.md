@@ -30,12 +30,7 @@ Software Architecture, Build Pipelines and Security Audit by Massimiliano Fantuz
 
 Entropy Service is a Go server and command-line client for generating, distributing, and inspecting pseudorandom data from a cryptographic deterministic random bit generator (DRBG). It supports hardware or operating-system seed sources; ChaCha20 and AES-256-CTR backends; bounded HTTP and WebSocket delivery; and a browser-based showcase for experiments and diagnostics.
 
-<p align="center">
-  <a href="docs/images/http-endpoint-gallery.webp"><img src="docs/images/http-endpoint-gallery.webp" width="420" alt="Live HTTP gallery showing an RGB mosaic, bit-count heatmap, QR code and eight words with their SHA-256 digest"></a>
-  <a href="docs/images/client-fullscreen.png"><img src="docs/images/client-fullscreen.png" width="420" alt="Wide terminal dashboard with sample statistics, history graphs and a byte-hue waterfall showing a repeating test pattern"></a>
-</p>
-
-Explore four live server responses in the [browser gallery](docs/browser-ui.md#endpoint-gallery), or follow a byte stream across the [client terminal dashboard](docs/client-terminal.md#preview-and-validation).
+Explore four live server responses in the [browser gallery](docs/browser-ui.md#endpoint-gallery), or follow a byte stream across the [client terminal dashboard](docs/client-terminal.md#preview-and-validation). Screenshots of both, the desktop GUIs and the browser interface are under [Project background and screenshots](#project-background-and-screenshots).
 
 <p align="center">
   <a href="https://github.com/fantuz/entropy-service/releases/latest/download/entropy-service_linux_amd64.tar.gz"><img src="https://img.shields.io/badge/Download%20for%20Linux-x86--64%20(amd64)%20TAR.GZ-2e7d32?style=for-the-badge&amp;logo=linux&amp;logoColor=white" alt="Download for Linux — x86-64 (amd64) (tar.gz)" height="28"></a>
@@ -204,9 +199,8 @@ or the [Finder apps](docs/macos.md#finder-apps) when your release includes the G
 The [Windows GUI installer](docs/windows-gui-installer.md) bundles its private runtime.
 Repository installer builds also offer an explicit, default-off Windows server
 service through administrative all-users setup; desktop-only setup remains per-user.
-See the [running server and client screenshots](#desktop-guis).
-
-![Entropy client with byte-hue waterfall](docs/images/client-waterfall.png)
+See the [terminal captures](#server-gallery-and-terminal-client) and the
+[running server and client screenshots](#desktop-guis).
 
 ### WebSocket examples with curl
 
@@ -514,6 +508,22 @@ Available features are documented above. The following are follow-up work or ide
 - Evaluate integrations separately: FUSE/CUSE byte devices and an OpenSSL provider need distinct designs. FUSE alone does not implement `openssl rand -engine entropyctl`. HSM/blockchain integrations, GPU generation and production/demo build profiles are not implemented.
 
 ## Project background and screenshots
+
+### Server gallery and terminal client
+
+The server's [browser gallery](docs/browser-ui.md#endpoint-gallery) shows four
+live responses on one page. In a wide terminal the client's
+[adaptive full layout](docs/client-terminal.md) places sample statistics,
+history graphs and the waterfall side by side.
+
+| Server — HTTP endpoint gallery | Client — wide terminal dashboard |
+| --- | --- |
+| [![Live HTTP gallery showing an RGB mosaic, bit-count heatmap, QR code and eight words with their SHA-256 digest](docs/images/http-endpoint-gallery.webp)](docs/images/http-endpoint-gallery.webp) | [![Wide terminal dashboard with sample statistics, history graphs and a byte-hue waterfall showing a repeating test pattern](docs/images/client-fullscreen.png)](docs/images/client-fullscreen.png) |
+
+The optional [client waterfall](docs/configuration.md#terminal-waterfall-and-colors)
+in an 80-column, 32-row terminal:
+
+![Entropy client with byte-hue waterfall](docs/images/client-waterfall.png)
 
 ### Desktop GUIs
 

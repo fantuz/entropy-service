@@ -203,7 +203,8 @@ slowest single update after the change took 0.14 ms. All reads and reseed
 calls completed successfully. These are author-reported results from one
 shared virtual machine: an Intel Xeon at 2.10 GHz with RDRAND exposed through
 KVM, Linux 6.18.44 and Go 1.26.11, with `-cpu=4`. "Before" is commit
-`7afad34`. [Raw results](benchmark-results/private-generators-2026-12-03/README.md)
+`7afad34`, which has the server code of v2.10.1; "after" shipped in v2.11.0.
+[Raw results](benchmark-results/private-generators-2026-12-03/README.md)
 
 An earlier run of the previous design on an AMD EPYC 9V74 KVM guest recorded
 133 ms at p95 and 155–208 ms at p99 for four 32 MiB reads.
