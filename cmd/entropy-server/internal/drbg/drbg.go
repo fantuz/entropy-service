@@ -23,13 +23,15 @@ type Reader interface {
 // DRBG hosts seeded streams or experimental direct CPU output with shared
 // lifecycle and observability. The direct CPU mode is not deterministic.
 type DRBG struct {
+	// mu guards the cipher state and every mutable field below. No Read holds
+	// it for more than one readChunkBytes chunk, and private generators never
+	// take their serving root's mu to generate output.
 	mu sync.RWMutex
 
-	// policyMu keeps private bulk reads independent of the root cipher mutex.
-	// Writes to closed, Reseeded, lastReseedError and policy fields require
-	// BOTH locks, in policyMu -> mu order. Readers may hold either lock.
-	// Never hold a policy read lock during source I/O or network writes.
-	policyMu sync.RWMutex
+	// gate publishes the serving decision as an immutable snapshot. Writers
+	// replace it while holding mu; descendants and admission checks load it
+	// without any lock. See gateState.
+	gate atomic.Pointer[gateState]
 
 	// Immutable child-to-serving-root link; all descendants use the same gate.
 	freshnessRoot     *DRBG
@@ -111,6 +113,11 @@ const maxBytesPerKey uint64 = 1 << 38
 
 // Derive is intended for bounded seed material, not bulk output.
 const maxDeriveBytes = 1 << 20
+
+// readChunkBytes bounds two things: how long one Read holds a generator's
+// mutex, and how much a private stream can still generate after its serving
+// root denies output. The gate is re-evaluated before every chunk.
+const readChunkBytes = 64 << 10
 
 func ActiveInstances() int64 {
 	return activeDRBG.Load()
@@ -233,9 +240,6 @@ func (d *DRBG) Algorithm() Algorithm {
 // combined heap buffer. The resulting bytes and old visible state are cleared
 // after installing the new cipher; the caller still owns seed.
 func (d *DRBG) Reseed(seed []byte) error {
-	d.policyMu.Lock()
-	defer d.policyMu.Unlock()
-
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -304,14 +308,13 @@ func (d *DRBG) recordSuccessfulReseedLocked() {
 
 // Close clears the DRBG key/nonce fields we own, releases the cipher
 // reference and makes further reads or reseeds fail. It is idempotent and
-// serialized against Read/Reseed. Close releases the active-instance count
-// exactly once; callers must not manually decrement counters. Do not copy a
-// DRBG after its first use. Opaque cipher implementation state and copies
-// made by the Go runtime cannot be guaranteed erased.
+// serialized against Reseed and each chunk of a Read: a Read in progress
+// stops at its next chunk and returns no bytes. Close releases the
+// active-instance count exactly once; callers must not manually decrement
+// counters. Do not copy a DRBG after its first use. Opaque cipher
+// implementation state and copies made by the Go runtime cannot be guaranteed
+// erased.
 func (d *DRBG) Close() error {
-	d.policyMu.Lock()
-	defer d.policyMu.Unlock()
-
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -335,50 +338,74 @@ func (d *DRBG) Close() error {
 	return nil
 }
 
-// Read fills p with software-expanded or direct CPU bytes.
+// Read fills p with software-expanded or direct CPU bytes. It returns either
+// len(p) bytes or no bytes at all: when the serving root denies generation,
+// the generator is closed or the hardware fails part-way through, the chunks
+// already produced by this call are erased and n is 0.
+//
+// Output is generated in readChunkBytes chunks. The mutex is released between
+// chunks, so a reseed or Close is never queued behind a whole bulk read, and
+// concurrent Reads on one generator may interleave their chunks. A private
+// generator checks its serving root's published gate before every chunk
+// without taking any root lock.
 func (d *DRBG) Read(p []byte) (int, error) {
 	if d.cpu != nil {
 		defer d.publishCPUFailure()
 	}
 
-	if root := d.freshnessRoot; root != nil {
-		root.policyMu.RLock()
-		defer root.policyMu.RUnlock()
-	}
+	for done := 0; ; {
+		end := min(len(p), done+readChunkBytes)
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if root := d.freshnessRoot; root != nil {
-		if err := root.generationErrorLocked(time.Now()); err != nil {
+		if err := d.readChunk(p[done:end], len(p)-done); err != nil {
 			if d.cpu != nil {
 				clear(p)
+			} else {
+				clear(p[:done])
 			}
 
 			return 0, err
 		}
-	}
 
-	return d.readLocked(p)
+		if done = end; done == len(p) {
+			return done, nil
+		}
+	}
 }
 
-// readLocked requires d.mu; seed derivation also snapshots the reseed epoch.
-func (d *DRBG) readLocked(p []byte) (int, error) {
-	if err := d.generationErrorLocked(time.Now()); err != nil {
-		if d.cpu != nil {
-			clear(p)
-		}
+// readChunk generates one chunk of a Read that still needs remaining bytes.
+func (d *DRBG) readChunk(p []byte, remaining int) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 
-		return 0, err
+	return d.readLocked(p, remaining)
+}
+
+// readLocked requires d.mu and len(p) <= readChunkBytes. remaining is the
+// rest of the caller's request including p, so that a request larger than
+// the per-key budget fails before its first chunk. Seed derivation also
+// snapshots the reseed epoch under the same lock.
+func (d *DRBG) readLocked(p []byte, remaining int) error {
+	now := time.Now()
+
+	// The serving root's snapshot is authoritative for every descendant; no
+	// root lock is taken here.
+	if root := d.freshnessRoot; root != nil {
+		if err := root.published().check(now, root.cpu); err != nil {
+			return err
+		}
 	}
 
-	if d.cpu == nil && uint64(len(p)) > maxBytesPerKey-d.generated {
-		return 0, errors.New("DRBG output limit reached: reseed required")
+	if err := d.generationErrorLocked(now); err != nil {
+		return err
+	}
+
+	if d.cpu == nil && uint64(remaining) > maxBytesPerKey-d.generated {
+		return errors.New("DRBG output limit reached: reseed required")
 	}
 
 	if d.cpu != nil {
 		if err := d.cpu.fill(p); err != nil {
-			return 0, err
+			return err
 		}
 	} else {
 		clear(p)
@@ -388,7 +415,7 @@ func (d *DRBG) readLocked(p []byte) (int, error) {
 	d.generated += uint64(len(p))
 	metrics.AddBytesGenerated(len(p))
 
-	return len(p), nil
+	return nil
 }
 
 // ReseedAge returns how long since last reseed.
@@ -405,9 +432,6 @@ func (d *DRBG) RecordReseedFailure(err error) {
 	if err == nil {
 		return
 	}
-
-	d.policyMu.Lock()
-	defer d.policyMu.Unlock()
 
 	d.mu.Lock()
 	defer d.mu.Unlock()

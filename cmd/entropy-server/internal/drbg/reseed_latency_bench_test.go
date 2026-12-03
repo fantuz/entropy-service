@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/rdrand"
 )
 
-// BenchmarkRDRANDReseedLatency times the root freshness update after connection
-// reads have acquired the serving policy lock. Each read uses the native reader.
+// BenchmarkRDRANDReseedLatency times the root freshness update while every
+// connection read is inside the native reader. Reads consult the root's
+// published gate instead of holding a root lock, so the update should cost
+// the same with and without readers.
 func BenchmarkRDRANDReseedLatency(b *testing.B) {
 	if !rdrand.Available() {
 		b.Skip("native RDRAND is unavailable on this CPU or build")
@@ -56,16 +59,23 @@ func benchmarkReseedLatency(b *testing.B, readers, size int) {
 
 	// Only this benchmark installs a rendezvous at the entry to the hardware
 	// read. The original instruction, retry budget and failure latch still run.
+	// A read is generated in chunks; only its first chunk waits, so each
+	// reader is held exactly once per reseed.
 	nativeRead := root.cpu.read
 	entered := make(chan struct{}, readers)
 	done := make(chan error, readers)
 
-	var release chan struct{}
+	var (
+		release chan struct{}
+		waiting atomic.Int64
+	)
 
 	root.cpu.read = func(p []byte) (int, error) {
-		entered <- struct{}{}
+		if waiting.Add(-1) >= 0 {
+			entered <- struct{}{}
 
-		<-release
+			<-release
+		}
 
 		return nativeRead(p)
 	}
@@ -75,6 +85,7 @@ func benchmarkReseedLatency(b *testing.B, readers, size int) {
 
 	for i := range b.N {
 		release = make(chan struct{})
+		waiting.Store(int64(readers))
 
 		for j, connection := range connections {
 			go func() {
