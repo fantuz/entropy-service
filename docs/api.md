@@ -21,7 +21,7 @@ the generated content and are omitted on HEAD. Other methods receive 405 with
 | Route | Response | Parameters / defaults |
 | --- | --- | --- |
 | `/v1/data/random` | Raw binary; private request generator. | `bytes=N`<br>Default: 2 MiB; capped by `-max-bytes`. |
-| `/v1/data/test` | Raw binary; private request generator. | `bytes=N`<br>Default: 1024 bytes; no statistical tests are run. |
+| `/v1/data/test` | Raw binary; private request generator from v2.11.0. | `bytes=N`<br>Default: 1024 bytes; no statistical tests are run. |
 | `/v1/meta/random` | HTML words and SHA-256. | `words=N`, `lang=CODE` (default `en`)<br>Default/limit: `-words`; page interval: `-refresh`. |
 | `/paroleparoleparole` | Alias of the HTTP word page. | Same as `/v1/meta/random`. |
 | `/v1/image/random` | Random RGB PNG. | Optional `size=64..1024` pixels per side; default 1024 × 1024. |

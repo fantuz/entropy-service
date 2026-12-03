@@ -8,7 +8,8 @@ for the summaries and their limits.
 
 All results are author-reported from one shared virtual machine: 4 vCPUs of an
 Intel Xeon at 2.10 GHz (KVM, RDRAND exposed), 16 GiB, Linux 6.18.44, Go
-1.26.11, linux/amd64. "Before" is commit `7afad34` in a separate checkout.
+1.26.11, linux/amd64. "Before" is commit `7afad34` in a separate checkout; its server code is that
+of v2.10.1. The change shipped in v2.11.0.
 Neighbouring load on a shared host moves single results by tens of percent;
 compare medians and the spread between repetitions.
 

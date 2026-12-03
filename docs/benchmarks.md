@@ -140,13 +140,13 @@ with CPUs: every read adds to one process-wide generated-bytes counter.
 
 These are author-reported results from one shared virtual machine: 4 vCPUs of
 an Intel Xeon at 2.10 GHz, Linux 6.18.44, Go 1.26.11. "Before" is commit
-`7afad34`. [Raw results and method](benchmark-results/private-generators-2026-12-03/README.md)
+`7afad34`, which has the server code of v2.10.1; "after" shipped in v2.11.0. [Raw results and method](benchmark-results/private-generators-2026-12-03/README.md)
 
 ## JSON WebSocket consumers
 
 A JSON stream reserves its sample plus 128 KiB, like the binary formats plus
-64 KiB for the encoder's two fixed buffers. Earlier releases reserved sixteen
-times the sample. The measurement below checks that reservation against the
+64 KiB for the encoder's two fixed buffers. Releases before v2.11.0 reserved
+sixteen times the sample. The measurement below checks that reservation against the
 resident memory of a real server under JSON clients, at the default
 `-ws-memory-mib=1024` and `-ws-max-connections=128`.
 
@@ -185,7 +185,8 @@ These are author-reported results from one shared virtual machine: 4 vCPUs of
 an Intel Xeon at 2.10 GHz, 16 GiB, Linux 6.18.44, Go 1.26.11, server and
 clients on the same host over loopback, AES-256-CTR, `-device=/dev/urandom`.
 Egress and transfer times include the clients' share of those four CPUs; they
-are not network results. "Before" is commit `7afad34`. Runs lasted 60 seconds
+are not network results. "Before" is commit `7afad34`, which has the server
+code of v2.10.1. Runs lasted 60 seconds
 for 32 MiB samples and 30 seconds for 1 MiB samples. A 60-second run cannot
 show slow growth; the allocation test above is the guard against it. Clients
 opened the listed number of `/bytes` connections 20 ms apart, read and
