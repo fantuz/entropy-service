@@ -678,7 +678,7 @@ func wsBytesHandler(d *drbg.DRBG, defaultRefresh int, maxBytes int, budget *webS
 		}
 		defer release()
 
-		conn, err := upgrader.Upgrade(w, r, nil)
+		conn, err := byteFrameUpgrader(format).Upgrade(w, r, nil)
 		if err != nil {
 			log.Printf("ws upgrade failed (wsBytesHandler): %v", err)
 
@@ -699,6 +699,7 @@ func wsBytesHandler(d *drbg.DRBG, defaultRefresh int, maxBytes int, budget *webS
 		defer ticker.Stop()
 
 		buf := make([]byte, n)
+		frames := newByteFrameEncoder(format)
 
 		for {
 			select {
@@ -714,7 +715,7 @@ func wsBytesHandler(d *drbg.DRBG, defaultRefresh int, maxBytes int, budget *webS
 
 				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 
-				if err := writeByteFrame(conn, buf, format); err != nil {
+				if err := writeByteFrame(conn, buf, frames); err != nil {
 					return
 				}
 

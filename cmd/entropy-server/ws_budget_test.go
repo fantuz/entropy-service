@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -211,19 +213,22 @@ func TestWebSocketConnectionBudgetSharedAcrossListeners(t *testing.T) {
 }
 
 func TestWebSocketMemoryBudgetAndMetrics(t *testing.T) {
-	budget := newWebSocketBudget(8, 2*wsByteReservation(64<<10, false))
+	budget := newWebSocketBudget(8, 2*wsByteReservation(64<<10, true))
 	server := budgetTestServer(t, budget, false)
-	first := budgetConnect(t, server, "/stream?bytes=65536")
+	first := budgetConnect(t, server, "/bytes?bytes=65536")
 	_ = budgetConnect(t, server, "/stream?bytes=65536")
-	budgetReject(t, server, "/stream?bytes=65536", http.StatusServiceUnavailable)
 
-	// Equal raw sizes have very different working sets on JSON endpoints.
-	budgetReject(t, server, "/bytes?bytes=65536", http.StatusRequestEntityTooLarge)
+	// The budget is shared and a JSON stream reserves only fixed scratch on top
+	// of its sample, so while the budget is in use both kinds are asked to
+	// retry. Only a sample that could never fit is refused as too large.
+	budgetReject(t, server, "/bytes?bytes=65536", http.StatusServiceUnavailable)
+	budgetReject(t, server, "/stream?bytes=131072", http.StatusServiceUnavailable)
+	budgetReject(t, server, "/bytes?bytes=393216", http.StatusRequestEntityTooLarge)
 
 	_ = first.Close()
 
 	waitBudgetActive(t, budget, 1)
-	_ = budgetConnect(t, server, "/bytes?bytes=1024")
+	_ = budgetConnect(t, server, "/bytes?bytes=65536")
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil)
 	response := httptest.NewRecorder()
@@ -233,7 +238,8 @@ func TestWebSocketMemoryBudgetAndMetrics(t *testing.T) {
 	usage := budget.usage()
 	if values["ws_connections_active"] != 2 || values["ws_connections_limit"] != 8 ||
 		values["ws_memory_reserved_bytes"] != float64(usage.Reserved) || values["ws_memory_budget_bytes"] != float64(usage.MaxMemory) ||
-		values["ws_rejected_memory_total"] != 1 || values["ws_rejected_size_total"] != 1 ||
+		usage.Reserved != budget.maxMemory-wsJSONEncodeMemory ||
+		values["ws_rejected_memory_total"] != 2 || values["ws_rejected_size_total"] != 1 ||
 		kinds["ws_memory_reserved_bytes"] != "gauge" || kinds["ws_rejected_memory_total"] != "counter" {
 		t.Fatalf("incorrect WebSocket admission metrics: %s", response.Body.String())
 	}
@@ -329,5 +335,135 @@ func TestWebSocketWordReservationCannotOverflow(t *testing.T) {
 
 	if response.Code != http.StatusRequestEntityTooLarge || budget.usage().Reserved != 0 {
 		t.Fatalf("large word request bypassed accounting: %d, %+v", response.Code, budget.usage())
+	}
+}
+
+// Admit streams of one reservation until the budget refuses, as handlers do.
+func admittedStreams(t *testing.T, budget *webSocketBudget, reservation int64) int {
+	t.Helper()
+
+	for admitted := 0; ; admitted++ {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/bytes", nil)
+
+		if _, ok := budget.admit(response, request, reservation); !ok {
+			if response.Code != http.StatusServiceUnavailable {
+				t.Fatalf("stream %d refused with status %d", admitted+1, response.Code)
+			}
+
+			return admitted
+		}
+	}
+}
+
+// A JSON frame is hex, Base64 and a digest of one sample, streamed through
+// bounded scratch. It needs the sample plus a fixed allowance, so JSON clients
+// can no longer exhaust the shared budget sixteen times faster than binary ones.
+func TestJSONStreamsReserveTheSamplePlusFixedScratch(t *testing.T) {
+	const sample = 32 << 20 // The default -max-bytes.
+
+	// Server defaults: -ws-max-connections=128 -ws-memory-mib=1024.
+	binary := admittedStreams(t, newWebSocketBudget(128, 1024<<20), wsByteReservation(sample, false))
+	text := admittedStreams(t, newWebSocketBudget(128, 1024<<20), wsByteReservation(sample, true))
+
+	if binary != 31 || text != 31 {
+		t.Fatalf("default budget admits %d binary and %d JSON full-size streams, want 31 of each", binary, text)
+	}
+
+	for _, size := range []int{1, 2048, sample} {
+		scratch := wsByteReservation(size, true) - wsByteReservation(size, false)
+		if scratch <= 0 || scratch != wsByteReservation(1, true)-wsByteReservation(1, false) {
+			t.Fatalf("JSON allowance for %d bytes is %d; it must be positive and independent of the sample size", size, scratch)
+		}
+	}
+
+	// Invalid quantities still saturate instead of wrapping.
+	for _, jsonFrame := range []bool{false, true} {
+		if wsByteReservation(0, jsonFrame) != 1<<63-1 || wsByteReservation(-1, jsonFrame) != 1<<63-1 {
+			t.Fatal("invalid sample size produced an admissible reservation")
+		}
+	}
+}
+
+// discardFrames reads whole messages without allocating per message.
+func discardFrames(t *testing.T, conn *websocket.Conn, count int, scratch []byte) {
+	t.Helper()
+
+	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+
+	for range count {
+		_, reader, err := conn.NextReader()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for err == nil {
+			_, err = reader.Read(scratch)
+		}
+
+		if !errors.Is(err, io.EOF) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The reservation is honest only while a stream really is its sample plus
+// fixed overhead. Two things are held to it over a real connection, for every
+// format: everything the process allocates to open a stream and deliver its
+// first frame (this test's own client included) fits the reservation, and a
+// later frame allocates a few fixed objects, never an amount that grows with
+// the sample. Per-frame garbage is not live memory, but the collector lets the
+// heap grow towards twice its live size before it runs.
+func TestByteStreamsStayWithinTheirReservation(t *testing.T) {
+	const (
+		frames         = 8
+		frameAllowance = 2 << 10
+	)
+
+	budget := newWebSocketBudget(2, 1<<30)
+	server := httptest.NewServer(wsBytesHandler(observableTestDRBG(t), 1, 1<<25, budget))
+	t.Cleanup(server.Close)
+
+	scratch := make([]byte, 32<<10)
+
+	// Sizes 512 times apart expose any cost that follows the sample.
+	for _, size := range []int{2048, 1 << 20} {
+		for _, format := range []byteFrameFormat{byteFrameJSON, byteFrameCompact, byteFramePreview, byteFrameHash} {
+			t.Run(fmt.Sprintf("%s/%d", format, size), func(t *testing.T) {
+				path := fmt.Sprintf("/bytes?bytes=%d&refresh=1&format=%s", size, format)
+				opening, perFrame := int64(1<<63-1), int64(1<<63-1)
+
+				// The least of a few runs discards unrelated runtime activity.
+				for range 3 {
+					var start, first, last runtime.MemStats
+
+					runtime.ReadMemStats(&start)
+
+					conn := budgetConnect(t, server, path)
+					discardFrames(t, conn, 1, scratch)
+					runtime.ReadMemStats(&first)
+					discardFrames(t, conn, frames, scratch)
+					runtime.ReadMemStats(&last)
+
+					_ = conn.Close()
+
+					waitBudgetActive(t, budget, 0)
+
+					opening = min(opening, int64(first.TotalAlloc-start.TotalAlloc))
+					perFrame = min(perFrame, int64(last.TotalAlloc-first.TotalAlloc)/frames)
+				}
+
+				reserved := wsByteReservation(size, format == byteFrameJSON)
+				t.Logf("opening allocated %d of %d reserved bytes; each later frame allocated %d bytes", opening, reserved, perFrame)
+
+				if opening > reserved {
+					t.Errorf("opening the stream allocated %d bytes; admission reserved %d", opening, reserved)
+				}
+
+				if perFrame > frameAllowance {
+					t.Errorf("each frame allocated %d bytes; a stream may allocate at most %d per frame, whatever its sample size", perFrame, frameAllowance)
+				}
+			})
+		}
 	}
 }
