@@ -138,7 +138,10 @@ If setup is interrupted and leaves `.entropy-setup-rollback` inside the install
 directory, it will not begin another upgrade over those recovery files. Review
 the setup log before removing or restoring that directory. If setup failed
 before completing installation, retain it as the old program files may still
-be needed. This is not unattended recovery from power loss.
+be needed. A service startup failure after replacement files have copied leaves
+this backup for manual recovery; Setup does not automatically reverse a
+completed installation. This is not unattended recovery from power loss.
+
 The installed `LICENSE` is unchanged; its wizard display reflows
 paragraphs to avoid isolated final words.
 

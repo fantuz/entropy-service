@@ -41,9 +41,9 @@ def hold_directory_against_rename(path):
     close = kernel.CloseHandle
     close.argtypes = (wintypes.HANDLE,)
     close.restype = wintypes.BOOL
-    FILE_READ_ATTRIBUTES, SHARE_READ_WRITE = 0x80, 0x3
+    GENERIC_READ, SHARE_READ_WRITE = 0x80000000, 0x3
     OPEN_EXISTING, BACKUP_SEMANTICS = 3, 0x02000000
-    handle = open_file(str(path), FILE_READ_ATTRIBUTES, SHARE_READ_WRITE, None,
+    handle = open_file(str(path), GENERIC_READ, SHARE_READ_WRITE, None,
                        OPEN_EXISTING, BACKUP_SEMANTICS, None)
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
