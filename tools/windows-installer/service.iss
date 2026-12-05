@@ -180,7 +180,7 @@ procedure RestoreStoppedService;
 var
   State: String;
 begin
-  if ServiceStopped and ServiceWasRunning and not UpgradeCleanupStarted then
+  if ServiceStopped and ServiceWasRunning then
   begin
     if not RunManagedService('start', State) then
       Log('The original service could not resume after setup was cancelled; start it explicitly.');
@@ -202,5 +202,9 @@ end;
 
 procedure DeinitializeSetup;
 begin
-  RestoreStoppedService;
+  if not ReplacementCopied then
+  begin
+    if RestorePreviousTrees then RestoreStoppedService
+    else Log('Service will not be started from an incompletely restored installation.');
+  end;
 end;
