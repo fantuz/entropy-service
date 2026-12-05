@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Qualify optional machine-wide service setup using the real GUI installer."""
 import ctypes
+from contextlib import contextmanager
+from ctypes import wintypes
+import hashlib
 import http.client
 import json
 import os
@@ -23,6 +26,32 @@ def registry_present(root, key):
             return True
     except FileNotFoundError:
         return False
+
+
+@contextmanager
+def hold_directory_against_rename(path):
+    """Open a real directory handle without FILE_SHARE_DELETE."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    open_file = kernel.CreateFileW
+    open_file.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    )
+    open_file.restype = wintypes.HANDLE
+    close = kernel.CloseHandle
+    close.argtypes = (wintypes.HANDLE,)
+    close.restype = wintypes.BOOL
+    GENERIC_READ, SHARE_READ_WRITE = 0x80000000, 0x3
+    OPEN_EXISTING, BACKUP_SEMANTICS = 3, 0x02000000
+    handle = open_file(str(path), GENERIC_READ, SHARE_READ_WRITE, None,
+                       OPEN_EXISTING, BACKUP_SEMANTICS, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        if not close(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def qualify_machine_service(installer, artifacts):
@@ -104,20 +133,52 @@ def qualify_machine_service(installer, artifacts):
         wait_for(live, "installed optional service HTTP listener")
         certificate = (state / "cert.pem").read_bytes()
         assert certificate.startswith(b"-----BEGIN CERTIFICATE-----")
-        secure = http.client.HTTPSConnection("127.0.0.1", 8443,
-            context=ssl.create_default_context(cafile=str(state / "cert.pem")), timeout=5)
-        try:
-            secure.request("GET", "/live")
-            response = secure.getresponse()
-            assert response.status == 200
-            response.read(8192)
-        finally:
-            secure.close()
+
+        def verify_https():
+            secure = http.client.HTTPSConnection("127.0.0.1", 8443,
+                context=ssl.create_default_context(cafile=str(state / "cert.pem")), timeout=5)
+            try:
+                secure.request("GET", "/live")
+                response = secure.getresponse()
+                assert response.status == 200
+                response.read(8192)
+            finally:
+                secure.close()
+
+        def registration():
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, SERVICE_KEY) as key:
+                return tuple(winreg.QueryValueEx(key, name)[0] for name in
+                             ("ImagePath", "ObjectName", "Start", "DelayedAutoStart"))
+
+        verify_https()
         service_state = state / "installer-fixture.txt"
         service_state.write_text("retain service state across upgrades and uninstall")
+        old_registration = registration()
+        retained_binary = hashlib.sha256(binary.read_bytes()).hexdigest()
+        retained_tree = installation / "app" / "prior-app-fixture.txt"
+        retained_tree.write_text("keep original application tree after failed replacement")
+        rollback = installation / ".entropy-setup-rollback"
+        with hold_directory_against_rename(installation / "runtime"):
+            setup("locked-runtime-service-upgrade", "server_service", expected=1)
+            log = (artifacts / "locked-runtime-service-upgrade.log").read_text(encoding="utf-8-sig", errors="replace")
+            assert "Staged previous application tree: app" in log, log[-5000:]
+            assert "Staged previous application tree: bin" in log, log[-5000:]
+            assert "Cannot move the previous application files:" in log, log[-5000:]
+            assert "Restored previous application tree:" in log, log[-5000:]
+            assert not rollback.exists(), "Successful rollback left staged application trees"
+            assert retained_tree.read_text() == "keep original application tree after failed replacement"
+            assert hashlib.sha256(binary.read_bytes()).hexdigest() == retained_binary
+            assert registration() == old_registration
+            assert (state / "cert.pem").read_bytes() == certificate
+            assert service_state.is_file() and retained.is_file()
+            assert "State: running" in service("status")
+            wait_for(live, "previous service resumed after locked upgrade")
+            verify_https()
         setup("managed-service-upgrade", "server_service")
         assert "State: running" in service("status")
         wait_for(live, "running service resumed after upgrade")
+        verify_https()
+        assert not rollback.exists() and not retained_tree.exists()
         assert (state / "cert.pem").read_bytes() == certificate
         assert retained.read_bytes() == b"retain unowned machine-install export"
         uninstaller = installation / "unins000.exe"
@@ -133,7 +194,8 @@ def qualify_machine_service(installer, artifacts):
             "desktop_service_promotion_rejected": True,
             "cross_scope_replacement_rejected": True, "dedicated_virtual_account": True,
             "delayed_automatic_start": True, "start_task_unchecked": True,
-            "running_upgrade_resumed_same_identity": True, "owned_uninstall_preserves_state": True}, indent=2) + "\n")
+            "running_upgrade_resumed_same_identity": True,
+            "locked_upgrade_restored_running_service": True, "owned_uninstall_preserves_state": True}, indent=2) + "\n")
     finally:
         if binary.exists() and registry_present(winreg.HKEY_LOCAL_MACHINE, SERVICE_KEY):
             for operation in ("stop", "uninstall"):

@@ -100,7 +100,10 @@ var
   UpgradeProgress: TOutputMarqueeProgressWizardPage;
   RemovedEntries: Integer;
   ServiceInfoPage: TOutputMsgMemoWizardPage;
-  ServiceWasManaged, ServiceWasRunning, ServiceStopped, UpgradeCleanupStarted: Boolean;
+  ServiceWasManaged, ServiceWasRunning, ServiceStopped: Boolean;
+  UpgradeBackupDir: String;
+  UpgradeBackupOwned, ReplacementCopied, ServiceSetupFailed: Boolean;
+  MovedTrees: array of String;
 
 function SetOwnedAttributes(const Filename: String; Attributes: LongWord): Boolean;
   external 'SetFileAttributesW@kernel32.dll stdcall';
@@ -108,6 +111,56 @@ function SetOwnedAttributes(const Filename: String; Attributes: LongWord): Boole
 function ReplacingInstallation: Boolean;
 begin
   Result := PreviousDirectory <> '';
+end;
+
+function UpgradeBackupPath: String;
+begin
+  Result := AddBackslash(WizardDirValue) + '.entropy-setup-rollback';
+end;
+
+function PathEntryExists(const Filename: String): Boolean;
+var
+  Entry: TFindRec;
+begin
+  Result := FindFirst(Filename, Entry);
+  if Result then FindClose(Entry)
+  else Result := FileExists(Filename) or DirExists(Filename);
+end;
+
+function RestorePreviousTrees: Boolean;
+var
+  I: Integer;
+  Previous, Target: String;
+begin
+  Result := True;
+  if not UpgradeBackupOwned then Exit;
+  for I := GetArrayLength(MovedTrees) - 1 downto 0 do
+  begin
+    Previous := AddBackslash(UpgradeBackupDir) + MovedTrees[I];
+    Target := AddBackslash(WizardDirValue) + MovedTrees[I];
+    if PathEntryExists(Previous) then
+    begin
+      { Do not overwrite a surviving candidate tree or delete the old copy. }
+      if PathEntryExists(Target) or not RenameFile(Previous, Target) then
+      begin
+        Result := False;
+        Log('Could not restore previous application tree: ' + Target);
+      end
+      else Log('Restored previous application tree: ' + Target);
+    end
+    else if not PathEntryExists(Target) then
+    begin
+      Result := False;
+      Log('Cannot locate previous application tree: ' + Target);
+    end;
+  end;
+  if Result then
+  begin
+    if not RemoveDir(UpgradeBackupDir) then
+      Log('Could not remove empty rollback directory: ' + UpgradeBackupDir);
+    UpgradeBackupOwned := False;
+  end
+  else Log('Previous installation files retained for recovery at ' + UpgradeBackupDir);
 end;
 
 #include "service.iss"
@@ -196,32 +249,102 @@ begin
   UpgradeProgress.Animate;
 end;
 
+procedure MovePreviousTree(const Name: String);
+var
+  SourcePath, TargetPath: String;
+  Count: Integer;
+begin
+  SourcePath := AddBackslash(WizardDirValue) + Name;
+  if not PathEntryExists(SourcePath) then Exit;
+  TargetPath := AddBackslash(UpgradeBackupDir) + Name;
+  { Same-volume rename preserves the original bytes, attributes and links.
+    In particular, a blocked rename must not trigger recursive deletion. }
+  if not RenameFile(SourcePath, TargetPath) then
+    RaiseException('Cannot move the previous application files: ' + SourcePath + #13#10 +
+      'Close applications using this installation, check file permissions, then run setup again.');
+  Count := GetArrayLength(MovedTrees);
+  SetArrayLength(MovedTrees, Count + 1);
+  MovedTrees[Count] := Name;
+  Log('Staged previous application tree: ' + Name);
+end;
+
+procedure StagePreviousTrees;
+begin
+  UpgradeBackupDir := UpgradeBackupPath;
+  if PathEntryExists(UpgradeBackupDir) or not CreateDir(UpgradeBackupDir) then
+    RaiseException('Cannot create the upgrade recovery directory: ' + UpgradeBackupDir);
+  UpgradeBackupOwned := True;
+  MovePreviousTree('app');
+  MovePreviousTree('bin');
+  MovePreviousTree('runtime');
+  MovePreviousTree('runtime-package-metadata');
+  MovePreviousTree('docs');
+end;
+
+procedure DeleteStagedTrees;
+var
+  I: Integer;
+begin
+  if not UpgradeBackupOwned then Exit;
+  RemovedEntries := 0;
+  UpgradeProgress.SetText('Removing previous application and runtime files...',
+    'The private Python/GTK runtime contains many small files. Please keep setup open.');
+  UpgradeProgress.Show;
+  try
+    Log('Upgrade cleanup started');
+    try
+      for I := 0 to GetArrayLength(MovedTrees) - 1 do
+        CleanupOwnedEntry(AddBackslash(UpgradeBackupDir) + MovedTrees[I]);
+      if not RemoveDir(UpgradeBackupDir) then
+        RaiseException('Cannot remove the upgrade recovery directory: ' + UpgradeBackupDir);
+      UpgradeBackupOwned := False;
+      Log('Upgrade cleanup completed: ' + IntToStr(RemovedEntries) + ' files and folders removed');
+    except
+      { The replacement is installed. A lock on obsolete files must not turn
+        the working new installation into a failed or partial upgrade. }
+      Log('Obsolete backup cleanup incomplete: ' + GetExceptionMessage);
+      SuppressibleMsgBox('Entropy Service was installed, but some obsolete files could not be removed from ' +
+        UpgradeBackupDir + '. Close applications using those files and remove that directory before the next upgrade.',
+        mbInformation, MB_OK, IDOK);
+    end;
+  finally
+    UpgradeProgress.Hide;
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssInstall) and ReplacingInstallation then
   begin
-    UpgradeCleanupStarted := True;
-    RemovedEntries := 0;
-    UpgradeProgress.SetText('Removing previous application and runtime files...',
-      'The private Python/GTK runtime contains many small files. Please keep setup open.');
-    UpgradeProgress.Show;
     try
-      Log('Upgrade cleanup started');
-      CleanupOwnedEntry(ExpandConstant('{app}\app'));
-      CleanupOwnedEntry(ExpandConstant('{app}\bin'));
-      CleanupOwnedEntry(ExpandConstant('{app}\runtime'));
-      CleanupOwnedEntry(ExpandConstant('{app}\runtime-package-metadata'));
-      CleanupOwnedEntry(ExpandConstant('{app}\docs'));
-      Log('Upgrade cleanup completed: ' + IntToStr(RemovedEntries) + ' files and folders removed');
-    finally
-      UpgradeProgress.Hide;
+      StagePreviousTrees;
+    except
+      if RestorePreviousTrees then RestoreStoppedService
+      else Log('Service will not be started from an incompletely restored installation.');
+      RaiseException(GetExceptionMessage);
     end;
-    WizardForm.StatusLabel.Caption := 'Installing the replacement application and runtime...';
   end
   else if CurStep = ssPostInstall then
-    InstallOrResumeService
+  begin
+    ReplacementCopied := True;
+    try
+      InstallOrResumeService;
+    except
+      ServiceSetupFailed := True;
+      if UpgradeBackupOwned then
+        Log('Previous application trees retained at ' + UpgradeBackupDir);
+      RaiseException(GetExceptionMessage);
+    end;
+    DeleteStagedTrees;
+  end
   else if (CurStep = ssDone) and IsAdminInstallMode and ServiceWasManaged then
     RegWriteDWordValue(HKLM64, UninstallKey, 'EntropyServiceManaged', 1);
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if ServiceSetupFailed then Result := 1;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -316,6 +439,9 @@ begin
      (CompareText(AddBackslash(ExpandFileName(WizardDirValue)), AddBackslash(ExpandFileName(PreviousDirectory))) <> 0) then
     Result := 'An Entropy Service installation already exists at ' + PreviousDirectory + '.' + #13#10 +
       'Upgrade in that location, or uninstall it through Windows Apps before choosing a different folder.';
+  if (Result = '') and ReplacingInstallation and PathEntryExists(UpgradeBackupPath) then
+    Result := 'A previous setup left recovery files at ' + UpgradeBackupPath + '.' + #13#10 +
+      'Review the setup log and recover or remove those files before retrying.';
   if Result = '' then Result := PrepareManagedService;
   if (Result = '') and ReplacingInstallation then
   begin

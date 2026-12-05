@@ -127,14 +127,22 @@ registration. Add `server_service\start` to the task list only to start it now.
 
 ### Upgrade or reinstall
 
-The replacement setup shows a preparation message while checking running
-programs, then an animated progress bar and a count of removed files/folders
-while removing the previous private runtime. This phase can take time because
-Python/GTK contains many small files. It is cleanup inside the new setup, not
-a separate uninstaller. Normal installation progress follows when copying the
-replacement files. Cleanup continues to process Windows messages, and a file
-that cannot be removed produces an actionable error rather than an indefinite
-blank wait. The installed `LICENSE` is unchanged; its wizard display reflows
+The replacement setup checks running programs and moves the existing program
+trees aside on the same volume before installing new files. A failed move
+restores already moved trees and resumes a previously running, installer-owned
+service. No process is force-closed to release those locks. After successful
+replacement, the setup displays progress while removing the old runtime.
+Upgrades temporarily need space for both copies.
+
+If setup is interrupted and leaves `.entropy-setup-rollback` inside the install
+directory, it will not begin another upgrade over those recovery files. Review
+the setup log before removing or restoring that directory. If setup failed
+before completing installation, retain it as the old program files may still
+be needed. A service startup failure after replacement files have copied leaves
+this backup for manual recovery; Setup does not automatically reverse a
+completed installation. This is not unattended recovery from power loss.
+
+The installed `LICENSE` is unchanged; its wizard display reflows
 paragraphs to avoid isolated final words.
 
 Setup detects previous bundled installations for the current user through the
@@ -213,7 +221,8 @@ A second Windows runner tests the same setup executable in parallel. Both
 runners verify its SHA-256 against the builder's output. The administrative
 fixture checks the actual service task defaults,
 unsafe locations and cross-mode rejection, account/startup policy, explicit
-Start, running-service upgrade with the same TLS identity, and preserving
+Start, running-service upgrade with the same TLS identity, rollback and HTTPS
+readiness after a locked runtime blocks an upgrade, clean retry, and preserving
 service uninstall. It refuses pre-existing installations/state and removes only
 its own service fixture.
 The build and each qualification job retain their own diagnostic evidence
