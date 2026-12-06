@@ -64,20 +64,24 @@ func run(ctx context.Context) error {
 	return runConfigured(ctx, config.ParseConfig())
 }
 
+func fetchPreflightSample(ctx context.Context, cfg *config.Config, httpURL, wsURL string) ([]byte, error) {
+	timeout := cfg.PullRequestTimeout()
+	if cfg.Mode == modeStream {
+		timeout = client.StreamReadTimeout(cfg.Refresh, config.DefaultRequestTimeout)
+	}
+
+	sampleCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return sampleEntropy(sampleCtx, cfg.Mode, httpURL, wsURL, cfg.Slice)
+}
+
 // Interactive preflight is separate from the measured experiment.
 func showPreflight(ctx context.Context, cfg *config.Config, refhttpurl, refwsurl string, discoveries ...discoveryResult) error {
 	profile := terminal.Detect(cfg.Color)
 	fmt.Print(profile.Clear())
 
-	timeout := 3 * time.Second
-	if cfg.Mode == modeStream {
-		timeout = client.StreamReadTimeout(cfg.Refresh, timeout)
-	}
-
-	sampleCtx, cancelSample := context.WithTimeout(ctx, timeout)
-	testdata, err := sampleEntropy(sampleCtx, cfg.Mode, refhttpurl, refwsurl, cfg.Slice)
-
-	cancelSample()
+	testdata, err := fetchPreflightSample(ctx, cfg, refhttpurl, refwsurl)
 
 	if err != nil {
 		return fmt.Errorf("sample entropy: %w", err)

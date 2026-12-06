@@ -64,6 +64,10 @@ func registerGenerationRoutes(mux *http.ServeMux, root *drbg.DRBG, cfg *config.C
 				return
 			}
 
+			if r.Method == http.MethodGet && (path == routeRandom || path == routeTest) {
+				r = withSampleTimeouts(r, cfg.HTTPTimeouts.WithDefaults())
+			}
+
 			serve(w, r)
 		})
 	}

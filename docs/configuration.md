@@ -87,6 +87,12 @@ See [construction, provenance and patent limitations](experimental-barzakh.md).
 | `-cookie` | `false` | Remember byte/word preferences and word language in Secure, HttpOnly cookies; use HTTPS for browser persistence. |
 | `-ws-max-connections` | `128` | Shared WS connection limit. |
 | `-ws-memory-mib` | `1024` | Shared WS estimated memory budget in MiB. |
+| `-http-read-timeout` | `10s` | HTTP and HTTPS request read deadline, including the body. |
+| `-http-read-header-timeout` | `10s` | Request header deadline; must not exceed the request read deadline. |
+| `-http-write-timeout` | `10s` | Normal HTTP response write deadline; the raw byte sample routes have their own separate transfer limits. |
+| `-http-idle-timeout` | `60s` | How long an HTTP keep-alive connection awaits another request. |
+| `-http-sample-idle-timeout` | `10s` | Maximum write stall for raw byte samples, renewed after a successful chunk. |
+| `-http-sample-max-timeout` | `2m` | Absolute raw sample window, even with progress. Must not be shorter than the sample idle limit. |
 | `-http-max-requests` | `128` | Separate HTTP work limit. |
 | `-http-memory-mib` | `512` | Separate HTTP estimated memory budget in MiB. |
 

@@ -286,25 +286,33 @@ func reseedLoop(ctx context.Context, source io.Reader, interval, size int, diagn
 					return
 				}
 
-				if _, err := io.ReadFull(source, seed); err != nil {
+				diagnostics.reads.begin()
+
+				_, readErr := io.ReadFull(source, seed)
+
+				if ctx.Err() != nil {
+					// Shutdown cancellation is not a failed reseed.
+					diagnostics.reads.finish(nil)
+
+					return
+				}
+
+				if readErr != nil {
 					clear(seed)
 
-					if ctx.Err() != nil {
-						return
-					}
+					publicError := publicSeedReadError(readErr)
 
 					for _, pending := range generators[i:] {
-						pending.RecordReseedFailure(err)
+						pending.RecordReseedFailure(publicError)
 					}
 
-					log.Print(diagnostics.failure("reseed entropy read failed", err, size))
+					diagnostics.reads.finish(readErr)
+					log.Print(diagnostics.failure("reseed entropy read failed", readErr, size))
 
 					break
 				}
 
-				if ctx.Err() != nil {
-					return
-				}
+				diagnostics.reads.finish(nil)
 
 				reseedErr := d.Reseed(seed)
 				clear(seed)
@@ -996,7 +1004,8 @@ func wsBinaryHandler(d *drbg.DRBG, refresh time.Duration, quantity int) http.Han
 
 // func startHTTP(ctx context.Context, addr string, handler http.Handler, master drbg.DRBG) (*http.Server, error)
 // func startHTTP(ctx context.Context, addr string, handler http.Handler, master *drbg.DRBG) (*http.Server, error)
-func startHTTP(ctx context.Context, addr string, handler http.Handler) (*managedServer, error) {
+func startHTTP(ctx context.Context, addr string, handler http.Handler, timeouts config.HTTPTimeouts) (*managedServer, error) {
+	timeouts = timeouts.WithDefaults()
 	// ln, err := net.Listen("tcp", addr)
 	// if err != nil { return nil, err }
 	// tln := newTunedListener(ln)
@@ -1006,12 +1015,13 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler) (*managed
 	}
 
 	srv := &http.Server{
-		Addr:         addr,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
-		Handler:      handler,
-		ConnContext:  observeConnection,
+		Addr:              addr,
+		ReadHeaderTimeout: timeouts.ReadHeader,
+		ReadTimeout:       timeouts.Read,
+		WriteTimeout:      timeouts.Write,
+		IdleTimeout:       timeouts.Idle,
+		Handler:           handler,
+		ConnContext:       observeConnection,
 		/*
 			ConnContext: func(cctx context.Context, c net.Conn) context.Context {
 				// seed, _ := master.Derive(32)
@@ -1035,7 +1045,8 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler) (*managed
 
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master drbg.DRBG) (*http.Server, error)
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master *drbg.DRBG) (*http.Server, error)
-func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config) (*managedServer, error) {
+func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, timeouts config.HTTPTimeouts) (*managedServer, error) {
+	timeouts = timeouts.WithDefaults()
 	ln, err := listener.NewTunedListener(ctx, addr, 4<<20)
 	if err != nil {
 		return nil, err
@@ -1047,13 +1058,14 @@ func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfi
 	tlsLn := tls.NewListener(ln, tlsConfig)
 
 	srv := &http.Server{
-		Addr:         addr,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
-		Handler:      handler,
-		ConnContext:  observeConnection,
-		TLSConfig:    tlsConfig,
+		Addr:              addr,
+		ReadHeaderTimeout: timeouts.ReadHeader,
+		ReadTimeout:       timeouts.Read,
+		WriteTimeout:      timeouts.Write,
+		IdleTimeout:       timeouts.Idle,
+		Handler:           handler,
+		ConnContext:       observeConnection,
+		TLSConfig:         tlsConfig,
 		/*
 			ConnContext: func(cctx context.Context, c net.Conn) context.Context {
 				childDRBG, cerr := drbg.NewConnectionDRBG(master)
@@ -1180,7 +1192,8 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	// Select and open exactly one source. Report the opened reader's identity,
 	// not merely the path requested before potential fallback.
 	qrngdev, actualSource, err := openEntropySource(cfg.DevicePath, cfg.RequireDevice)
-	diagnostics := seedDiagnostics{requested: cfg.DevicePath, active: actualSource, opened: qrngdev}
+	reseedReads := &reseedReadMonitor{}
+	diagnostics := seedDiagnostics{requested: cfg.DevicePath, active: actualSource, opened: qrngdev, reads: reseedReads}
 
 	if err != nil {
 		return diagnostics.failure("open entropy source", err, 0)
@@ -1230,7 +1243,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 		}
 	}
 
-	if isUSBEntropySource(actualSource) {
+	if isUSBEntropySource(actualSource) || isChaosKeyEntropySource(actualSource) {
 		sourceReadStatus = reportWarning
 		sourceReadDetail = fmt.Sprintf("%s; experimental asynchronous USB transfers; completion/cancellation depends on OS/driver", cfg.SourceTimeout)
 	}
@@ -1292,16 +1305,17 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	mux.Handle("/", staticAssets)
 	registerWordUI(mux, cfg.WantsCookie)
 
-	mux.HandleFunc("GET /v1/capabilities", capabilitiesHandler(cfg.MaxBytes))
+	mux.HandleFunc("GET /v1/capabilities", capabilitiesHandler(cfg.MaxBytes, cfg.HTTPTimeouts))
 	mux.HandleFunc("/live", livenessHandler)
-	mux.HandleFunc("/ready", healthHandler(&root, maxReseedAge))
+	mux.HandleFunc("/ready", healthHandler(&root, maxReseedAge, reseedReads))
 
 	// Keep numbered health and metrics routes as aliases of the same root.
-	mux.HandleFunc("/health-1", healthHandler(&root, maxReseedAge))
-	mux.HandleFunc("/health-2", healthHandler(&root, maxReseedAge))
+	mux.HandleFunc("/health-1", healthHandler(&root, maxReseedAge, reseedReads))
+	mux.HandleFunc("/health-2", healthHandler(&root, maxReseedAge, reseedReads))
 
-	mux.Handle("/metrics", withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, activityMonitor), tlsCfg))
-	legacyMetrics := metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, activityMonitor)
+	sources := metricSources{activity: activityMonitor, reseedReads: reseedReads}
+	mux.Handle("/metrics", withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources), tlsCfg))
+	legacyMetrics := metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources)
 	mux.Handle("/metrics-1", legacyMetrics)
 	mux.Handle("/metrics-2", legacyMetrics)
 
@@ -1328,7 +1342,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 		httpsErr error
 	)
 
-	httpSrv, httpErr = startHTTP(ctx, cfg.HTTPAddr, countRequests(mux))
+	httpSrv, httpErr = startHTTP(ctx, cfg.HTTPAddr, countRequests(mux), cfg.HTTPTimeouts)
 	if httpErr != nil {
 		return httpErr
 	} else {
@@ -1338,7 +1352,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	}
 
 	if cfg.EnableHTTPS {
-		httpsSrv, httpsErr = startHTTPS(ctx, cfg.HTTPSAddr, countRequests(mux), tlsCfg)
+		httpsSrv, httpsErr = startHTTPS(ctx, cfg.HTTPSAddr, countRequests(mux), tlsCfg, cfg.HTTPTimeouts)
 		if httpsErr != nil {
 			return httpsErr
 		} else {

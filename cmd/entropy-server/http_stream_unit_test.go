@@ -98,3 +98,21 @@ func TestStreamEntropyResponseSourceFailure(t *testing.T) {
 		t.Fatalf("err=%v len=%d", err, w.Body.Len())
 	}
 }
+
+type finalWriteError struct {
+	*httptest.ResponseRecorder
+
+	cause error
+}
+
+func (w *finalWriteError) Write(p []byte) (int, error) { return len(p), w.cause }
+
+func TestStreamEntropyResponsePreservesFullCountWriteError(t *testing.T) {
+	sentinel := errors.New("synthetic full-count write failure")
+	w := &finalWriteError{ResponseRecorder: httptest.NewRecorder(), cause: sentinel}
+	err := streamEntropyResponse(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), bytes.NewReader(make([]byte, 64)), 64)
+
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("expected the destination error even at the requested length, got %v", err)
+	}
+}

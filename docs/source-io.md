@@ -2,10 +2,24 @@
 
 `entropy-server -source-timeout=3s` bounds each complete initial/reseed read,
 including short reads and CPU mixing. Values from 1ms to 5m are accepted. A
-partial/timed-out seed is cleared and never applied. Initial failure prevents
+partial/timed-out seed is cleared and never applied, and a provider error
+invalidates the read even if the reported byte count fills the seed. An
+exact-length read with plain EOF is valid under the Go Reader contract. Initial failure prevents
 startup; a reseed failure records the error and follows `-on-reseed-failure`.
 A later successful read of the same source restores freshness. Runtime errors
 do not select a new source or create another reader.
+
+For an already-running server, `/ready` and the numbered health aliases
+report `reseed_read_active`, `reseed_read_in_progress_ms` and
+`reseed_read_timeouts_total`. The in-progress duration is zero between
+attempts; a read can be active while the previous seed is still fresh.
+`/metrics` also exposes `rng_reseed_read_in_progress_seconds` and
+`rng_reseed_read_timeouts_total`. The counter covers attempts that returned
+a timeout, not startup reads, shutdown cancellation, or an in-flight driver
+call that has not returned. A growing duration with no new timeout can
+indicate a driver call that does not honor cancellation. Readiness continues
+to follow the configured freshness policy; diagnostic paths and driver
+error text stay in the operator log, not the public reseed failure message.
 
 On Linux the device is opened with `O_NONBLOCK | O_CLOEXEC`. Its opened file
 must be a character device and support Go read deadlines through the runtime

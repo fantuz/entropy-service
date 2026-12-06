@@ -113,7 +113,7 @@ func TestActivityPeakExposition(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	metricsHandler(d, time.Hour, newWebSocketBudget(10, 1<<20),
-		newHTTPRequestBudget(10, 1<<20), &monitor)(
+		newHTTPRequestBudget(10, 1<<20), metricSources{activity: &monitor})(
 		w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics-2", nil),
 	)
 
