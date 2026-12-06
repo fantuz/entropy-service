@@ -82,7 +82,6 @@ func showPreflight(ctx context.Context, cfg *config.Config, refhttpurl, refwsurl
 	fmt.Print(profile.Clear())
 
 	testdata, err := fetchPreflightSample(ctx, cfg, refhttpurl, refwsurl)
-
 	if err != nil {
 		return fmt.Errorf("sample entropy: %w", err)
 	}

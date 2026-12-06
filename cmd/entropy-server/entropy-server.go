@@ -1047,6 +1047,7 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler, timeouts 
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master *drbg.DRBG) (*http.Server, error)
 func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, timeouts config.HTTPTimeouts) (*managedServer, error) {
 	timeouts = timeouts.WithDefaults()
+
 	ln, err := listener.NewTunedListener(ctx, addr, 4<<20)
 	if err != nil {
 		return nil, err
