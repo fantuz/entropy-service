@@ -70,7 +70,7 @@ func TestTerminalListenerFailureDrainsAndReturnsCause(t *testing.T) {
 				close(entered)
 				<-r.Context().Done()
 				close(finished)
-			}))
+			}), config.DefaultHTTPTimeouts())
 			if err != nil {
 				t.Fatal(err)
 			}

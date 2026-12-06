@@ -63,6 +63,7 @@ type Config struct {
 	RefreshRateMs     int
 	RefreshColorMs    int
 	HTTPAddr          string
+	HTTPTimeouts      HTTPTimeouts
 	HTTPSAddr         string
 	CertFile          string
 	KeyFile           string
@@ -117,6 +118,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	flags.IntVar(&cfg.LabMaxConnections, "lab-max-connections", 8, "Maximum simultaneous experimental source bridges")
 	flags.Int64Var(&cfg.LabMemoryMiB, "lab-memory-mib", 32, "Experimental bridge working-memory budget in MiB")
 	flags.StringVar(&cfg.HTTPAddr, "http", ":8080", "HTTP listen address")
+	registerHTTPTimeoutFlags(flags, &cfg.HTTPTimeouts)
 	flags.StringVar(&cfg.HTTPSAddr, "https", ":8443", "HTTPS listen address")
 	flags.StringVar(&cfg.CertFile, "cert-file", "cert.pem", "TLS certificate chain PEM file (provision your own; see generate-cert -help)")
 	flags.StringVar(&cfg.KeyFile, "key-file", "key.pem", "TLS private key PEM file matching cert-file; keep owner-only")
@@ -344,6 +346,10 @@ func (cfg *Config) Validate() error {
 
 	if cfg.WSMaxConnections < 1 || cfg.WSMemoryMiB < 1 || cfg.WSMemoryMiB > (1<<63-1)/(1<<20) {
 		return errors.New("ws-max-connections and ws-memory-mib must be positive; memory budget must fit in int64 bytes")
+	}
+
+	if err := cfg.HTTPTimeouts.WithDefaults().validate(); err != nil {
+		return err
 	}
 
 	if cfg.HTTPMaxRequests < 1 || cfg.HTTPMemoryMiB < 1 || cfg.HTTPMemoryMiB > (1<<63-1)/(1<<20) {

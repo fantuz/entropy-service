@@ -242,4 +242,4 @@ See [trust, retry and timing boundaries](experimental-rdrand.md).
 
 ## Acquisition capabilities
 
-`GET /v1/capabilities` returns the public schema/version, configured sample maximum, acquisition transports and raw WebSocket interval range. It is read-only and independent from generation readiness. See [the contract and client behavior](client-capabilities-performance.md).
+`GET /v1/capabilities` returns the public schema/version, configured sample maximum, acquisition transports, raw WebSocket interval range, and the optional `http_timeouts` settings in milliseconds. It is read-only and independent from generation readiness. See [the contract and client behavior](client-capabilities-performance.md).

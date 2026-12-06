@@ -226,3 +226,39 @@ func TestSeedInputDoesNotReadAfterDeadlineBeforeTimerDispatch(t *testing.T) {
 		t.Fatalf("expired budget attempted source I/O: n=%d reads=%d err=%v", n, source.reads.Load(), err)
 	}
 }
+
+func TestSeedInputFullSizeReadHonorsProviderErrorAndPlainEOF(t *testing.T) {
+	cause := errors.New("native transfer failed after writing its byte count")
+
+	for _, example := range []struct {
+		err   error
+		valid bool
+	}{
+		{io.EOF, true},
+		{io.ErrUnexpectedEOF, false},
+		{errors.Join(io.EOF, cause), false},
+		{cause, false},
+	} {
+		reader := seedReadFunc(func(p []byte) (int, error) {
+			copy(p, bytes.Repeat([]byte{5}, len(p)))
+
+			return len(p), example.err
+		})
+		input := (&seedInput{source: &probeFixture{}, reader: reader, timeout: time.Second}).Reader(t.Context())
+
+		seed := make([]byte, 64)
+
+		n, err := input.Read(seed)
+		if example.valid {
+			if n != len(seed) || err != nil || !bytes.Equal(seed, bytes.Repeat([]byte{5}, len(seed))) {
+				t.Fatalf("final bytes accompanied by plain EOF were rejected: n=%d error=%v", n, err)
+			}
+
+			continue
+		}
+
+		if n != 0 || !errors.Is(err, example.err) || !bytes.Equal(seed, make([]byte, len(seed))) {
+			t.Fatalf("failed transfer escaped seed input: n=%d error=%v retained_nonzero=%t", n, err, !bytes.Equal(seed, make([]byte, len(seed))))
+		}
+	}
+}

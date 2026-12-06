@@ -13,6 +13,7 @@ type seedDiagnostics struct {
 	active    string
 	opened    io.ReadCloser
 	lastProbe time.Time
+	reads     *reseedReadMonitor
 }
 
 type seedOperationError struct {

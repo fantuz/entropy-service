@@ -57,6 +57,11 @@ func (s *seedInput) readSeed(parent context.Context, p []byte) (n int, err error
 		}
 	}()
 
+	// io.ReadFull normally suppresses the last error if the byte count fills
+	// the buffer. Preserve plain EOF per the Reader contract, but never use
+	// the bytes of a full-size transfer accompanied by a provider fault.
+	var sourceErr error
+
 	checked := seedReadFunc(func(p []byte) (int, error) {
 		if err := ctx.Err(); err != nil {
 			return 0, err
@@ -69,6 +74,8 @@ func (s *seedInput) readSeed(parent context.Context, p []byte) (n int, err error
 		}
 
 		n, err := s.reader.Read(p[:min(len(p), 32<<10)])
+		sourceErr = err
+
 		if n == 0 && err == nil && len(p) > 0 {
 			return 0, io.ErrNoProgress
 		}
@@ -83,6 +90,11 @@ func (s *seedInput) readSeed(parent context.Context, p []byte) (n int, err error
 
 	if !time.Now().Before(deadline) {
 		return 0, context.DeadlineExceeded
+	}
+
+	// A joined EOF and I/O error must not qualify as plain EOF.
+	if err == nil && sourceErr != nil && sourceErr != io.EOF {
+		return 0, sourceErr
 	}
 
 	return n, err

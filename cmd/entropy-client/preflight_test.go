@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/terminal"
 )
@@ -22,5 +27,33 @@ func TestPreflightRedactsEndpointsAndWarnsOnFrameMismatch(t *testing.T) {
 
 	if !strings.Contains(text, "https://example.test/bytes") || !strings.Contains(text, "[WARN] 2 / 256 requested bytes") {
 		t.Fatal(text)
+	}
+}
+
+func TestPreflightSharesConfiguredPullTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		timer := time.NewTimer(100 * time.Millisecond)
+		defer timer.Stop()
+
+		select {
+		case <-r.Context().Done():
+			return
+		case <-timer.C:
+			_, _ = w.Write([]byte("data"))
+		}
+	}))
+	defer server.Close()
+
+	cfg := experimentConfig(modePull, "", "")
+	cfg.Slice = 4
+
+	cfg.RequestTimeout = 20 * time.Millisecond
+	if got, err := fetchPreflightSample(t.Context(), cfg, server.URL, ""); got != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("short preflight budget should fail: got %q, %v", got, err)
+	}
+
+	cfg.RequestTimeout = 2 * time.Second
+	if got, err := fetchPreflightSample(t.Context(), cfg, server.URL, ""); string(got) != "data" || err != nil {
+		t.Fatalf("longer preflight budget should succeed: got %q, %v", got, err)
 	}
 }

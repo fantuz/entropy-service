@@ -23,27 +23,30 @@ const (
 )
 
 type HealthInfo struct {
-	Status               string                   `json:"status"`
-	Ready                bool                     `json:"ready"`
-	SeedState            string                   `json:"seed_state"`
-	ReseedFailurePolicy  drbg.ReseedFailurePolicy `json:"on_reseed_failure"`
-	GenerationAllowed    bool                     `json:"generation_allowed"`
-	OutputMode           string                   `json:"output_mode"`
-	BackendError         string                   `json:"backend_error,omitempty"`
-	BackendFailuresTotal uint64                   `json:"backend_failures_total"`
-	Version              string                   `json:"rng_version"`
-	Source               string                   `json:"rng_source"`
-	DRBG                 string                   `json:"rng_drbg"`
-	ReseedAgeMs          int64                    `json:"reseed_age_ms"`
-	ReseedIntervalMs     int64                    `json:"reseed_interval_ms"`
-	ReseedSizeBits       int                      `json:"reseed_size_bits"`
-	MaxReseedAgeMs       int64                    `json:"max_reseed_age_ms"`
-	LastReseedAt         time.Time                `json:"last_reseed_at"`
-	ReseedFailuresTotal  uint64                   `json:"reseed_failures_total"`
-	LastReseedError      string                   `json:"last_reseed_error,omitempty"`
-	EntropyBufferEnabled bool                     `json:"entropy_buffer_enabled"`
-	EntropyBufferedBytes int                      `json:"entropy_buffered_kb"`
-	EntropyBufferedPCT   int                      `json:"entropy_buffered_pct"`
+	Status                  string                   `json:"status"`
+	Ready                   bool                     `json:"ready"`
+	SeedState               string                   `json:"seed_state"`
+	ReseedFailurePolicy     drbg.ReseedFailurePolicy `json:"on_reseed_failure"`
+	GenerationAllowed       bool                     `json:"generation_allowed"`
+	OutputMode              string                   `json:"output_mode"`
+	BackendError            string                   `json:"backend_error,omitempty"`
+	BackendFailuresTotal    uint64                   `json:"backend_failures_total"`
+	Version                 string                   `json:"rng_version"`
+	Source                  string                   `json:"rng_source"`
+	DRBG                    string                   `json:"rng_drbg"`
+	ReseedAgeMs             int64                    `json:"reseed_age_ms"`
+	ReseedIntervalMs        int64                    `json:"reseed_interval_ms"`
+	ReseedSizeBits          int                      `json:"reseed_size_bits"`
+	MaxReseedAgeMs          int64                    `json:"max_reseed_age_ms"`
+	LastReseedAt            time.Time                `json:"last_reseed_at"`
+	ReseedReadActive        bool                     `json:"reseed_read_active"`
+	ReseedReadInProgressMs  int64                    `json:"reseed_read_in_progress_ms"`
+	ReseedReadTimeoutsTotal uint64                   `json:"reseed_read_timeouts_total"`
+	ReseedFailuresTotal     uint64                   `json:"reseed_failures_total"`
+	LastReseedError         string                   `json:"last_reseed_error,omitempty"`
+	EntropyBufferEnabled    bool                     `json:"entropy_buffer_enabled"`
+	EntropyBufferedBytes    int                      `json:"entropy_buffered_kb"`
+	EntropyBufferedPCT      int                      `json:"entropy_buffered_pct"`
 }
 
 // Count once at the HTTP boundary and log failed responses to the standard
@@ -63,7 +66,12 @@ func livenessHandler(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 }
 
-func healthHandler(d *drbg.DRBG, maxAge time.Duration) http.HandlerFunc {
+func healthHandler(d *drbg.DRBG, maxAge time.Duration, monitors ...*reseedReadMonitor) http.HandlerFunc {
+	var reads *reseedReadMonitor
+	if len(monitors) != 0 {
+		reads = monitors[0]
+	}
+
 	return func(w http.ResponseWriter, _ *http.Request) {
 		meta := d.GetMetadata()
 		ready := reseedReady(meta, maxAge)
@@ -73,6 +81,7 @@ func healthHandler(d *drbg.DRBG, maxAge time.Duration) http.HandlerFunc {
 			status, code = "degraded", http.StatusServiceUnavailable
 		}
 
+		reseedRead := reads.snapshot()
 		health := HealthInfo{
 			Status: status, Ready: ready,
 			OutputMode: meta.OutputMode, BackendError: meta.BackendError, BackendFailuresTotal: meta.BackendFailuresTotal,
@@ -82,6 +91,8 @@ func healthHandler(d *drbg.DRBG, maxAge time.Duration) http.HandlerFunc {
 			ReseedIntervalMs: meta.ReseedIntervalMs, ReseedSizeBits: meta.ReseedSizeBits,
 			MaxReseedAgeMs: maxAge.Milliseconds(), LastReseedAt: meta.LastReseedAt,
 			ReseedFailuresTotal: meta.ReseedFailuresTotal, LastReseedError: meta.LastReseedError,
+			ReseedReadActive: reseedRead.active, ReseedReadInProgressMs: reseedRead.elapsed.Milliseconds(),
+			ReseedReadTimeoutsTotal: reseedRead.timeouts,
 		}
 
 		d.WriteHeaders(w)
@@ -95,14 +106,14 @@ func healthHandler(d *drbg.DRBG, maxAge time.Duration) http.HandlerFunc {
 	}
 }
 
-func metricsHandler(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, monitor ...*activityPeakMonitor) http.HandlerFunc {
-	return metricsExposition(d, maxAge, budget, httpBudget, true, monitor...)
+func metricsHandler(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, parts ...metricSources) http.HandlerFunc {
+	return metricsExposition(d, maxAge, budget, httpBudget, true, parts...)
 }
 
 // The canonical scrape omits deprecated aliases, duplicate units and disabled
 // buffer gauges. Numbered routes retain their existing exposition for clients.
-func canonicalMetricsHandler(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, monitor ...*activityPeakMonitor) http.HandlerFunc {
-	return metricsExposition(d, maxAge, budget, httpBudget, false, monitor...)
+func canonicalMetricsHandler(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, parts ...metricSources) http.HandlerFunc {
+	return metricsExposition(d, maxAge, budget, httpBudget, false, parts...)
 }
 
 func legacyMetric(name string) bool {
@@ -114,7 +125,12 @@ func legacyMetric(name string) bool {
 	}
 }
 
-func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, includeLegacy bool, monitor ...*activityPeakMonitor) http.HandlerFunc {
+type metricSources struct {
+	activity    *activityPeakMonitor
+	reseedReads *reseedReadMonitor
+}
+
+func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, includeLegacy bool, parts ...metricSources) http.HandlerFunc {
 	const (
 		counterType = "counter"
 		gaugeType   = "gauge"
@@ -141,9 +157,17 @@ func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudg
 
 		generated, payloads := metrics.BytesGenerated(), metrics.NumWSPayloads()
 
-		var activity activityPeakValues
-		if len(monitor) != 0 {
-			activity = monitor[0].snapshot()
+		var (
+			activity   activityPeakValues
+			reseedRead reseedReadSnapshot
+		)
+
+		if len(parts) != 0 {
+			if parts[0].activity != nil {
+				activity = parts[0].activity.snapshot()
+			}
+
+			reseedRead = parts[0].reseedReads.snapshot()
 		}
 		// Numbered routes retain the historical untyped sample alias. The
 		// canonical route omits it to avoid normalized counter-family collisions.
@@ -156,6 +180,8 @@ func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudg
 			{metricReseeds, "Process-lifetime successful serving-root reseeds performed by the server reseed loop", counterType, metrics.Reseeds()},
 			{metricLegacyRootReseeds, "Deprecated serving-root successful-reseed view; overlaps rng_reseeds_total and must not be summed with it", counterType, meta.ReseedsTotal},
 			{"rng_backend_failures_total", "Latched direct CPU output failures for this serving root; at most one until process restart; excludes seed mixing failures", counterType, meta.BackendFailuresTotal},
+			{"rng_reseed_read_in_progress_seconds", "Elapsed seconds of the current serving-root seed read, or zero between reads", gaugeType, reseedRead.elapsed.Seconds()},
+			{"rng_reseed_read_timeouts_total", "Completed serving-root seed read attempts that failed with a timeout; excludes shutdown cancellation", counterType, reseedRead.timeouts},
 			{"rng_reseed_failures_total", "Failed or skipped reseeds for this root generator", counterType, meta.ReseedFailuresTotal},
 			{metricSeedAge, "Seconds since this root generator was seeded", gaugeType, meta.ReseedAge.Seconds()},
 			{"rng_max_reseed_age_seconds", "Configured maximum seed age for readiness and stop-policy generation gating", gaugeType, maxAge.Seconds()},

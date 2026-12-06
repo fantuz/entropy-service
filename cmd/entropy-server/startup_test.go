@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/metrics"
 )
 
@@ -46,10 +47,10 @@ func TestHTTPAndHTTPSStartupServeAndShutdown(t *testing.T) {
 			scheme := "http"
 
 			if secure {
-				server, err = startHTTPS(t.Context(), address, handler, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}})
+				server, err = startHTTPS(t.Context(), address, handler, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}}, config.DefaultHTTPTimeouts())
 				scheme = "https"
 			} else {
-				server, err = startHTTP(t.Context(), address, handler)
+				server, err = startHTTP(t.Context(), address, handler, config.DefaultHTTPTimeouts())
 			}
 
 			if err != nil {
@@ -118,11 +119,11 @@ func TestStartupRejectsOccupiedAndInvalidAddresses(t *testing.T) {
 			t.Fatalf("debug server announced unavailable address %q", address)
 		}
 
-		if server, err := startHTTP(t.Context(), address, http.NotFoundHandler()); err == nil || server != nil {
+		if server, err := startHTTP(t.Context(), address, http.NotFoundHandler(), config.DefaultHTTPTimeouts()); err == nil || server != nil {
 			t.Fatalf("HTTP accepted unavailable address %q", address)
 		}
 
-		if server, err := startHTTPS(t.Context(), address, http.NotFoundHandler(), &tls.Config{MinVersion: tls.VersionTLS13}); err == nil || server != nil {
+		if server, err := startHTTPS(t.Context(), address, http.NotFoundHandler(), &tls.Config{MinVersion: tls.VersionTLS13}, config.DefaultHTTPTimeouts()); err == nil || server != nil {
 			t.Fatalf("HTTPS accepted unavailable address %q", address)
 		}
 	}

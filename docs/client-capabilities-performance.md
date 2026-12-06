@@ -11,8 +11,17 @@ desktop controls.
 `GET /v1/capabilities` is a small, read-only JSON endpoint. For example:
 
 ```json
-{"schema_version":1,"service":"entropy-service","version":"2.7.0","max_bytes":33554432,"transports":["http","websocket"],"websocket_min_refresh_ms":1,"websocket_max_refresh_ms":60000}
+{"schema_version":1,"service":"entropy-service","version":"2.x.y","max_bytes":33554432,"transports":["http","websocket"],"websocket_min_refresh_ms":1,"websocket_max_refresh_ms":60000,"http_timeouts":{"read_ms":10000,"read_header_ms":10000,"write_ms":10000,"idle_ms":60000,"sample_idle_ms":10000,"sample_max_ms":120000}}
 ```
+
+Older servers omit `http_timeouts`. The raw sample routes
+(`/v1/data/random` and `/v1/data/test`) renew their write window after
+successful bounded chunks, capped by the absolute sample duration. The
+settings are server-side limits, not promises about client, TLS, or reverse
+proxy timeouts or how much the peer has received. A transfer interrupted
+after its headers were sent can be short; reject it unless the complete
+advertised body arrives. Other routes keep the listener policy and WebSocket
+write deadlines are unchanged.
 
 `max_bytes` is the operator's actual `-max-bytes`, rather than an assumed 32 MiB.
 Transports describe the acquisition protocols, not additional listening addresses.
@@ -54,7 +63,8 @@ request timeout** in GUI Options. The default remains three seconds; an explicit
 value from 1 ms to 30 seconds can accommodate large samples or slow links.
 `0` selects the default. Adaptive pacing does not raise this budget. A run's
 duration/cancellation can stop a request earlier, and transport dial/TLS limits
-still apply. The request budget is included in configuration/JSONL settings.
+still apply. Interactive HTTP preflight uses the same budget as the measured
+requests. The request budget is included in configuration/JSONL settings.
 
 The normal terminal monitor and the desktop client's **Connection & performance**
 section distinguish:
