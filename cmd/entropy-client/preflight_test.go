@@ -34,6 +34,7 @@ func TestPreflightSharesConfiguredPullTimeout(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		timer := time.NewTimer(100 * time.Millisecond)
 		defer timer.Stop()
+
 		select {
 		case <-r.Context().Done():
 			return
@@ -45,6 +46,7 @@ func TestPreflightSharesConfiguredPullTimeout(t *testing.T) {
 
 	cfg := experimentConfig(modePull, "", "")
 	cfg.Slice = 4
+
 	cfg.RequestTimeout = 20 * time.Millisecond
 	if got, err := fetchPreflightSample(t.Context(), cfg, server.URL, ""); got != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("short preflight budget should fail: got %q, %v", got, err)
