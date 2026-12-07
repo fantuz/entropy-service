@@ -3,6 +3,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -191,7 +192,9 @@ func TestSizedReadCancellation(t *testing.T) {
 	}
 }
 
-func BenchmarkSizedStream16MiB(b *testing.B) {
+func serveBenchmarkStream(b *testing.B, size int) string {
+	b.Helper()
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upgrader := websocket.Upgrader{}
 
@@ -201,20 +204,26 @@ func BenchmarkSizedStream16MiB(b *testing.B) {
 		}
 		defer conn.Close()
 
-		data := make([]byte, 16<<20)
+		data := make([]byte, size)
 		for {
 			if err := conn.WriteMessage(websocket.BinaryMessage, data); err != nil {
 				return
 			}
 		}
 	}))
-	defer server.Close()
+	b.Cleanup(server.Close)
+
+	return "ws" + strings.TrimPrefix(server.URL, "http") + "?bytes=" + strconv.Itoa(size)
+}
+
+func BenchmarkSizedStream16MiB(b *testing.B) {
+	endpoint := serveBenchmarkStream(b, 16<<20)
 
 	ctx, cancel := context.WithCancel(b.Context())
 
 	defer cancel()
 
-	frames, err := StreamEntropy(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"?bytes=16777216")
+	frames, err := StreamEntropy(ctx, endpoint)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -242,5 +251,50 @@ func BenchmarkSizedStream16MiB(b *testing.B) {
 		}
 
 		frame.Release()
+	}
+}
+
+func BenchmarkReceiveEntropyPrefix16MiB(b *testing.B) {
+	const size = 16 << 20
+
+	endpoint := serveBenchmarkStream(b, size)
+	for _, tc := range []struct {
+		name     string
+		prefix   int
+		retained int
+	}{
+		{"Full", 0, size},
+		{"Prefix1MiB", 1 << 20, 1 << 20},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.SetBytes(size)
+			b.ReportAllocs()
+
+			done := errors.New("completed benchmark")
+			frames := 0
+
+			err := ReceiveEntropyPrefix(b.Context(), endpoint, tc.prefix, func(frame StreamFrame) error {
+				if len(frame.Data) != tc.retained || frame.PayloadBytes() != size {
+					b.Fatalf("retained %d of %d bytes, want %d of %d", len(frame.Data), frame.PayloadBytes(), tc.retained, size)
+				}
+
+				frame.Release()
+
+				frames++
+
+				if frames == 1 {
+					// Exclude the handshake and populate the synchronous receiver's buffer pool.
+					b.ResetTimer()
+				} else if frames-1 == b.N {
+					b.StopTimer()
+					return done
+				}
+
+				return nil
+			})
+			if !errors.Is(err, done) {
+				b.Fatalf("stream stopped early: %v", err)
+			}
+		})
 	}
 }

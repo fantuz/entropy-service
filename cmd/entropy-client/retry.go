@@ -37,6 +37,12 @@ func receiveFramesWithPacing(ctx context.Context, cfg *config.Config, httpURL, w
 	defer close(out)
 
 	budget := retryBudget{limit: cfg.Retries, delay: cfg.RetryDelay}
+
+	prefix := 0
+	if cfg.Headless && !cfg.OutputEnabled() {
+		prefix = cfg.AnalysisBytes
+	}
+
 	deliver := func(frame client.StreamFrame) error {
 		select {
 		case out <- frame:
@@ -50,7 +56,7 @@ func receiveFramesWithPacing(ctx context.Context, cfg *config.Config, httpURL, w
 	for {
 		var err error
 		if cfg.Mode == modeStream {
-			err = client.ReceiveEntropy(ctx, wsURL, deliver)
+			err = client.ReceiveEntropyPrefix(ctx, wsURL, prefix, deliver)
 		} else {
 			err = pullFramesWithPacing(ctx, cfg, httpURL, out, pacing)
 		}
