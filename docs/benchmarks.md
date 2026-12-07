@@ -5,6 +5,10 @@ comparison with the last pre-Windows revision and its raw measurements. The
 [client terminal guide](client-terminal.md#waterfall-rendering-cost) records the
 subsequent waterfall optimization, including varying-input benchmarks.
 
+## Headless WebSocket throughput by client version
+
+Five clients from v2.10.1 through the v2.12.1 candidate received the same binary streams from a v2.12.0 server. The 30 Linux loopback trials cover one 8 MiB stream with default diagnostics and eight 1 MiB streams with minimal analysis. Each CSV row records the client commit, run order, frame count, payload bytes and elapsed seconds. Divide payload bytes by elapsed seconds and 1,048,576 to recover aggregate MiB/s. [Release comparison](releases/v2.12.1.md#five-versions-of-headless-websocket-push) · [Download trial CSV](benchmark-results/headless-push-2026-12-07.csv) · [Reproduction instructions](https://github.com/fantuz/entropy-service/issues/156#issuecomment-7489787389)
+
 ## Mixed HTTP and WebSocket audit
 
 Use the same workload when comparing releases or considering a WebSocket
