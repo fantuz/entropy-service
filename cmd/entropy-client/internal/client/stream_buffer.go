@@ -32,6 +32,7 @@ func (l *frameLease) release() {
 
 type streamSettings struct {
 	frameSize int
+	prefix    int // Retained analysis bytes for a known-size frame. Zero keeps the whole frame.
 	idle      time.Duration
 }
 
@@ -80,10 +81,12 @@ func StreamReadTimeout(cadence, minimum time.Duration) time.Duration {
 // excludes time spent waiting for the local consumer. Reuse one deadline for a
 // short window so a fast stream doesn't reprogram the socket timer per packet.
 type streamReader struct {
-	conn    *websocket.Conn
-	idle    time.Duration
-	renewAt time.Time
-	payload io.Reader
+	conn      *websocket.Conn
+	idle      time.Duration
+	renewAt   time.Time
+	payload   io.Reader
+	tailBytes int
+	scratch   []byte
 }
 
 func (r *streamReader) renewDeadline() error {
@@ -127,31 +130,53 @@ func (r *streamReader) readFrame(pool chan []byte, size int) (StreamFrame, error
 	}
 
 	var buf []byte
+
 	select {
 	case buf = <-pool:
 	default:
-		buf = make([]byte, size)
+		buf = make([]byte, size-r.tailBytes)
 	}
 
-	frame := StreamFrame{Data: buf, lease: &frameLease{pool: pool, data: buf}}
-	if _, err := io.ReadFull(r, buf); err != nil {
-		frame.Release()
-
+	if err := r.readSizedPayload(buf); err != nil {
 		return StreamFrame{}, err
 	}
 
-	// Consume the message boundary: extra bytes must not become the next
-	// frame, nor be silently accepted as the requested size.
-	var extra [1]byte
-	if n, err := io.ReadFull(r, extra[:]); n != 0 || err != io.EOF {
-		frame.Release()
+	return StreamFrame{
+		Data:         buf,
+		lease:        &frameLease{pool: pool, data: buf},
+		drainedBytes: r.tailBytes,
+	}, nil
+}
 
-		if err != nil && err != io.EOF {
-			return StreamFrame{}, err
-		}
-
-		return StreamFrame{}, errors.New("entropy message exceeds requested size")
+// Validate the entire binary message before delivering the retained bytes.
+// Reads through r renew the idle deadline during a slow, fragmented message.
+func (r *streamReader) readSizedPayload(buf []byte) error {
+	if _, err := io.ReadFull(r, buf); err != nil {
+		return err
 	}
 
-	return frame, nil
+	for remaining := r.tailBytes; remaining > 0; {
+		chunk := r.scratch[:min(remaining, len(r.scratch))]
+		if _, err := io.ReadFull(r, chunk); err != nil {
+			if err == io.EOF {
+				return io.ErrUnexpectedEOF
+			}
+
+			return err
+		}
+
+		remaining -= len(chunk)
+	}
+
+	// Read the boundary even if the requested byte count ends on a fragment.
+	var extra [1]byte
+	if n, err := io.ReadFull(r, extra[:]); n != 0 || err != io.EOF {
+		if err != nil && err != io.EOF {
+			return err
+		}
+
+		return errors.New("entropy message exceeds requested size")
+	}
+
+	return nil
 }

@@ -4,6 +4,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 
 | Document | Contents |
 | --- | --- |
+| [v2.12.1 release notes](releases/v2.12.1.md) | Five-version headless WebSocket comparison, JSON stream capacity, reseed latency, downloads and Homebrew upgrades. |
 | [LAB across Linux, Windows and macOS](lab-platforms.md) | Always-available LAB tools, registry types, browser/device/FFmpeg requirements and the GUI pprof startup control. |
 | [v2.10.0 release notes](releases/v2.10.0.md) | Mac Finder apps, Homebrew installation and signed executable hashes for Intel and Apple Silicon. |
 | [v2.9.5 release notes](releases/v2.9.5.md) | Updated container CA trust, client redirect privacy, listener and stream recovery, generation endpoints and seed diagnostics. |

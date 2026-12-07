@@ -199,6 +199,15 @@ counts nonempty selected prefixes only. Bytes still queued or in flight
 when the run ends are released and excluded. Thus the received count is
 not a wire-level byte counter, and analysed counts may be much lower.
 
+For a headless WebSocket run with raw output disabled, `-analysis-bytes`
+also limits how much of each known-size message the client retains. It reads
+the remaining bytes through a reusable buffer and checks the message boundary
+before reporting the full `frame_bytes` or counting the frame. For example,
+a valid 8 MiB frame with `-analysis-bytes=1048576` adds 8 MiB to
+`received_bytes` and, when selected for analysis, 1 MiB to `analysed_bytes`.
+Full-frame analysis (`-analysis-bytes=0`) and raw export retain the complete
+payload.
+
 With `-writeout`, `device_written_bytes` counts bytes accepted by Linux's
 random device (including partial frames) and `device_written_frames` counts
 complete writes. Device errors now fail the run; normal cancellation can

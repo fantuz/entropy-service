@@ -141,11 +141,13 @@ func analysePayload(data []byte, cfg *config.Config) diag.Diagnostics {
 // frames and their configured prefix; no unanalysed bytes are credited to them.
 func (m *monitorState) observe(frame client.StreamFrame, now time.Time) bool {
 	m.frames++
-	m.stats.TotalBytes += int64(len(frame.Data))
+	size := frame.PayloadBytes()
+	m.stats.TotalBytes += int64(size)
 	m.lastReceive = frame.ReceiveWait
 	m.lastCycle = frame.CycleRuntime
 	m.receiveTime += frame.ReceiveWait
-	atomic.AddUint64(&diag.BytesFetched, uint64(len(frame.Data)))
+
+	atomic.AddUint64(&diag.BytesFetched, uint64(size))
 
 	if len(frame.Data) == 0 || (m.cfg.AnalysisInterval > 0 && now.Before(m.nextAnalysis)) {
 		return false
@@ -159,7 +161,7 @@ func (m *monitorState) observe(frame client.StreamFrame, now time.Time) bool {
 	m.nextAnalysis = now.Add(m.cfg.AnalysisInterval)
 	m.samples++
 	m.analysedBytes += uint64(m.latest.N)
-	m.sampleBytes = len(frame.Data)
+	m.sampleBytes = size
 
 	if m.cfg.ReportWaterfall {
 		// The transport may recycle its frame after observe returns. Retain only
