@@ -312,6 +312,14 @@ def divider_layout(context, window):
             log_view.scroll_to_mark(mark, 0, True, 0, 1)
             adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
             def last_line_visible():
+                # GTK can refine wrapped TextView line heights after the first
+                # scroll request, especially on the slower Intel macOS runner.
+                # Keep applying the same user-visible scroll-to-end operation
+                # while those deferred allocations settle; the assertion below
+                # still requires the final line to become genuinely visible.
+                log_view.scroll_to_mark(mark, 0, True, 0, 1)
+                adjustment.set_value(max(adjustment.get_lower(),
+                                         adjustment.get_upper() - adjustment.get_page_size()))
                 line = log_view.get_iter_location(buffer.get_end_iter())
                 visible = log_view.get_visible_rect()
                 return visible.height > 0 and line.y >= visible.y - 1 and line.y + line.height <= visible.y + visible.height + 1
