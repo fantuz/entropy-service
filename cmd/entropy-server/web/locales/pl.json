@@ -996,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "OSZACOWANIE OPISOWE · ALERT WYŁĄCZONY",
   "Enter a custom threshold to enable alerts.": "Wprowadź własny próg, aby włączyć alerty.",
   "Enter 1–8 bits/byte with up to six decimal places.": "Wprowadź 1–8 bitów/bajt z najwyżej sześcioma miejscami po przecinku.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Oszacowanie dla skończonej próbki, a nie test sprawności generatora liczb losowych. Małe, poprawne próbki często dają wynik poniżej ośmiu bitów/bajt."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Oszacowanie dla skończonej próbki, a nie test sprawności generatora liczb losowych. Małe, poprawne próbki często dają wynik poniżej ośmiu bitów/bajt.",
+  "All Prometheus time series": "Wszystkie szeregi czasowe Prometheus",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "Gdy ten origin ma dostęp do kanonicznej ścieżki /metrics, panel przedstawia każdą metrykę i ograniczoną serię etykiet. W przeciwnym razie zachowuje przedstawione wyżej, wybrane podsumowanie gotowości. Rozdzielenie listenerów nie jest uwierzytelnianiem.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "PEŁNE METRYKI WYMAGAJĄ /METRICS Z TEGO SAMEGO ORIGINU",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "Każdy wykres przechowuje najwyżej 60 obserwacji lokalnie w przeglądarce. Wykresy liczników pokazują wartości skumulowane; zapytania Prometheus służą do trwałego przechowywania, obliczania tempa, alarmowania i agregacji.",
+  "Metric history for {series}": "Historia metryki dla {series}",
+  "Prometheus metric": "Metryka Prometheus",
+  "FULL CANONICAL VIEW · {count} SERIES": "PEŁNY WIDOK KANONICZNY · {count} SZEREGÓW"
 }

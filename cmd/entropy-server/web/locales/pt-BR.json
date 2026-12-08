@@ -996,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "ESTIMATIVA DESCRITIVA · ALERTA DESATIVADO",
   "Enter a custom threshold to enable alerts.": "Insira um limite personalizado para ativar os alertas.",
   "Enter 1–8 bits/byte with up to six decimal places.": "Insira de 1 a 8 bits/byte com no máximo seis casas decimais.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Estimativa de uma amostra finita, não um teste de funcionamento do gerador aleatório. Amostras pequenas e corretas costumam apresentar uma estimativa inferior a oito bits/byte."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Estimativa de uma amostra finita, não um teste de funcionamento do gerador aleatório. Amostras pequenas e corretas costumam apresentar uma estimativa inferior a oito bits/byte.",
+  "All Prometheus time series": "Todas as séries temporais do Prometheus",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "Quando esta origem pode acessar o endpoint /metrics canônico, o painel apresenta cada métrica e cada série limitada de rótulos. Caso contrário, mantém o resumo selecionado do estado de prontidão apresentado acima. A separação de listeners não constitui autenticação.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "AS MÉTRICAS COMPLETAS EXIGEM /METRICS NA MESMA ORIGEM",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "Cada gráfico mantém no máximo 60 observações locais no navegador. Os gráficos de contadores mostram valores acumulados; use consultas do Prometheus para armazenamento durável, taxas, alertas e agregação.",
+  "Metric history for {series}": "Histórico da métrica para {series}",
+  "Prometheus metric": "Métrica do Prometheus",
+  "FULL CANONICAL VIEW · {count} SERIES": "VISÃO CANÔNICA COMPLETA · {count} SÉRIES"
 }

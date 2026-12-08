@@ -996,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "ОПИСАТЕЛЬНАЯ ОЦЕНКА · ОПОВЕЩЕНИЕ ОТКЛЮЧЕНО",
   "Enter a custom threshold to enable alerts.": "Задайте порог, чтобы включить оповещения.",
   "Enter 1–8 bits/byte with up to six decimal places.": "Введите значение от 1 до 8 бит/байт, не более шести знаков после запятой.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Оценка конечной выборки, а не проверка исправности генератора случайных чисел. Для небольших корректных выборок оценка часто ниже восьми бит/байт."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Оценка конечной выборки, а не проверка исправности генератора случайных чисел. Для небольших корректных выборок оценка часто ниже восьми бит/байт.",
+  "All Prometheus time series": "Все временные ряды Prometheus",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "Когда этот источник может обращаться к каноническому пути /metrics, панель отображает каждую метрику и каждую серию с ограниченным набором меток. В противном случае она сохраняет приведённую выше отобранную сводку готовности. Разделение слушателей не является аутентификацией.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "ПОЛНЫЕ МЕТРИКИ ТРЕБУЮТ /METRICS ИЗ ТОГО ЖЕ ИСТОЧНИКА",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "Каждый график хранит не более 60 наблюдений локально в браузере. Графики счётчиков показывают накопленные значения; используйте запросы Prometheus для долговременного хранения, вычисления скоростей, оповещений и агрегации.",
+  "Metric history for {series}": "История метрики для {series}",
+  "Prometheus metric": "Метрика Prometheus",
+  "FULL CANONICAL VIEW · {count} SERIES": "ПОЛНЫЙ КАНОНИЧЕСКИЙ ВИД · {count} РЯДОВ"
 }

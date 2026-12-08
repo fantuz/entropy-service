@@ -8,6 +8,25 @@ mode, where metrics are available on both public listeners, but scraping both
 still duplicates the process's series. The numbered compatibility endpoints
 are not used by these rules.
 
+Two human-facing views consume the same canonical endpoint without replacing a
+Prometheus server. Opening `/api-status.html` on any origin where canonical
+`/metrics` is available plots every labeled series with a bounded
+60-observation browser history. Under the default split this is the private
+origin; combined `-private-http=` mode also makes the public origins eligible.
+The desktop server GUI does the same when its selected health URL is a numeric
+loopback origin, polling same-origin `/metrics` every five seconds. Neither view
+scrapes the numbered compatibility aliases, persists history, evaluates alert
+rules or performs aggregation. Continue using Prometheus for durable storage,
+queries and alerting.
+
+On an origin where `/metrics` returns 404, the browser retains the existing
+`/ready`-derived summary and reports that full metrics require a same-origin
+endpoint; after that first 404 it does not repeatedly probe `/metrics`. Remote
+desktop health monitoring likewise remains on `/live` and `/ready` and does not
+probe a different metrics origin. This is a presentation and routing
+distinction, not authentication or a claim that public readiness metadata is
+confidential.
+
 The canonical endpoint adds two gauge families:
 
 | Metric | Meaning |

@@ -3,12 +3,15 @@
 Each view can launch and stop its own utility using validated startup options.
 Server health can also monitor an independently running local or remote server.
 """
+import math
 import os
 import shlex
 import signal
 import sys
 import threading
+from collections import deque
 from datetime import datetime
+from urllib.parse import urlsplit
 
 import cairo
 import gi
@@ -20,7 +23,7 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .model import StreamModel, client_failure_text, performance_text, received_throughput, safe_text
 from .process import ClientSession, describe
-from .health import LOCAL_HEALTH_URLS, HealthSession, is_loopback_url, listener_health_url
+from .health import LOCAL_HEALTH_URLS, HealthSession, MetricsSession, is_loopback_url, listener_health_url
 from .controls import SettingsWindow
 from .server_process import ServerSession
 from .options import initial_arguments, initial_values
@@ -116,6 +119,14 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.health_session = None
         self.health_labels = {}
         self.health_ca = health_ca
+        self.metrics_session = None
+        self.metrics_url = None
+        self.metrics_summary_label = None
+        self.metrics_grid = None
+        self.metric_rows = {}
+        self.metric_history = {}
+        self._metrics_revision = -1
+        self._metrics_checked_at = None
         self._automatic_health = health_url is None
         self._finding_local = False
         self._pending_owned_url = None
@@ -495,6 +506,23 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.health_labels["checked_at"].set_lines(2)
         self.health_labels["checked_at"].set_ellipsize(Pango.EllipsizeMode.END)
         card.append(self.health_labels["checked_at"])
+
+        metrics_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.metrics_summary_label = label(
+            "Full Prometheus indicators are collected only from a numeric loopback listener.",
+            "gui-subtitle",
+        )
+        self.metrics_summary_label.set_selectable(True)
+        metrics_body.append(self.metrics_summary_label)
+        self.metrics_grid = Gtk.Grid(column_spacing=18, row_spacing=5, hexpand=True)
+        metrics_body.append(self.metrics_grid)
+        self.metrics_expander = Gtk.Expander(label="Prometheus indicators · local origin", expanded=False)
+        self.metrics_expander.set_tooltip_text(
+            "Every labeled series returned by the selected local /metrics endpoint is plotted separately. "
+            "Polling is bounded to once every five seconds."
+        )
+        self.metrics_expander.set_child(metrics_body)
+        card.append(self.metrics_expander)
         body.append(card)
 
     def _update_cert_command(self):
@@ -557,7 +585,12 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self._show_health({"state": "invalid", "fresh": False, "listener": "unknown", "running": False,
                                "stopping": False, "health": {}, "live": None, "ready": None,
                                "checked_at": None, "error": str(error)})
+            self._set_metrics_target(None, "Local metrics are unavailable until a valid loopback health URL is selected.")
             return
+        self._set_metrics_target(
+            url,
+            "Looking for a local server before starting same-origin metrics monitoring." if url is None else None,
+        )
         self._health_revision = -1
         self._tick_health()
 
@@ -565,6 +598,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._pending_owned_url = None
         self._automatic_health = False
         self._finding_local = False
+        self._set_metrics_target(None, "Local metrics monitoring is disconnected.")
         if self.health_session:
             self.health_session.stop()
             self._health_revision = -1
@@ -583,6 +617,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self._finding_local = False
             if state.get("url"):
                 self._set_health_url(state["url"])
+                self._set_metrics_target(state["url"])
         self.health_url_entry.set_sensitive(self._finding_local or not state["running"])
         self.health_connect_button.set_sensitive(not active)
         self.health_find_button.set_sensitive(not active)
@@ -623,6 +658,164 @@ class DesktopWindow(Gtk.ApplicationWindow):
             detail += " · " + state["error"]
         self.health_labels["checked_at"].set_text(detail)
         self.health_labels["checked_at"].set_tooltip_text(detail)
+
+    def _clear_metric_rows(self):
+        if self.metrics_grid is not None:
+            child = self.metrics_grid.get_first_child()
+            while child is not None:
+                self.metrics_grid.remove(child)
+                child = self.metrics_grid.get_first_child()
+        self.metric_rows.clear()
+        self.metric_history.clear()
+        self._metrics_checked_at = None
+        if hasattr(self, "metrics_expander"):
+            self.metrics_expander.set_label("Prometheus indicators · local origin")
+
+    def _set_metrics_target(self, url, message=None):
+        if self.metrics_session is not None:
+            self.metrics_session.stop()
+        self.metrics_session = None
+        self.metrics_url = None
+        self._metrics_revision = -1
+        self._clear_metric_rows()
+        target = self._local_metrics_target(url)
+        if target:
+            try:
+                metrics_ca = self.health_ca if urlsplit(target).scheme == "https" else None
+                session = MetricsSession(target, ca_file=metrics_ca, interval=5.0, timeout=2.0)
+                session.start()
+            except (OSError, RuntimeError, ValueError) as error:
+                self.metrics_summary_label.set_text("Local metrics could not start: " + safe_text(str(error)))
+                return
+            self.metrics_session = session
+            self.metrics_url = target
+            self.metrics_summary_label.set_text("Checking the selected local /metrics endpoint at " + target + "…")
+        else:
+            self.metrics_summary_label.set_text(message or (
+                "Remote monitoring uses public /live and /ready only; full metrics are not probed remotely."
+            ))
+
+    def _local_metrics_target(self, health_url):
+        if not health_url or not is_loopback_url(health_url):
+            return ""
+        # Keep metrics and health on the exact same origin. Guessing a second
+        # port could combine health from one local instance with metrics from
+        # another. Discovery already prefers 6061, and an owned server selects
+        # its configured private listener directly.
+        return health_url
+
+    def _tick_metrics(self):
+        if self.metrics_session is None:
+            return
+        state = self.metrics_session.snapshot()
+        revision = (state["revision"], state["state"], state.get("checked_at"))
+        if revision != self._metrics_revision:
+            self._metrics_revision = revision
+            self._show_metrics(state)
+
+    def _rebuild_metric_rows(self, series):
+        self._clear_metric_rows()
+        for column, heading in enumerate(("Indicator", "Value", "History")):
+            header = label(heading, "gui-heading")
+            header.set_hexpand(column == 2)
+            self.metrics_grid.attach(header, column, 0, 1, 1)
+        for row, item in enumerate(series, 1):
+            identifier = item["id"]
+            name = label(safe_text(identifier))
+            name.add_css_class("monospace")
+            name.set_selectable(True)
+            name.set_max_width_chars(34)
+            name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            help_text = safe_text(item.get("help") or "No HELP description supplied.")
+            name.set_tooltip_text(f"{item.get('type', 'untyped')} · {help_text}")
+            self.metrics_grid.attach(name, 0, row, 1, 1)
+            value = label(safe_text(item["raw"]))
+            value.add_css_class("monospace")
+            value.set_selectable(True)
+            value.set_width_chars(14)
+            value.set_max_width_chars(22)
+            value.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            value.set_tooltip_text(safe_text(item["raw"]))
+            value.set_xalign(1)
+            self.metrics_grid.attach(value, 1, row, 1, 1)
+            chart = Gtk.DrawingArea(hexpand=True)
+            chart.set_content_width(160)
+            chart.set_content_height(32)
+            chart.set_tooltip_text(help_text)
+            chart.set_draw_func(
+                lambda _area, context, width, height, key=identifier: self._draw_metric_history(
+                    context, width, height, key
+                )
+            )
+            self.metrics_grid.attach(chart, 2, row, 1, 1)
+            self.metric_rows[identifier] = {"value": value, "chart": chart}
+            self.metric_history[identifier] = deque(maxlen=60)
+        self.metrics_expander.set_label(f"Prometheus indicators · local origin · {len(series)} series")
+
+    def _show_metrics(self, state):
+        if state["state"] != "ready":
+            # Never leave old values looking current after a failed or stale
+            # scrape. The next valid exposition rebuilds all rows.
+            if self.metric_rows:
+                self._clear_metric_rows()
+            messages = {
+                "checking": "Checking the selected local /metrics endpoint…",
+                "disconnected": "Local metrics monitoring is disconnected.",
+            }
+            detail = messages.get(state["state"], "Local Prometheus metrics are unavailable.")
+            if state.get("error"):
+                detail += " " + state["error"]
+            self.metrics_summary_label.set_text(detail)
+            return
+        series = tuple(sorted(state["series"], key=lambda item: item["id"]))
+        checked_at = state.get("checked_at")
+        if checked_at == self._metrics_checked_at:
+            return
+        if tuple(self.metric_rows) != tuple(item["id"] for item in series):
+            self._rebuild_metric_rows(series)
+        self._metrics_checked_at = checked_at
+        for item in series:
+            row = self.metric_rows[item["id"]]
+            raw_value = safe_text(item["raw"])
+            row["value"].set_text(raw_value)
+            row["value"].set_tooltip_text(raw_value)
+            history = self.metric_history[item["id"]]
+            if item.get("type") == "counter" and history and item["value"] < history[-1]:
+                history.clear()  # Process restart or counter reset: start a new plot epoch.
+            history.append(item["value"])
+            row["chart"].queue_draw()
+        timestamp = datetime.fromtimestamp(checked_at).astimezone().strftime("%H:%M:%S %Z") if checked_at else "now"
+        self.metrics_summary_label.set_text(
+            f"{len(series)} labeled series · full same-origin view · updated {timestamp} · 5 s polling"
+        )
+
+    def _draw_metric_history(self, context, width, height, identifier):
+        context.set_source_rgba(.45, .50, .55, .12)
+        context.rectangle(0, 0, width, height)
+        context.fill()
+        values = tuple(self.metric_history.get(identifier, ()))
+        if not values:
+            return
+        low, high = min(values), max(values)
+        magnitude = max(1.0, abs(low), abs(high))
+        scaled_low = low / magnitude
+        scaled_span = high / magnitude - scaled_low
+        margin = 3
+        usable_width = max(1, width - 2 * margin)
+        usable_height = max(1, height - 2 * margin)
+        context.set_source_rgba(.16, .52, .82, .95)
+        context.set_line_width(1.5)
+        for index, value in enumerate(values):
+            x = margin if len(values) == 1 else margin + index * usable_width / (len(values) - 1)
+            ratio = .5 if scaled_span == 0 else (value / magnitude - scaled_low) / scaled_span
+            y = margin + (1 - min(1.0, max(0.0, ratio))) * usable_height
+            if index == 0:
+                context.move_to(x, y)
+            else:
+                context.line_to(x, y)
+        if len(values) == 1:
+            context.line_to(width - margin, height / 2)
+        context.stroke()
 
     def _start_inspection(self, binary, arguments, editor=None):
         self._inspection_busy = True
@@ -862,6 +1055,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._maintain_pane_layout()
         if self.role == "server":
             self._tick_health()
+            self._tick_metrics()
             self._tick_server()
             return GLib.SOURCE_CONTINUE
         if not self.session:
@@ -1045,6 +1239,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._closing = True
         if self.health_session:
             self.health_session.stop()
+        if self.metrics_session:
+            self.metrics_session.stop()
         if self.session and self.session.snapshot()["running"]:
             self.stop_client()
             return True
@@ -1097,6 +1293,8 @@ class DesktopApplication(Gtk.Application):
         try:
             if window.health_session:
                 window.health_session.stop()
+            if window.metrics_session:
+                window.metrics_session.stop()
         finally:
             try:
                 if window.session:

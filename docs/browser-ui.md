@@ -491,17 +491,36 @@ field and connection notice retain their positions.
 
 The dashboard HTML is available on both listener boundaries. Open
 `http://127.0.0.1:6061/api-status.html` on the server host for the complete
-default view. When the page is opened through public HTTP/HTTPS, remote GUI and
-browser users retain liveness, readiness and the readiness-derived fields, while
-the metrics card explicitly reports **PRIVATE LISTENER** and the Prometheus KPI
-panels remain unavailable. This is an intentional route boundary, not a server
-failure. Setting `-private-http=` restores the legacy combined route surface.
+default view. Under the default split, a page opened through public HTTP/HTTPS
+retains liveness, readiness and the readiness-derived fields, while the metrics
+card explicitly reports **PRIVATE LISTENER** and the Prometheus KPI panels
+remain unavailable. This is an intentional route boundary, not a server
+failure. Setting `-private-http=` restores the legacy combined route surface,
+where canonical metrics are available from those public origins too.
 
-For a dashboard on another host to include the Prometheus panels, expose the
-private listener deliberately and open the dashboard on that same origin. Use a
-firewall, VPN or authenticated reverse proxy. The private bind and trusted Host
-checks do not authenticate users; do not expose the listener merely to make the
-panels appear.
+When canonical `/metrics` is available on the page's own origin, an all-series
+view renders every finite canonical sample, including each fixed `boundary`
+label value as a separate plot. Each plot retains at most 60 browser-local
+observations. Counter plots show cumulative values; the curated cards above
+continue to calculate useful recent rates. The generic view is bounded to 96
+series and 128 KiB of exposition, and redraws no faster than twice per second
+even if status refresh is set to 20 FPS. These charts are temporary local
+display state, not durable Prometheus storage.
+
+The canonical route deliberately omits deprecated aliases and disabled-buffer
+gauges, so the all-series view does not manufacture duplicate charts from
+`/metrics-1` or `/metrics-2`. When `/metrics` on the page's origin returns 404,
+the page stops probing that unavailable route until the document is reloaded;
+`/live` and `/ready` polling continues normally. The resulting limited display
+is a curated view of the existing readiness response, not a new sanitized API
+or an authentication boundary.
+
+For a default-split dashboard on another host to include the Prometheus panels,
+expose the private listener deliberately and open the dashboard on that same
+origin. Combined mode can provide the same-origin scrape through its public
+listener, but does not make it authenticated. Use a firewall, VPN or
+authenticated reverse proxy. The private bind and trusted Host checks do not
+authenticate users; do not expose a listener merely to make the panels appear.
 
 This page polls the existing endpoints on a configurable interval (default
 five seconds, selectable from **0.05 to 60 seconds**). The next cycle starts only
@@ -555,7 +574,7 @@ readiness age limit; errors or readiness degradation mark it critical.
   counters. Rate calculations show *SAMPLING* until two good snapshots exist,
   and reset on failed scrapes or counter rollback. A bounded window of recent
   samples (up to approximately five seconds, plus one prior baseline for
-  slower polling) reduces rate jitter at fast polling intervals intervals.
+  slower polling) reduces rate jitter at fast polling intervals.
 - **Seed freshness headroom** is computed from `/ready` values
   `reseed_age_ms` and `max_reseed_age_ms`, not an entropy-buffer measurement.
   A stale or error-marked root is flagged regardless of age headroom.

@@ -996,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "DESCRIPTIVE ESTIMATE · ALERT DISABLED",
   "Enter a custom threshold to enable alerts.": "Enter a custom threshold to enable alerts.",
   "Enter 1–8 bits/byte with up to six decimal places.": "Enter 1–8 bits/byte with up to six decimal places.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.",
+  "All Prometheus time series": "All Prometheus time series",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "FULL METRICS REQUIRE SAME-ORIGIN /METRICS",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.",
+  "Metric history for {series}": "Metric history for {series}",
+  "Prometheus metric": "Prometheus metric",
+  "FULL CANONICAL VIEW · {count} SERIES": "FULL CANONICAL VIEW · {count} SERIES"
 }

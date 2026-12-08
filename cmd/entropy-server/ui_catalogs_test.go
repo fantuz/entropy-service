@@ -56,6 +56,55 @@ func TestUICatalogEmbeddingMode(t *testing.T) {
 	}
 }
 
+func TestStatusMetricsMessagesArePresentInEveryCatalog(t *testing.T) {
+	t.Parallel()
+
+	html, err := os.ReadFile("web/api-status.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script, err := os.ReadFile("web/status-metrics.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	messages := []string{
+		"All Prometheus time series",
+		"When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.",
+		"FULL METRICS REQUIRE SAME-ORIGIN /METRICS",
+		"Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.",
+		"Metric history for {series}",
+		"Prometheus metric",
+		"FULL CANONICAL VIEW · {count} SERIES",
+	}
+
+	sources := append(append([]byte{}, html...), script...)
+	for _, message := range messages {
+		if !bytes.Contains(sources, []byte(message)) {
+			t.Errorf("status metrics source does not reference catalog message %q", message)
+		}
+	}
+
+	for _, code := range uiLanguageCodes() {
+		body, err := os.ReadFile(filepath.Join("web", "locales", code+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		catalog, err := parseUICatalog(body)
+		if err != nil {
+			t.Fatalf("parse %s catalog: %v", code, err)
+		}
+
+		for _, message := range messages {
+			if translated, ok := catalog[message]; !ok || translated == "" {
+				t.Errorf("%s catalog lacks status metrics message %q", code, message)
+			}
+		}
+	}
+}
+
 func TestUICatalogMissingDirectoryAndKnownFiles(t *testing.T) {
 	directory := t.TempDir()
 

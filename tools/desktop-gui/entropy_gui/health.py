@@ -15,6 +15,7 @@ import urllib.request
 from urllib.parse import urlsplit, urlunsplit
 
 from .model import safe_text
+from .metrics import MAX_METRICS_BYTES, MetricsError, parse_metrics
 
 
 MAX_HEALTH_BYTES = 65536
@@ -438,6 +439,41 @@ def _read_response(opener, url, timeout):
         return code, _decode(data)
 
 
+def _read_metrics(opener, url, timeout, control):
+    token = control.begin_request(timeout)
+    timer = threading.Timer(timeout, control.abort_request, args=(token,))
+    timer.daemon = True
+    timer.start()
+    try:
+        request = urllib.request.Request(url, headers={
+            "Accept": "text/plain; version=0.0.4", "Cache-Control": "no-cache",
+        })
+        try:
+            response = opener.open(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            code = response.status
+            if code == 421:
+                raise UntrustedHostError("Server rejected the HTTP Host")
+            if code in (401, 403, 404):
+                return code, ()
+            if code != 200:
+                raise MetricsError("Unexpected metrics HTTP status")
+            if response.headers.get_content_type() not in ("text/plain", "application/openmetrics-text"):
+                raise MetricsError("Metrics response is not Prometheus text")
+            length = response.headers.get("Content-Length")
+            if length is not None and (not length.isdecimal() or int(length) > MAX_METRICS_BYTES):
+                raise MetricsError("Metrics response exceeds 128 KiB")
+            data = response.read(MAX_METRICS_BYTES + 1)
+            if len(data) > MAX_METRICS_BYTES:
+                raise MetricsError("Metrics response exceeds 128 KiB")
+            return code, parse_metrics(data)
+    finally:
+        control.end_request(token)
+        timer.cancel()
+
+
 def _empty(url, state="disconnected", error="", listener="unknown"):
     return {"url": url, "state": state, "fresh": False, "listener": listener,
             "live": None, "ready": None, "health": {}, "checked_at": None, "error": error}
@@ -639,6 +675,143 @@ class HealthSession:
                 self._revision += 1
             value = dict(self._value)
             value["health"] = dict(value["health"])
+            active = bool(self._thread and self._thread.is_alive())
+            value.update(running=active and not self._stop.is_set(), stopping=active and self._stop.is_set(), revision=self._revision)
+            return value
+
+
+def _empty_metrics(url, state="disconnected", error=""):
+    return {"url": url, "state": state, "series": (), "checked_at": None, "error": error}
+
+
+class MetricsSession:
+    """Poll the full Prometheus view only through a numeric loopback URL.
+
+    Remote GUI monitoring intentionally remains on the small `/live` and
+    `/ready` contract. Operators who deliberately expose private metrics can
+    continue to use Prometheus or the browser dashboard through their access
+    control layer; the desktop GUI never probes arbitrary remote `/metrics`.
+    """
+    def __init__(self, url, ca_file=None, interval=5.0, timeout=2.0):
+        self.url = normalize_url(url)
+        if not is_loopback_url(self.url):
+            raise ValueError("Full metrics monitoring requires a numeric loopback URL")
+        if ca_file is not None:
+            if not isinstance(ca_file, (str, os.PathLike)) or len(os.fspath(ca_file)) > 4096 or "\0" in os.fspath(ca_file):
+                raise ValueError("Select a CA certificate file")
+            if urlsplit(self.url).scheme != "https":
+                raise ValueError("A CA certificate is only used with an HTTPS metrics URL")
+        if type(interval) not in (int, float) or not math.isfinite(interval) or not .05 <= interval <= 60:
+            raise ValueError("Metrics interval must be 0.05–60 seconds")
+        if type(timeout) not in (int, float) or not math.isfinite(timeout) or not .05 <= timeout <= 10:
+            raise ValueError("Metrics timeout must be 0.05–10 seconds")
+        self.ca_file, self.interval, self.timeout = ca_file, interval, timeout
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = None
+        self._control = None
+        self._generation = 0
+        self._revision = 0
+        self._observed = None
+        self._value = _empty_metrics(self.url)
+
+    def start(self):
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                raise RuntimeError("The previous metrics request is still running or stopping")
+            self._stop.clear()
+            self._generation += 1
+            generation = self._generation
+            self._value = _empty_metrics(self.url, "checking")
+            self._observed = None
+            self._revision += 1
+            self._thread = threading.Thread(target=self._run, args=(generation,), daemon=True,
+                                            name="entropy-gui-metrics")
+            self._thread.start()
+
+    def _observe(self, generation, context):
+        control = _Control()
+        with self._lock:
+            if generation != self._generation:
+                return None, context
+            self._control = control
+        if context is _CONTEXT_UNSET:
+            try:
+                context = _tls_context(self.url, self.ca_file)
+            except (OSError, ValueError, ssl.SSLError):
+                value = _empty_metrics(self.url, "tls-error", "The metrics CA certificate could not be loaded.")
+                value["checked_at"] = time.time()
+                return value, context
+        value = _empty_metrics(self.url)
+        try:
+            opener = _opener(control, context, True)
+            code, series = _read_metrics(opener, self.url + "/metrics", self.timeout, control)
+            if code == 200:
+                value.update(state="ready", series=series)
+            else:
+                value.update(
+                    state="unavailable",
+                    error=("Full metrics are unavailable on this local listener. Select the private listener "
+                           "(normally http://127.0.0.1:6061)."),
+                )
+        except UntrustedHostError:
+            value.update(state="untrusted-host", error="The server rejected this metrics Host (HTTP 421).")
+        except MetricsError:
+            value.update(state="invalid", error="The local endpoint returned invalid Prometheus metrics.")
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            if isinstance(reason, ssl.SSLError):
+                value.update(state="tls-error", error="TLS verification failed for the local metrics endpoint.")
+            else:
+                value.update(state="unavailable", error="The local metrics endpoint could not be reached.")
+        finally:
+            control.abort()
+        value["checked_at"] = time.time()
+        return value, context
+
+    def _run(self, generation):
+        context = _CONTEXT_UNSET
+        try:
+            while not self._stop.is_set():
+                value, context = self._observe(generation, context)
+                with self._lock:
+                    if value is None or generation != self._generation or self._stop.is_set():
+                        return
+                    self._value = value
+                    self._observed = time.monotonic()
+                    self._revision += 1
+                    self._control = None
+                if self._stop.wait(self.interval):
+                    break
+        finally:
+            with self._lock:
+                self._control = None
+                self._revision += 1
+
+    def stop(self):
+        with self._lock:
+            self._generation += 1
+            self._stop.set()
+            control = self._control
+            self._value = _empty_metrics(self.url)
+            self._observed = None
+            self._revision += 1
+        if control:
+            control.abort()
+
+    def snapshot(self):
+        with self._lock:
+            stale_after = max(2 * self.interval, self.interval + 2 * self.timeout + 1)
+            if (self._value["state"] == "ready" and self._observed is not None
+                    and time.monotonic() - self._observed > stale_after):
+                checked = self._value["checked_at"]
+                self._value = _empty_metrics(self.url, "unavailable", "Metrics data is stale; waiting for a new observation.")
+                self._value["checked_at"] = checked
+                self._revision += 1
+            value = dict(self._value)
+            # parse_metrics returns an immutable tuple of read-only mappings;
+            # share it rather than copying every series on the GTK 50 ms tick.
+            value["series"] = self._value["series"]
             active = bool(self._thread and self._thread.is_alive())
             value.update(running=active and not self._stop.is_set(), stopping=active and self._stop.is_set(), revision=self._revision)
             return value

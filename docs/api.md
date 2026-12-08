@@ -152,6 +152,15 @@ Useful metric families include `rng_ready`, `rng_reseed_age_seconds`,
 `tcp_connections_*`, `ws_connections_*`, `ws_memory_*`, `ws_rejected_*` and
 `http_generation_*`.
 
+A same-origin `/api-status.html` page and the desktop server GUI's local metrics
+panel plot every finite series whenever canonical `/metrics` is available on
+that exact origin, with a bounded 60-observation in-memory history per labeled
+series. They intentionally do not merge in compatibility aliases from
+`/metrics-1` or `/metrics-2`. Browser pages whose origin returns 404 for
+`/metrics`, and desktop GUIs connected to a remote server, retain the existing
+`/ready` health view instead of probing a different metrics address. No CORS
+access or automatic cross-origin/private-port discovery is enabled.
+
 `drbg_instance_count` normally starts at **1** for the root, then includes active children. Merely viewing metrics does not create a child generator. Generated-byte totals include internal child-seed derivation; they are not exact network-payload counters. Legacy software-buffer metrics remain zero on the numbered compatibility routes because those buffers are disabled; `/metrics` omits them. `rng_version` reports the release tag in packaged builds and `dev` in ordinary source builds.
 
 ## Browser pages

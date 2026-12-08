@@ -10,6 +10,7 @@ import contextlib
 import http.client
 import http.server
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -376,6 +377,46 @@ def server_configuration(context, application_type, binary):
         assert window.descriptor["features"]["require_device"] is (not WINDOWS and not DARWIN)
         assert window.session is None
         assert window.health_session is None, "Startup inspection must not auto-connect"
+        assert window.metrics_session is None, "Startup inspection must not poll metrics"
+        assert window._local_metrics_target("https://example.invalid:8443") == ""
+        assert window._local_metrics_target("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
+        custom_private = "http://127.0.0.1:61777"
+        assert window._local_metrics_target(custom_private) == custom_private
+        metric_state = {
+            "state": "ready", "checked_at": 1,
+            "series": (
+                {"id": "rng_ready", "raw": "1", "value": 1.0, "type": "gauge", "help": "Ready"},
+                {"id": "rng_bytes_generated_total", "raw": "10", "value": 10.0,
+                 "type": "counter", "help": "Generated"},
+            ),
+        }
+        window._show_metrics(metric_state)
+        assert tuple(window.metric_rows) == ("rng_bytes_generated_total", "rng_ready")
+        window._show_metrics({**metric_state, "checked_at": 2,
+                              "series": ({"id": "rng_bytes_generated_total", "raw": "2", "value": 2.0,
+                                          "type": "counter", "help": "Generated"},
+                                         metric_state["series"][0])})
+        assert tuple(window.metric_history["rng_bytes_generated_total"]) == (2.0,), "counter reset retained old epoch"
+
+        class FinitePlotContext:
+            def set_source_rgba(self, *_args):
+                pass
+            def rectangle(self, *_args):
+                pass
+            def fill(self):
+                pass
+            def set_line_width(self, *_args):
+                pass
+            def move_to(self, x, y):
+                assert math.isfinite(x) and math.isfinite(y)
+            line_to = move_to
+            def stroke(self):
+                pass
+        window.metric_history["rng_ready"].clear()
+        window.metric_history["rng_ready"].extend((-1e308, 1e308))
+        window._draw_metric_history(FinitePlotContext(), 320, 32, "rng_ready")
+        window._show_metrics({"state": "unavailable", "checked_at": 3, "series": (), "error": "offline"})
+        assert not window.metric_rows and "unavailable" in window.metrics_summary_label.get_text().lower()
         # Description succeeds despite an unreadable device, and the requested
         # address remains unbound: this window never starts a server.
         with socket.socket() as probe:
@@ -384,6 +425,7 @@ def server_configuration(context, application_type, binary):
         layout = divider_layout(context, window)
         return {"read_only_features": len(window.feature_checks), "server_started": False,
                 "runtime_resources_opened": False, "health_auto_connected": False,
+                "bounded_local_metrics_panel": True,
                 "layout": layout}
     finally:
         close_window(context, window)

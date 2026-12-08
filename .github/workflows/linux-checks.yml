@@ -98,6 +98,9 @@ jobs:
       - name: Test status refresh scheduling
         run: node scripts/test-status-refresh.mjs
         if: inputs.suite == 'quality'
+      - name: Test bounded all-series Prometheus charts
+        run: node scripts/test-status-metrics.mjs
+        if: inputs.suite == 'quality'
       - name: Test 20-FPS display pacing and controls
         run: node scripts/test-display-clock.mjs
         if: inputs.suite == 'quality'

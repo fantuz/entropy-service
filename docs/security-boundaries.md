@@ -334,6 +334,14 @@ LAB routes are also private by default and have additional peer/Host checks.
 Neither split is authentication. `pprof` is separately loopback-bound when
 enabled, but should not be exposed by an untrusted tunnel or proxy.
 
+The browser and desktop dashboards do not create another data boundary. The
+browser plots the complete canonical scrape only when same-origin `/metrics` is
+available. The desktop GUI does so only for the exact numeric-loopback origin
+selected for health; it never guesses another port or probes remote metrics.
+Their bounded in-memory plots are presentation features, not access control,
+sanitization, durable monitoring or evidence that the displayed process is the
+only service on the host.
+
 ### Packaging defaults
 
 The supplied [systemd unit](../resources/systemd/entropy-server.service)

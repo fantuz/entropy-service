@@ -41,13 +41,28 @@ remote host with localhost.
 
 The default private HTTP listener at `127.0.0.1:6061` is preferred only during
 local discovery and for a GUI-owned local server. It adds Prometheus metrics
-and enabled server-side LAB routes. A browser status page opened on a public
-origin still displays liveness/readiness but identifies its metrics panels as
-private. For the full local dashboard, open the private origin. Remote access
-to that richer surface requires an intentional bind plus a firewall, VPN or
-authenticated reverse proxy. A private bind and trusted Host allowlist are not
-authentication. **Open web application** continues to use the selected URL; it
-does not expose or guess a private remote endpoint.
+and enabled server-side LAB routes. Under the default split, a browser status
+page opened on a public origin still displays liveness/readiness but identifies
+its metrics panels as private; open the private origin for the full local
+dashboard. Combined `-private-http=` mode instead serves metrics on the public
+origins too. Remote access to the richer surface requires an intentional bind
+plus a firewall, VPN or authenticated reverse proxy. A private bind and trusted
+Host allowlist are not authentication. **Open web application** continues to
+use the selected URL; it does not expose or guess a private remote endpoint.
+
+When the selected health URL is a numeric loopback address, the server GUI
+also polls that **same origin's** canonical `/metrics` endpoint every five
+seconds. The collapsed **Prometheus indicators** panel gives every labeled
+series its own current value and 60-point, in-memory sparkline; deprecated
+compatibility aliases are not requested. Responses are limited to 128 KiB,
+1,024 lines and 96 series. Histories are volatile, counter decreases begin a
+new plot epoch, and failed or stale scrapes clear the plotted values without
+changing otherwise valid `/live` or `/ready` health. Under the default split,
+selecting public local HTTP/HTTPS therefore shows health with “full metrics
+unavailable”; connect to the private listener for the full view. Combined mode
+can return the full view on that selected public origin. The GUI never guesses
+another port or probes `/metrics` on a remote host, avoiding both accidental
+exposure and mixing observations from different local server instances.
 
 | Server — local process and live health | Client — live waterfall |
 | --- | --- |
