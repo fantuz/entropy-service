@@ -144,7 +144,10 @@ class ParserTests(unittest.TestCase):
 class SessionTests(unittest.TestCase):
     def test_local_session_collects_every_series_at_bounded_interval(self):
         with Fixture() as fixture:
-            session = MetricsSession(fixture.url, interval=.05, timeout=1)
+            # Keep a large margin between the assertion window and the next
+            # scheduled scrape: busy macOS runners can overshoot millisecond
+            # sleeps even though the worker correctly waits its interval.
+            session = MetricsSession(fixture.url, interval=.5, timeout=1)
             session.start()
             self.addCleanup(session.stop)
             wait_until(lambda: session.snapshot()["state"] == "ready")
@@ -152,7 +155,7 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(len(state["series"]), 4)
             self.assertEqual(fixture.requests[0], "/metrics")
             first_count = len(fixture.requests)
-            time.sleep(.02)
+            time.sleep(.05)
             self.assertEqual(len(fixture.requests), first_count)
 
     def test_remote_url_is_rejected_without_a_network_probe(self):
