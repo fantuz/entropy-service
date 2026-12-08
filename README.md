@@ -16,8 +16,9 @@
   <a href="https://github.com/fantuz/entropy-service/releases/latest"><img src="https://img.shields.io/badge/Install-DEB%2FRPM%20%C2%B7%20amd64%2Farm64%2Farmv7-2e7d32" alt="Linux DEB and RPM packages for amd64, arm64 and ARMv7" height="20"></a>
   <br>
   <!-- Published release availability is shown by the version badge above.
-       Workflow history includes tag builds and manual publication recovery. -->
-  <a href="https://github.com/fantuz/entropy-service/actions/workflows/release.yml"><img src="https://img.shields.io/badge/release%20workflow-view%20runs-507269" alt="Release workflow run history: tag builds and manual recovery" height="20"></a>
+       Tag publication and manual recovery have separate trusted workflows. -->
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/release.yml"><img src="https://img.shields.io/badge/release%20workflow-view%20runs-507269" alt="Release workflow run history: tag builds" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/release-recovery.yml"><img src="https://img.shields.io/badge/recovery%20workflow-view%20runs-507269" alt="Release recovery workflow run history" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/actions/workflows/browser-ui.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/browser-ui.yml/badge.svg?branch=main" alt="Browser UI tests on main" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/actions/workflows/desktop-gui.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/desktop-gui.yml/badge.svg?branch=main" alt="Desktop GUI tests on main" height="20"></a>
   <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/golangci--lint-enabled-brightgreen?logo=go" alt="golangci-lint" height="20"></a>
