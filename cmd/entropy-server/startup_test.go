@@ -106,6 +106,14 @@ func TestHTTPAndHTTPSStartupServeAndShutdown(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// net/http can report a TLS connection quiescent just before the
+			// connection goroutine finishes closing the wrapped socket. Allow that
+			// concurrent Close to publish its budget release before asserting.
+			deadline := time.Now().Add(time.Second)
+			for budget.Snapshot().Active != 0 && time.Now().Before(deadline) {
+				time.Sleep(time.Millisecond)
+			}
+
 			if snapshot := budget.Snapshot(); snapshot.Active != 0 {
 				t.Fatalf("shutdown did not release the connection budget: %+v", snapshot)
 			}
