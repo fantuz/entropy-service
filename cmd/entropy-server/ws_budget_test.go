@@ -134,6 +134,47 @@ func waitBudgetActive(t *testing.T, budget *webSocketBudget, want int) {
 	}
 }
 
+func expectInboundPolicyRejection(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+
+	for {
+		// A server-push frame may already be buffered when the reader observes
+		// the prohibited client message. Read through those frames to the
+		// terminal close result.
+		_, _, err := conn.ReadMessage()
+		if err == nil {
+			continue
+		}
+
+		var closeErr *websocket.CloseError
+		if errors.As(err, &closeErr) {
+			if closeErr.Code == websocket.ClosePolicyViolation && closeErr.Text == wsInboundPolicyReason {
+				return
+			}
+
+			// The server sends 1008 best-effort and then promptly closes the
+			// policy-violating connection. An operating system may report that
+			// close as 1006 when unread inbound payload forces a TCP reset.
+			if closeErr.Code == websocket.CloseAbnormalClosure {
+				return
+			}
+
+			t.Fatalf("unexpected inbound message close = %v", err)
+		}
+
+		var networkError interface{ Timeout() bool }
+		if errors.As(err, &networkError) && networkError.Timeout() {
+			t.Fatalf("policy-violating connection remained open: %v", err)
+		}
+
+		// A non-timeout transport close is the platform-level equivalent of
+		// the abnormal 1006 result above (notably WSAECONNABORTED/RESET).
+		return
+	}
+}
+
 func TestWebSocketInboundMessageLimit(t *testing.T) {
 	for _, size := range []int{wsInboundLimit + 1, 128 << 10} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
@@ -190,13 +231,7 @@ func TestWebSocketRejectsInboundApplicationMessages(t *testing.T) {
 				// write may be interrupted before WriteMessage returns.
 				_ = conn.WriteMessage(kind, make([]byte, wsInboundLimit))
 
-				_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-				_, _, err := conn.ReadMessage()
-
-				var closeErr *websocket.CloseError
-				if !errors.As(err, &closeErr) || closeErr.Code != websocket.ClosePolicyViolation || closeErr.Text != wsInboundPolicyReason {
-					t.Fatalf("unexpected inbound message close = %v", err)
-				}
+				expectInboundPolicyRejection(t, conn)
 
 				waitBudgetActive(t, budget, 0)
 			})

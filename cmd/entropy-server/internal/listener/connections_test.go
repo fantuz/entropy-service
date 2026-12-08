@@ -2,6 +2,7 @@ package listener
 
 import (
 	"errors"
+	"io"
 	"net"
 	"runtime"
 	"sync"
@@ -102,6 +103,13 @@ func waitPeerClose(t *testing.T, connection net.Conn) {
 	t.Helper()
 
 	if err := connection.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		// net.Pipe reports io.ErrClosedPipe when the peer won the race and
+		// closed before the deadline was installed. That is the condition this
+		// helper is waiting to observe, not a test failure.
+		if errors.Is(err, io.ErrClosedPipe) {
+			return
+		}
+
 		t.Fatal(err)
 	}
 
