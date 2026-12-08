@@ -140,6 +140,21 @@ class WorkflowContracts(unittest.TestCase):
         publication = workflow("container-publish")["jobs"]["publish"]["steps"]
         self.assertTrue(any(step.get("with", {}).get("pattern") == "container-oci-bundles" for step in publication))
 
+    def test_container_backfill_uses_default_branch_workflow_code(self):
+        document = workflow("container-backfill")
+        self.assertEqual({"repository_dispatch"}, set(document["on"]))
+        self.assertEqual(["container-backfill"], document["on"]["repository_dispatch"]["types"])
+
+        jobs = document["jobs"]
+        release = jobs["release"]
+        resolver = next(step for step in release["steps"] if step.get("id") == "release")
+        self.assertEqual("${{ github.event.client_payload.release_tag }}", resolver["env"]["RELEASE_TAG"])
+        self.assertEqual("${{ steps.release.outputs.release_tag }}", release["outputs"]["release_tag"])
+
+        self.assertEqual("./.github/workflows/container-build.yml", jobs["images"]["uses"])
+        self.assertEqual("./.github/workflows/container-publish.yml", jobs["publish"]["uses"])
+        self.assertEqual("${{ needs.release.outputs.release_tag }}", jobs["publish"]["with"]["tag"])
+
     def test_optional_oci_downloads_have_explicit_consumer_directories(self):
         # download-artifact v8 flattens one pattern match even without
         # merge-multiple. Pin the destination instead of assuming a name folder.
