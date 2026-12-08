@@ -256,7 +256,7 @@ original failed tag run to the dedicated recovery workflow:
 ```sh
 gh api --method POST repos/fantuz/entropy-service/dispatches \
   -f event_type=release-recovery \
-  -f 'client_payload[release_tag]=v2.12.1' \
+  -f 'client_payload[release_tag]=v2.13.0' \
   -f 'client_payload[validated_run_id]=123456789'
 gh run list --workflow release-recovery.yml
 ```

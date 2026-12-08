@@ -4,6 +4,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 
 | Document | Contents |
 | --- | --- |
+| [v2.13.0 release notes](releases/v2.13.0.md) | Private operational listeners, opt-in LAB routes, trusted hosts, connection ceilings and complete local Prometheus dashboards. |
 | [v2.12.1 release notes](releases/v2.12.1.md) | Five-version headless WebSocket comparison, JSON stream capacity, reseed latency, downloads and Homebrew upgrades. |
 | [LAB across Linux, Windows and macOS](lab-platforms.md) | Always-available browser-local LAB pages, opt-in server routes, registry types, browser/device/FFmpeg requirements and the GUI pprof startup control. |
 | [v2.10.0 release notes](releases/v2.10.0.md) | Mac Finder apps, Homebrew installation and signed executable hashes for Intel and Apple Silicon. |
