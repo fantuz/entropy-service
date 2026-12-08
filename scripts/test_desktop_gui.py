@@ -341,6 +341,44 @@ class ProcessTests(unittest.TestCase):
         self.assertFalse(session.snapshot()["forced_stop"])
         self.assertFalse(session.snapshot()["error"])
 
+    def test_reaped_child_with_delayed_pipe_pump_gets_bounded_close_fallback(self):
+        session = ClientSession("owned-fixture", [])
+        child = mock.Mock()
+        child.poll.return_value = 1
+        thread = mock.Mock()
+        thread.is_alive.side_effect = [True, False, False]
+        session._child = child
+        session._thread = thread
+
+        with mock.patch("entropy_gui.process.stop_owned", return_value=True):
+            session.stop()
+
+        self.assertEqual(thread.join.call_args_list, [mock.call(timeout=.5), mock.call(timeout=.5)])
+        child.stdout.close.assert_called_once_with()
+        child.stderr.close.assert_called_once_with()
+        state = session.snapshot()
+        self.assertFalse(state["running"])
+        self.assertTrue(state["forced_stop"])
+        self.assertIn("forced termination", state["error"])
+        self.assertNotIn("pipe cleanup did not complete", state["error"])
+
+    def test_reaped_stop_does_not_report_its_deliberate_pipe_close_as_failure(self):
+        session = ClientSession("owned-fixture", [])
+        child = mock.Mock()
+        child.poll.return_value = 0
+        child.wait.return_value = 0
+        reader = mock.MagicMock()
+        reader.__enter__.return_value = reader
+        reader.pipes = [child.stdout]
+        reader.read.side_effect = OSError("closed by stop")
+        session._stopping = True
+
+        with mock.patch("entropy_gui.process._PipeReader", return_value=reader), \
+                mock.patch("entropy_gui.process.stop_owned", return_value=False):
+            session._pump(child)
+
+        self.assertFalse(session.snapshot()["error"])
+
 
 class SpawnTests(unittest.TestCase):
     @contextmanager

@@ -385,7 +385,10 @@ class ClientSession:
                 if pending and not failed:
                     self._fail("Truncated JSONL report")
         except (OSError, ValueError) as error:
-            self._fail("Client report pipe failed: " + str(error))
+            with self._lock:
+                expected_close = self._stopping and child.poll() is not None
+            if not expected_close:
+                self._fail("Client report pipe failed: " + str(error))
         finally:
             # A broken protocol must not leave an invisible acquisition running.
             if stop_owned(child, timeout=1):
@@ -408,6 +411,13 @@ class ClientSession:
                 self._forced()
             if self._thread:
                 self._thread.join(timeout=.5)
+                if self._thread.is_alive() and child and child.poll() is not None:
+                    # A reaped child can leave a saturated Windows pipe tail
+                    # for the pump to discard. Close only this owned child's
+                    # descriptors, then give the reader one bounded pass to
+                    # observe the closure and finish its normal cleanup.
+                    _close_pipes(child)
+                    self._thread.join(timeout=.5)
                 if self._thread.is_alive():
                     self._fail("Client pipe cleanup did not complete")
 
