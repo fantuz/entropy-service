@@ -241,10 +241,22 @@ see [LAB platform support](lab-platforms.md).
 ## Recovering a publication failure
 
 A failure after all validation jobs succeed can be recovered without moving the
-release tag or rebuilding tested GUI/container artifacts. Run the current main
-`release` workflow manually with `release_tag` and `validated_run_id` set to the
-original failed tag run. Leave both fields empty for ordinary release operation
-on a selected tag.
+release tag or rebuilding tested GUI/container artifacts. Authenticate the
+GitHub CLI with access to create a repository dispatch, then send the tag and
+original failed tag run to the dedicated recovery workflow:
+
+```sh
+gh api --method POST repos/fantuz/entropy-service/dispatches \
+  -f event_type=release-recovery \
+  -f 'client_payload[release_tag]=v2.12.1' \
+  -f 'client_payload[validated_run_id]=123456789'
+gh run list --workflow release-recovery.yml
+```
+
+Repository dispatches load workflow code from the default branch, so a caller
+cannot select alternate validation or publication tools. A fine-grained token
+needs the repository's **Contents** permission with write access to create the
+dispatch. Ordinary releases remain tag pushes handled by the `release` workflow.
 
 Recovery checks the original workflow/event, unchanged tag commit, complete
 successful validation matrix and recent evidence (within seven days). It rejects

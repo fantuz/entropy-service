@@ -114,16 +114,37 @@ class WorkflowContracts(unittest.TestCase):
                 "(needs.plan.outputs.mode == 'docs' || needs.packages.result == 'success') }}",
                 jobs[name]["if"])
 
-    def test_releases_preserve_all_final_gates_and_recovery(self):
-        jobs = workflow("release")["jobs"]
+    def test_releases_preserve_all_final_gates(self):
+        document = workflow("release")
+        self.assertEqual({"push"}, set(document["on"]))
+        self.assertEqual(["v*.*.*"], document["on"]["push"]["tags"])
+        jobs = document["jobs"]
+        self.assertNotIn("recover-publication", jobs)
         self.assertEqual("Validate tagged commit before publishing", jobs["validate"]["name"])
+        self.assertEqual("always()", jobs["validate"]["if"])
         self.assertEqual({"docs", "quality", "fuzz", "race", "terminal", "packages"}, set(jobs["validate"]["needs"]))
         self.assertEqual({"validate", "browser", "windows", "windows-package", "endurance", "containers", "gui-installer", "macos"},
                          set(jobs["release"]["needs"]))
         for name in ("docs", "quality", "fuzz", "race", "terminal", "packages"):
-            self.assertEqual("inputs.validated_run_id == ''", jobs[name]["if"])
+            self.assertNotIn("if", jobs[name])
             self.assertEqual("${{ github.ref_name }}", jobs[name]["with"]["release_tag"])
-        self.assertEqual("./.github/workflows/release-recovery.yml", jobs["recover-publication"]["uses"])
+
+    def test_release_recovery_uses_default_branch_workflow_code(self):
+        document = workflow("release-recovery")
+        self.assertEqual({"repository_dispatch"}, set(document["on"]))
+        self.assertEqual(["release-recovery"], document["on"]["repository_dispatch"]["types"])
+
+        recover = document["jobs"]["recover"]
+        checkout = recover["steps"][0]
+        self.assertEqual("${{ github.sha }}", checkout["with"]["ref"])
+        self.assertEqual("false", checkout["with"]["persist-credentials"])
+        validation = next(step for step in recover["steps"] if step.get("id") == "validation")
+        self.assertEqual("${{ github.event.client_payload.release_tag }}", validation["env"]["RELEASE_TAG"])
+        self.assertEqual("${{ github.event.client_payload.validated_run_id }}", validation["env"]["VALIDATED_RUN"])
+        latest_checkout = document["jobs"]["latest"]["steps"][0]
+        self.assertEqual("${{ github.sha }}", latest_checkout["with"]["ref"])
+        self.assertEqual("false", latest_checkout["with"]["persist-credentials"])
+        self.assertNotIn("inputs.", (ROOT / ".github/workflows/release-recovery.yml").read_text())
 
     def test_offline_bundles_gate_publication_and_use_exact_exports(self):
         jobs = workflow("container-build")["jobs"]

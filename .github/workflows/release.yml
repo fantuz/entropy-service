@@ -3,45 +3,20 @@ on:
   push:
     tags:
       - v*.*.*
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Existing immutable tag to recover (leave blank for normal tagged release)
-        type: string
-        required: false
-        default: ''
-      validated_run_id:
-        description: Failed release run whose validation jobs all succeeded; reuse its tested assets
-        type: string
-        required: false
-        default: ''
 permissions:
   contents: read
 jobs:
-  recover-publication:
-    if: github.event_name == 'workflow_dispatch' && inputs.validated_run_id != ''
-    permissions:
-      contents: write
-      actions: read
-      packages: write
-    uses: ./.github/workflows/release-recovery.yml
-    with:
-      release_tag: ${{ inputs.release_tag }}
-      validated_run_id: ${{ inputs.validated_run_id }}
   gui-installer:
-    if: inputs.validated_run_id == ''
     name: Validate bundled Windows GUI installer
     uses: ./.github/workflows/windows-gui-installer.yml
     with:
       release_tag: ${{ github.ref_name }}
   containers:
-    if: inputs.validated_run_id == ''
     name: Validate container images before publishing
     uses: ./.github/workflows/container-build.yml
     with:
       version: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
   publish-containers:
-    if: inputs.validated_run_id == ''
     name: Publish released images to GHCR
     needs:
       - release
@@ -54,27 +29,23 @@ jobs:
       tag: ${{ github.ref_name }}
       source_sha: ${{ github.sha }}
   endurance:
-    if: inputs.validated_run_id == ''
     name: Validate endurance before publishing
     uses: ./.github/workflows/endurance.yml
   windows:
-    if: inputs.validated_run_id == ''
     name: Validate Windows before publishing
     uses: ./.github/workflows/windows.yml
   windows-package:
-    if: inputs.validated_run_id == ''
     name: Validate packaged Windows archive
     needs:
       - packages
     uses: ./.github/workflows/windows-package.yml
   macos:
     name: Validate macOS before publishing
-    if: inputs.validated_run_id == ''
     needs: [packages]
     uses: ./.github/workflows/macos.yml
   validate:
     name: Validate tagged commit before publishing
-    if: always() && (inputs.validated_run_id == '')
+    if: always()
     needs:
       - docs
       - quality
@@ -98,11 +69,9 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
         run: python3 scripts/ci_gate.py --mode full --required docs quality fuzz race terminal packages
   browser:
-    if: inputs.validated_run_id == ''
     name: Validate Firefox and Chromium UI
     uses: ./.github/workflows/browser-ui.yml
   release:
-    if: inputs.validated_run_id == ''
     name: Publish only after full tag validation
     needs:
       - validate
@@ -189,41 +158,35 @@ jobs:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
   quality:
     name: Validate Linux quality
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/linux-checks.yml
     with:
       suite: quality
       release_tag: ${{ github.ref_name }}
   fuzz:
     name: Validate Linux fuzz
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/linux-checks.yml
     with:
       suite: fuzz
       release_tag: ${{ github.ref_name }}
   race:
     name: Validate Linux race
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/linux-checks.yml
     with:
       suite: race
       release_tag: ${{ github.ref_name }}
   terminal:
     name: Validate Linux terminal
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/linux-checks.yml
     with:
       suite: terminal
       release_tag: ${{ github.ref_name }}
   docs:
     name: Validate documentation and CI policy
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/ci-docs.yml
     with:
       release_tag: ${{ github.ref_name }}
   packages:
     name: Create tested archives early
-    if: inputs.validated_run_id == ''
     uses: ./.github/workflows/package-snapshot.yml
     with:
       release_tag: ${{ github.ref_name }}

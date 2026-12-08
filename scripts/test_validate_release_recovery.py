@@ -13,6 +13,7 @@ from validate_release_recovery import (GUI_ARTIFACT_PREFIX, GUI_GATE, LEGACY_GUI
 
 SHA = "1" * 40
 NOW = datetime(2026, 11, 17, tzinfo=timezone.utc)
+RECOVERY_RUN = "${{ github.event.client_payload.validated_run_id }}"
 
 
 def passed(name):
@@ -39,7 +40,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual("source", select["working-directory"])
         self.assertIn("scripts/native_release.py", select["run"])
         artifact = next(s for s in steps if s.get("with", {}).get("name") == "native-release-payloads")
-        self.assertEqual("${{ inputs.validated_run_id }}", artifact["with"]["run-id"])
+        self.assertEqual(RECOVERY_RUN, artifact["with"]["run-id"])
         self.assertNotIn("continue-on-error", artifact)
         prepare = next(s for s in steps if "../tools/scripts/native_release.py prepare" in s.get("run", ""))
         legacy = next(s for s in steps if "../tools/scripts/prepare_gui_release.py prepare" in s.get("run", ""))
@@ -83,7 +84,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("scripts/build_macos_apps.py", select["run"])
         self.assertIn("MACOS_ARTIFACT_IDS", select["run"])
         self.assertEqual("steps.packaging.outputs.macos_apps == 'true'", download["if"])
-        self.assertEqual("${{ inputs.validated_run_id }}", download["with"]["run-id"])
+        self.assertEqual(RECOVERY_RUN, download["with"]["run-id"])
         self.assertEqual(select["env"]["MACOS_ARTIFACT_IDS"], download["with"]["artifact-ids"])
         self.assertNotIn("merge-multiple", download["with"])
         release = yaml.load((workflows / "release.yml").read_text(), Loader=yaml.BaseLoader)
@@ -108,7 +109,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual("steps.validation.outputs.gui_artifact_id == ''", legacy["if"])
         self.assertEqual("windows-gui-installer-and-sources", legacy["with"]["name"])
         for step in (by_id, legacy):
-            self.assertEqual("${{ inputs.validated_run_id }}", step["with"]["run-id"])
+            self.assertEqual(RECOVERY_RUN, step["with"]["run-id"])
             self.assertNotIn("continue-on-error", step)
 
     def test_recovery_matches_installer_workflow_evidence_names(self):
