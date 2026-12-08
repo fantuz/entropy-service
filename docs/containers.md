@@ -63,16 +63,21 @@ advance the server channel. Final server/client channel writes remain separate
 registry operations; rerun a failed publication to reconcile a partially
 completed pair. No rollback or cross-repository atomicity is implied.
 
-For an existing release such as **v2.3.0**, open **Actions → Publish containers
-for an existing release → Run workflow**, choose `main`, and enter `v2.3.0`.
-The workflow requires an already-published release, checks out that tag's exact
-source commit, and builds/tests it with the maintained container recipe. It
-does not change the tag, GitHub release or existing binary downloads.
+For an existing release such as **v2.3.0**, send the repository's
+`container-backfill` dispatch event with the release tag. Repository dispatches
+always load the workflow from the default branch, so the request cannot select
+different build or publication code. The workflow requires an already-published
+release, checks out that tag's exact source commit, and builds/tests it with the
+maintained container recipe. It does not change the tag, GitHub release or
+existing binary downloads.
 
-With an authenticated GitHub CLI, the same one-time action is:
+With an authenticated GitHub CLI authorized to create a repository dispatch,
+the one-time action is:
 
 ```sh
-gh workflow run container-backfill.yml --ref main -f release_tag=v2.3.0
+gh api --method POST repos/fantuz/entropy-service/dispatches \
+  -f event_type=container-backfill \
+  -f 'client_payload[release_tag]=v2.3.0'
 gh run list --workflow container-backfill.yml
 ```
 

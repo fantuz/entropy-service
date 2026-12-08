@@ -1,12 +1,9 @@
 name: Publish containers for an existing release
 
 on:
-  workflow_dispatch:
-    inputs:
-      release_tag:
-        description: Already-published release tag, for example v2.3.0
-        required: true
-        type: string
+  repository_dispatch:
+    types:
+      - container-backfill
 
 permissions:
   contents: read
@@ -17,6 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      release_tag: ${{ steps.release.outputs.release_tag }}
       source_sha: ${{ steps.release.outputs.source_sha }}
       version: ${{ steps.release.outputs.version }}
     steps:
@@ -28,7 +26,7 @@ jobs:
       - name: Require a published release and resolve its immutable source
         id: release
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ github.event.client_payload.release_tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
@@ -38,7 +36,8 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" > "$RUNNER_TEMP/container-release.json"
           jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false and .published_at != null' "$RUNNER_TEMP/container-release.json"
           source_sha=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
-          printf 'source_sha=%s\nversion=%s\n' "$source_sha" "${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+          printf 'release_tag=%s\nsource_sha=%s\nversion=%s\n' \
+            "$RELEASE_TAG" "$source_sha" "${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
 
   images:
     name: Build and test the released application
@@ -57,4 +56,4 @@ jobs:
     uses: ./.github/workflows/container-publish.yml
     with:
       source_sha: ${{ needs.release.outputs.source_sha }}
-      tag: ${{ inputs.release_tag }}
+      tag: ${{ needs.release.outputs.release_tag }}
