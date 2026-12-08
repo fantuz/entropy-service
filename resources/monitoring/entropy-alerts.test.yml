@@ -231,8 +231,27 @@ tests:
         instance: fixture
         severity: warning
       exp_annotations:
-        summary: Entropy admission limits are rejecting requests
-        description: Inspect request sizes and load before changing concurrency or memory budgets.
+        summary: Entropy admission limits are saturated or rejecting work
+        description: Inspect connection pressure, request sizes and load before changing connection, concurrency or memory budgets.
+- name: sustained TCP connection saturation
+  interval: 1m
+  input_series:
+  - series: tcp_connections_active{job="entropy-service",instance="fixture",boundary="public"}
+    values: 512x12
+  - series: tcp_connections_limit{job="entropy-service",instance="fixture",boundary="public"}
+    values: 512x12
+  alert_rule_test:
+  - eval_time: 7m
+    alertname: EntropyAdmissionRejections
+    exp_alerts:
+    - exp_labels:
+        job: entropy-service
+        instance: fixture
+        boundary: public
+        severity: warning
+      exp_annotations:
+        summary: Entropy admission limits are saturated or rejecting work
+        description: Inspect connection pressure, request sizes and load before changing connection, concurrency or memory budgets.
 - name: counter reset is not new failures
   interval: 1m
   input_series:

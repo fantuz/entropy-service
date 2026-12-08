@@ -563,6 +563,8 @@
   "Previous byte (grouped)": "Byte precedente (raggruppato)",
   "Project README · plain text": "README del progetto · testo semplice",
   "Prometheus metrics": "Metriche Prometheus",
+  "PRIVATE LISTENER": "LISTENER PRIVATO",
+  "PRIVATE BY DEFAULT": "PRIVATO PER IMPOSTAZIONE PREDEFINITA",
   "Public source text; normally permits browser CORS.": "Testo sorgente pubblico; normalmente consente CORS nel browser.",
   "Public source text; normally permits browser CORS. Browser route: the target must allow CORS; this page cannot grant that permission. Try HTTPBin or the public README examples. For ordinary pages, register a webpage source and restart with -lab-sources=lab-sources.json.": "Testo sorgente pubblico; normalmente consente CORS nel browser. Percorso browser: il sito di destinazione deve consentire CORS; questa pagina non può concedere tale permesso. Prova HTTPBin o gli esempi README pubblici. Per pagine comuni, registra una sorgente web e riavvia con -lab-sources=lab-sources.json.",
   "QR code encoding a server-generated hexadecimal sample": "Codice QR che codifica un campione esadecimale generato sul server",

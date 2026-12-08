@@ -125,10 +125,17 @@ cd entropy-service
 make build
 
 # Local demonstration using the OS CSPRNG; no QRNG or TLS certificates needed.
-./bin/entropy-server -device=/dev/urandom -enable-https=false -http=127.0.0.1:8080
+./bin/entropy-server -device=/dev/urandom -enable-https=false \
+  -http=127.0.0.1:8080 -private-http=127.0.0.1:6061
 ```
 
-**Start in your browser:** open **http://127.0.0.1:8080/** (or your configured HTTP/HTTPS base URL). The embedded homepage presents interactive demonstrations, HTTP APIs, WebSocket routes, health/metrics endpoints and optional legacy shortcuts in a three-column layout. It hides internal JavaScript files from navigation without denying access to those required assets.
+**Start in your browser:** open **http://127.0.0.1:8080/** (or your configured
+public HTTP/HTTPS base URL). The embedded homepage presents interactive
+demonstrations, HTTP APIs, WebSocket routes, health endpoints and optional
+legacy shortcuts in a three-column layout. Prometheus metrics are on the
+private loopback listener at **http://127.0.0.1:6061/metrics** by default. The
+homepage hides internal JavaScript files from navigation without denying access
+to those required assets.
 
 Prefer containers? The [GHCR container guide](docs/containers.md) covers offline OCI downloads and separate
 server and CLI client images, Docker/Compose examples, TLS, exports and the
@@ -151,6 +158,7 @@ In another terminal, from the repository directory:
 
 ```sh
 curl --fail http://127.0.0.1:8080/ready
+curl --fail http://127.0.0.1:6061/metrics
 curl --fail 'http://127.0.0.1:8080/v1/data/random?bytes=4096' -o sample.bin
 wc -c sample.bin
 
@@ -318,13 +326,15 @@ sudo journalctl -u entropy-server -f
 Packages install both binaries in `/usr/bin` and an **opt-in**, loopback-only
 systemd unit. Package installation no longer enables or starts the daemon.
 The service uses a restricted, unprivileged systemd identity, explicitly
-requires `/dev/urandom`, and listens only on `127.0.0.1:8080` without HTTPS.
-Inspect before activation:
+requires `/dev/urandom`, binds public HTTP to `127.0.0.1:8080` and private
+operational HTTP to `127.0.0.1:6061`, keeps LAB routes disabled, and disables
+HTTPS. Inspect before activation:
 
 ```sh
 sudo systemctl cat entropy-server
 sudo systemctl enable --now entropy-server
 curl --fail http://127.0.0.1:8080/live
+curl --fail http://127.0.0.1:6061/metrics
 ```
 
 **Upgrades of existing installations** preserve current enablement and running
@@ -353,7 +363,19 @@ For a quick tour, start the server and **open its base URL in a browser**. The c
 
 The server supports configurable seed sources, DRBG backends, timing and resource budgets; the client separately controls reception, analysis and terminal redraw rates. Server timing flags take integer **milliseconds**, whereas client timing flags accept Go durations such as `50ms`.
 
-Typical server options: `-device=/dev/urandom -enable-https=false -http=127.0.0.1:8080`; select `-drbg=chacha20` to override AES-256-CTR on non-ARM/non-RISC-V builds (ARM and RISC-V default to ChaCha20). Use `-require-device=true` when physical-source availability is mandatory.
+Typical server options: `-device=/dev/urandom`, `-enable-https=false`,
+`-http=127.0.0.1:8080` and `-private-http=127.0.0.1:6061`; select
+`-drbg=chacha20` to override AES-256-CTR on non-ARM/non-RISC-V builds (ARM and
+RISC-V default to ChaCha20). Use `-require-device=true` when physical-source
+availability is mandatory.
+
+Public HTTP and HTTPS share generation/UI routes and a total connection budget
+of 512 by default. Private HTTP is a public-route superset that adds metrics and
+enabled LAB routes, with its own default ceiling of 64; optional debug HTTP has
+a ceiling of 8. `-trusted-hosts` admits exact deployment DNS aliases on every
+listener in addition to literal IPs and localhost. LAB routes are opt-in with
+`-enable-lab=true`. Setting `-private-http=` explicitly restores the legacy
+combined mode, placing metrics and enabled LAB routes back on public HTTP/HTTPS.
 
 **[Complete server and client flags, defaults, and examples](docs/configuration.md)**
 
@@ -376,7 +398,7 @@ flowchart TD
     S["Configured device or OS CSPRNG"] --> I["Startup reads and one reseed loop"]
     C["Optional CPU seed mixing"] -.-> I
     I --> P["Serving root DRBG"]
-    P --> M["Serving health and metrics"]
+    P --> M["Serving health and private metrics"]
     P --> G["Private request or connection generators"]
     G --> B["HTTP and WebSocket consumers"]
 ```
@@ -415,19 +437,31 @@ The homepage at `/` is the interactive entry point. Common API routes include:
 | `WS /bytes` / `WS /colors` / `WS /words` | Framed bytes, colour/hash, or word streams. |
 | `POST /files` | JSON statistics about an uploaded binary file. |
 | `GET /v1/capabilities` | Discover configured acquisition limits and supported transports. |
-| `GET /ready` / `GET /metrics` | Readiness and Prometheus metrics. |
+| `GET /ready` | Seed readiness; available on public and private listeners. |
+| `GET /metrics` | Prometheus metrics; private HTTP only by default (`127.0.0.1:6061`). |
 
 The stream and upload labs share analysis windows up to 1 MiB, FFTs up to 65,536 points, labelled plots, paused byte inspection, optional bit-position rates and a historical colour waterfall, with desktop/mobile layouts. The [file workspace](docs/browser-ui.md#shared-file-analysis-workspace) adds bounded local seeking/playback while preserving server upload analysis and full-file SHA-256. See [controls and mathematics](docs/browser-ui.md#stream-analysis-shared-window-and-controls). Normal shutdown prints a [served-traffic executive summary](docs/operations.md#shutdown-executive-summary).
 
 Random-word endpoints offer 18 dictionary choices across 17 languages through `lang=CODE`, including Russian, Afrikaans, Turkish, Tamil, Nepali, Arabic and both Chinese scripts; English remains the default. The browser offers a language selector, remembered when `-cookie=true`. See [dictionary sources, selection space and examples](docs/word-languages.md).
 
-Interactive demonstrations live at `/api-bytes.html`, `/api-stream.html`, `/api-words.html`, `/api-colors.html`, `/api-sound.html`, `/api-upload.html`, `/api-sources.html` and `/api-socket.html`. They are **browser pages**, not API version prefixes.
+Interactive demonstrations live at `/api-bytes.html`, `/api-stream.html`,
+`/api-words.html`, `/api-colors.html`, `/api-sound.html`, `/api-upload.html`,
+`/api-sources.html` and `/api-socket.html`. They are **browser pages**, not API
+version prefixes. Browser-only LAB tools remain available, but server-side
+`/lab/*` catalog/bridge routes require `-enable-lab=true` and are private-only
+by default.
 
 **[Complete HTTP/WebSocket endpoint, parameter and format reference](docs/api.md)**
 
 ## Stability and resource limits
 
-Binary HTTP/WebSocket samples are capped at **32 MiB** by default. HTTP and WebSocket requests have independent concurrency/memory-admission budgets; memory reservations are conservative estimates, **not guarantees about RSS**. Errors, source freshness, and reseeding status are observable through the service.
+Binary HTTP/WebSocket samples are capped at **32 MiB** by default. HTTP and
+WebSocket requests have independent concurrency/memory-admission budgets;
+memory reservations are conservative estimates, **not guarantees about RSS**.
+Separate total TCP ceilings apply before HTTP parsing: 512 shared by public
+HTTP/HTTPS, 64 private and 8 debug by default. They are not per-IP quotas and do
+not include the kernel accept backlog. Errors, source freshness, reseeding and
+connection-budget pressure are observable through the service.
 
 **[Detailed limits, rejection behavior, and operational notes](docs/operations.md)** · [Security model](SECURITY.md)
 
@@ -558,7 +592,11 @@ The browser LAB pages add interactive source comparisons and stream diagnostics:
 | [![Source LAB displaying the spectrum and RGB history of browser Web Crypto samples](docs/images/source-lab-live.webp)](docs/images/source-lab-live.webp) | [![Socket LAB displaying the byte trace and histogram of a live server WebSocket stream](docs/images/socket-lab-live.webp)](docs/images/socket-lab-live.webp) |
 
 These captures use browser Web Crypto and server DRBG samples respectively.
-See the [source and socket LAB guide](docs/source-labs.md) for source selection,
+Browser-only tools remain available without server LAB routes. Registered
+server sources are opt-in with `-enable-lab=true` and, under the default split,
+must use the private listener (normally
+`http://127.0.0.1:6061/api-socket.html`). See the
+[source and socket LAB guide](docs/source-labs.md) for source selection,
 sampling controls and interpretation.
 
 <details>
@@ -616,7 +654,8 @@ These historical screenshots illustrate removed page URLs and earlier layouts; f
 
 <img width="600" height="600" alt="File analysis interface" src="https://github.com/user-attachments/assets/3166ab74-4e09-400a-9325-92e10cbfc28e" />
 
-**Metrics** — use `/metrics` for the current serving-root view.
+**Metrics** — use `http://127.0.0.1:6061/metrics` for the default private
+serving-root view.
 
 <img width="647" height="755" alt="Historical metrics output" src="https://github.com/user-attachments/assets/cc4a0ba0-fec2-4d09-a6f9-1d08b581cc71" />
 

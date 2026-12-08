@@ -16,13 +16,20 @@ capabilities and cannot write arbitrary directories. `LimitCORE=0` disables
 the normal core-file size, but does **not** prove that all runtime memory copies,
 swap or privileged external crash collectors are inaccessible.
 
-The packaged server binds **only** to `127.0.0.1:8080` over HTTP, with
-HTTPS disabled. There is no built-in authentication or authorization.
-The default source is explicitly `/dev/urandom`, required for startup.
-This is an OS CSPRNG source, not evidence of a tested physical QRNG.
-The unit permits reading /dev/urandom through the systemd device cgroup and
-does not edit host device permissions. It does not alter the standalone
-binary's default listener/source settings.
+The packaged server binds public HTTP to `127.0.0.1:8080` and the private
+operational HTTP listener to `127.0.0.1:6061`, with HTTPS disabled. Generation,
+UI and health remain available on 8080; metrics are served on 6061. LAB routes
+are explicitly disabled. There is no built-in authentication or authorization,
+and the private split is an exposure boundary rather than credentials. The
+default source is explicitly `/dev/urandom`, required for startup. This is an
+OS CSPRNG source, not evidence of a tested physical QRNG. The unit permits
+reading /dev/urandom through the systemd device cgroup and does not edit host
+device permissions. It does not alter the standalone binary's default
+listener/source settings.
+
+The default total connection ceilings are 512 shared across public HTTP/HTTPS,
+64 for private HTTP and 8 for optional debug HTTP. They cap admitted sockets
+per boundary, not connections per client or sockets in the kernel backlog.
 
 ## Before enabling for the first time
 
@@ -37,6 +44,7 @@ sudo systemctl cat entropy-server
 sudo systemctl enable --now entropy-server
 systemctl status entropy-server
 curl --fail http://127.0.0.1:8080/live
+curl --fail http://127.0.0.1:6061/metrics
 ```
 
 For a **previously installed** package, check `systemctl is-enabled` and
@@ -104,7 +112,7 @@ Example **template** (adapt paths, group, permissions, and certificate policy):
 SupplementaryGroups=qrng
 DeviceAllow=/dev/qrandom0 r
 ExecStart=
-ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -enable-https=false -device=/dev/qrandom0 -require-device=true
+ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -private-http=127.0.0.1:6061 -enable-lab=false -enable-https=false -device=/dev/qrandom0 -require-device=true
 ```
 
 Apply with `sudo systemctl edit entropy-server`, followed by
@@ -119,6 +127,7 @@ systemctl status entropy-server --no-pager
 journalctl -u entropy-server -b -n 100 --no-pager
 curl -fsS -D - -o /dev/null 'http://127.0.0.1:8080/v1/data/random?bytes=32'
 curl -fsS http://127.0.0.1:8080/ready
+curl -fsS http://127.0.0.1:6061/metrics >/dev/null
 ```
 
 Confirm `X-RNG-Source` reports the intended source path and that readiness
@@ -131,12 +140,19 @@ kernel modules. Avoid world-readable QRNG device permissions; verify with
 
 ## Network exposure is a separate approval
 
-To expose entropy-service beyond loopback, modify the `-http` listener via
-a drop-in **only after** deciding on an upstream authenticated TLS endpoint,
+To expose entropy-service beyond loopback, modify the public `-http` listener
+via a drop-in **only after** deciding on an upstream authenticated TLS endpoint,
 firewall rules, quotas and monitoring. For example, a reverse proxy can talk to
-127.0.0.1:8080 locally while providing authenticated HTTPS remotely.
+127.0.0.1:8080 locally while providing authenticated HTTPS remotely. Keep
+`-private-http=127.0.0.1:6061` restricted to local operators and monitoring.
 Do not merely change `-http` to `:8080`: that would expose unauthenticated
-randomness, uploads and operational metadata over plaintext.
+randomness, uploads and health over plaintext.
+
+Setting `-private-http=` is an explicit legacy compatibility mode: metrics and
+enabled LAB routes move back onto public HTTP/HTTPS. It should not be used as a
+shortcut for monitoring. If LAB access is intentionally enabled, also review
+`-enable-lab`, `-trusted-hosts`, the LAB-specific peer/Host rules and upstream
+authentication before exposing it.
 
 The unit's `ProtectHome=yes` also hides private home directories. If TLS is
 later enabled directly, place deployment-unique cert/key files in a location
@@ -159,7 +175,7 @@ pre-existing service/state paths and must never be run on an operator's host.
 sh scripts/test-package-service.sh
 systemctl cat entropy-server
 systemd-analyze security entropy-server.service
-ss -lntp | grep ':8080'
+ss -lntp | grep -E ':(8080|6061)'
 ```
 
 `systemd-analyze security` is a heuristic, not a penetration test.

@@ -40,4 +40,12 @@ func TestAdditionalLabHostsAreExplicitAndBounded(t *testing.T) {
 	if TrustedLocalHost("lab.example.test:8080", nil) {
 		t.Fatal("a hostname was trusted without explicit configuration")
 	}
+
+	if _, err := ParseAllowedHosts(strings.Repeat("a,", 32) + "last"); err == nil || err.Error() != "lab-allowed-hosts accepts at most 32 exact hosts" {
+		t.Fatalf("LAB host-count error changed: %v", err)
+	}
+
+	if _, err := ParseAllowedHosts("example.test:8080"); err == nil || err.Error() != "lab-allowed-hosts requires exact DNS names or bare IPs, without URLs, ports, zones or wildcards" {
+		t.Fatalf("LAB unsafe-host error changed: %v", err)
+	}
 }

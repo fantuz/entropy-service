@@ -2,14 +2,18 @@
 
 Source LAB (`/api-sources.html`) and Socket LAB (`/api-socket.html`) are embedded
 in every released server build, including Linux amd64/ARM64/ARMv7, Windows x64,
-and macOS Intel/Apple Silicon. No LAB enable switch is required. An unchecked
-**LAB registry configured** indicator means that no registry file was supplied;
-it does not disable the LAB pages, browser inputs, or network support.
+and macOS Intel/Apple Silicon. The browser-local pages and inputs remain
+available without a LAB enable switch. Server-side `/lab/*` catalog and bridge
+routes are separate: enable them explicitly with `-enable-lab=true`. An
+unchecked **LAB registry configured** indicator means that no registry file was
+supplied; it does not remove the browser pages or their local inputs.
 
-The source catalog at `/lab/sources` reports `platform` and `source_kinds` so
-both LAB pages can show the registration types supported by the running server.
-The desktop server view separately marks **LAB browser and network tools** as
-available and provides a **LAB sources…** shortcut to the startup options.
+When enabled, the source catalog at `/lab/sources` reports `platform` and
+`source_kinds` so both LAB pages can show the registration types supported by
+the running server.
+The catalog and stream routes are served on the private listener at
+`http://127.0.0.1:6061` by default. The desktop server view reports whether LAB
+is enabled and provides a **LAB options…** shortcut to the startup options.
 
 | Source or interface | Linux | Windows | macOS | Additional requirement |
 | --- | --- | --- | --- | --- |
@@ -33,12 +37,17 @@ and network camera bytes are diagnostic inputs, not certified entropy sources.
 ## Register server-side sources
 
 Prepare/download the JSON from either LAB page, save it on the server, then set
-**LAB source registry JSON** in the desktop server options. Validate and apply,
-then Start a new server run. The same CLI flag works on all three systems:
+**Enable LAB tools and routes** and **LAB source registry JSON** in the desktop
+server options. Validate and apply, then Start a new server run. The same CLI
+flags work on all three systems:
 
 ```text
-entropy-server -lab-sources=lab-sources.json
+entropy-server -enable-lab=true -lab-sources=lab-sources.json
 ```
+
+For command-line compatibility, a non-empty `-lab-sources` implicitly enables
+LAB when `-enable-lab` is omitted. Explicit enablement makes the boundary clear;
+`-enable-lab=false` and a registry together are rejected.
 
 The remaining startup options, including certificate paths or a local HTTP
 testing configuration, still apply. Loading a registry requires restarting the
@@ -46,6 +55,10 @@ server; preparing a JSON document in a browser does not install it automatically
 File paths follow the server's OS conventions. Remote registered bridges remain
 an explicit operator choice with `-lab-allow-remote`; trusted Host checks,
 connection/memory budgets, deadlines and byte limits remain enforced.
+The private listener and both Host policies are routing/exposure controls, not
+credentials. Remote use requires an intentional private-listener bind plus an
+operator firewall, VPN or authenticated reverse proxy. Public `/live` and
+`/ready` remain usable by a desktop GUI on another host.
 
 For network cameras, install FFmpeg using the OS's package manager or the
 [FFmpeg download guidance](https://ffmpeg.org/download.html). For example,

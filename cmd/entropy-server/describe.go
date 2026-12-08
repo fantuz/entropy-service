@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg"
@@ -23,22 +24,27 @@ type serverDescription struct {
 }
 
 type serverDescriptionSettings struct {
-	DRBG                string `json:"drbg"`
-	HTTPAddress         string `json:"http_address"`
-	HTTPSAddress        string `json:"https_address"`
-	SeedSource          string `json:"seed_source"`
-	ReseedIntervalMS    int    `json:"reseed_interval_ms"`
-	MaxReseedAgeMS      int    `json:"max_reseed_age_ms"`
-	ReseedBytes         int    `json:"reseed_bytes"`
-	SourceTimeout       string `json:"source_timeout"`
-	MaxBytes            int    `json:"max_bytes"`
-	ReseedFailurePolicy string `json:"reseed_failure_policy"`
-	LabMaxConnections   int    `json:"lab_max_connections"`
-	LabMemoryMiB        int64  `json:"lab_memory_mib"`
-	WSMaxConnections    int    `json:"ws_max_connections"`
-	WSMemoryMiB         int64  `json:"ws_memory_mib"`
-	HTTPMaxRequests     int    `json:"http_max_requests"`
-	HTTPMemoryMiB       int64  `json:"http_memory_mib"`
+	DRBG                  string `json:"drbg"`
+	HTTPAddress           string `json:"http_address"`
+	PrivateHTTPAddress    string `json:"private_http_address"`
+	HTTPSAddress          string `json:"https_address"`
+	TrustedHosts          string `json:"trusted_hosts"`
+	SeedSource            string `json:"seed_source"`
+	ReseedIntervalMS      int    `json:"reseed_interval_ms"`
+	MaxReseedAgeMS        int    `json:"max_reseed_age_ms"`
+	ReseedBytes           int    `json:"reseed_bytes"`
+	SourceTimeout         string `json:"source_timeout"`
+	MaxBytes              int    `json:"max_bytes"`
+	ReseedFailurePolicy   string `json:"reseed_failure_policy"`
+	LabMaxConnections     int    `json:"lab_max_connections"`
+	LabMemoryMiB          int64  `json:"lab_memory_mib"`
+	WSMaxConnections      int    `json:"ws_max_connections"`
+	WSMemoryMiB           int64  `json:"ws_memory_mib"`
+	HTTPMaxRequests       int    `json:"http_max_requests"`
+	HTTPMemoryMiB         int64  `json:"http_memory_mib"`
+	PublicMaxConnections  int    `json:"public_max_connections"`
+	PrivateMaxConnections int    `json:"private_max_connections"`
+	DebugMaxConnections   int    `json:"debug_max_connections"`
 }
 
 type serverDescriptionFeatures struct {
@@ -60,7 +66,8 @@ func writeServerDescription(out io.Writer, cfg *config.Config) error {
 		SchemaVersion: 1, Type: "configuration", Role: "server", Live: false,
 		Backends: map[string]map[string]bool{"drbg": drbg.CompiledAlgorithms()},
 		Settings: serverDescriptionSettings{
-			DRBG: cfg.DRBG, HTTPAddress: cfg.HTTPAddr, HTTPSAddress: cfg.HTTPSAddr,
+			DRBG: cfg.DRBG, HTTPAddress: cfg.HTTPAddr, PrivateHTTPAddress: cfg.PrivateHTTPAddr,
+			HTTPSAddress: cfg.HTTPSAddr, TrustedHosts: strings.Join(cfg.TrustedHosts, ","),
 			SeedSource: cfg.DevicePath, ReseedIntervalMS: cfg.ReseedMs,
 			MaxReseedAgeMS: cfg.MaxReseedAgeMs, ReseedBytes: cfg.ReseedSize,
 			SourceTimeout: cfg.SourceTimeout.String(), MaxBytes: cfg.MaxBytes,
@@ -68,12 +75,14 @@ func writeServerDescription(out io.Writer, cfg *config.Config) error {
 			LabMaxConnections:   cfg.LabMaxConnections, LabMemoryMiB: cfg.LabMemoryMiB,
 			WSMaxConnections: cfg.WSMaxConnections, WSMemoryMiB: cfg.WSMemoryMiB,
 			HTTPMaxRequests: cfg.HTTPMaxRequests, HTTPMemoryMiB: cfg.HTTPMemoryMiB,
+			PublicMaxConnections: cfg.PublicMaxConnections, PrivateMaxConnections: cfg.PrivateMaxConnections,
+			DebugMaxConnections: cfg.DebugMaxConnections,
 		},
 		Features: serverDescriptionFeatures{
 			ExternalUILocales: externalUILocales,
 			HTTPS:             cfg.EnableHTTPS, RequireDevice: cfg.RequireDevice,
 			CPUMix: cfg.MixCPU, RDRANDMix: cfg.MixRDRAND, Debug: cfg.ShowDebug,
-			Cookie: cfg.WantsCookie, Lab: true, LabRegistry: cfg.LabSources != "",
+			Cookie: cfg.WantsCookie, Lab: cfg.EnableLab, LabRegistry: cfg.EnableLab && cfg.LabSources != "",
 			LabAllowRemote:        cfg.LabAllowRemote,
 			CertificateConfigured: cfg.CertFile != "" && cfg.KeyFile != "",
 		},

@@ -32,7 +32,10 @@
             response = await fetch(path, {cache: "no-store", signal});
         } catch { return {error: "UNREACHABLE"}; }
         // A degraded server deliberately answers /ready with JSON and HTTP 503.
-        if (!response.ok && path !== "/ready") return {error: "UNREACHABLE"};
+        if (!response.ok && path !== "/ready") {
+            if (path === "/metrics" && response.status === 404) return {error: "PRIVATE LISTENER"};
+            return {error: "UNREACHABLE"};
+        }
         try {
             const body = path === "/metrics" ? await response.text() : await response.json();
             if (path !== "/metrics" && (body === null || typeof body !== "object" || Array.isArray(body))) return {error: "INVALID JSON"};

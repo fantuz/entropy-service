@@ -1005,6 +1005,10 @@ func wsBinaryHandler(d *drbg.DRBG, refresh time.Duration, quantity int) http.Han
 // func startHTTP(ctx context.Context, addr string, handler http.Handler, master drbg.DRBG) (*http.Server, error)
 // func startHTTP(ctx context.Context, addr string, handler http.Handler, master *drbg.DRBG) (*http.Server, error)
 func startHTTP(ctx context.Context, addr string, handler http.Handler, timeouts config.HTTPTimeouts) (*managedServer, error) {
+	return startHTTPBounded(ctx, addr, handler, timeouts, "HTTP", nil)
+}
+
+func startHTTPBounded(ctx context.Context, addr string, handler http.Handler, timeouts config.HTTPTimeouts, name string, budget *listener.ConnectionBudget) (*managedServer, error) {
 	timeouts = timeouts.WithDefaults()
 	// ln, err := net.Listen("tcp", addr)
 	// if err != nil { return nil, err }
@@ -1014,12 +1018,17 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler, timeouts 
 		return nil, err
 	}
 
+	if budget != nil {
+		ln = listener.LimitConnections(ln, budget)
+	}
+
 	srv := &http.Server{
 		Addr:              addr,
 		ReadHeaderTimeout: timeouts.ReadHeader,
 		ReadTimeout:       timeouts.Read,
 		WriteTimeout:      timeouts.Write,
 		IdleTimeout:       timeouts.Idle,
+		MaxHeaderBytes:    maxHTTPHeaderBytes,
 		Handler:           handler,
 		ConnContext:       observeConnection,
 		/*
@@ -1040,17 +1049,25 @@ func startHTTP(ctx context.Context, addr string, handler http.Handler, timeouts 
 		*/
 	}
 
-	return serveListener(ctx, srv, ln, "HTTP"), nil
+	return serveListener(ctx, srv, ln, name), nil
 }
 
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master drbg.DRBG) (*http.Server, error)
 // func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, master *drbg.DRBG) (*http.Server, error)
 func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, timeouts config.HTTPTimeouts) (*managedServer, error) {
+	return startHTTPSBounded(ctx, addr, handler, tlsConfig, timeouts, nil)
+}
+
+func startHTTPSBounded(ctx context.Context, addr string, handler http.Handler, tlsConfig *tls.Config, timeouts config.HTTPTimeouts, budget *listener.ConnectionBudget) (*managedServer, error) {
 	timeouts = timeouts.WithDefaults()
 
 	ln, err := listener.NewTunedListener(ctx, addr, 4<<20)
 	if err != nil {
 		return nil, err
+	}
+
+	if budget != nil {
+		ln = listener.LimitConnections(ln, budget)
 	}
 
 	// cert, err := tls.LoadX509KeyPair(CertFile, KeyFile)
@@ -1064,6 +1081,7 @@ func startHTTPS(ctx context.Context, addr string, handler http.Handler, tlsConfi
 		ReadTimeout:       timeouts.Read,
 		WriteTimeout:      timeouts.Write,
 		IdleTimeout:       timeouts.Idle,
+		MaxHeaderBytes:    maxHTTPHeaderBytes,
 		Handler:           handler,
 		ConnContext:       observeConnection,
 		TLSConfig:         tlsConfig,
@@ -1140,13 +1158,21 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 
 	startup := serverInvocation(os.Stderr, cfg)
 
-	labRegistry, err := lab.Load(cfg.LabSources)
-	if err != nil {
-		return fmt.Errorf("lab configuration: %w", err)
-	}
-	defer labRegistry.Close()
+	var (
+		labRegistry *lab.Registry
+		err         error
+	)
+	if cfg.EnableLab {
+		labRegistry, err = lab.Load(cfg.LabSources)
+		if err != nil {
+			return fmt.Errorf("lab configuration: %w", err)
+		}
+		defer labRegistry.Close()
 
-	startup.Check("Lab registry", "OK", fmt.Sprintf("%d registered sources (experimental bridges)", len(labRegistry.List())))
+		startup.Check("Lab registry", "OK", fmt.Sprintf("%d registered sources (experimental bridges)", len(labRegistry.List())))
+	} else {
+		startup.Check("Lab registry", "OFF", "server-side LAB bridge routes disabled; use -enable-lab=true to opt in")
+	}
 
 	algorithm, err := drbg.ParseAlgorithm(cfg.DRBG)
 	if err != nil {
@@ -1293,38 +1319,71 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 
 	wsBudget := newWebSocketBudget(cfg.WSMaxConnections, cfg.WSMemoryMiB*(1<<20))
 	httpBudget := newHTTPRequestBudget(cfg.HTTPMaxRequests, cfg.HTTPMemoryMiB*(1<<20))
+	publicConnections := listener.NewConnectionBudget(cfg.PublicMaxConnections)
+
+	var privateConnections, debugConnections *listener.ConnectionBudget
+
+	if cfg.PrivateHTTPAddr != "" {
+		privateConnections = listener.NewConnectionBudget(cfg.PrivateMaxConnections)
+	}
+
+	if cfg.ShowDebug {
+		debugConnections = listener.NewConnectionBudget(cfg.DebugMaxConnections)
+	}
+
 	activityMonitor := startActivityPeakMonitor(ctx, wsBudget, httpBudget)
 
-	// create the multiplexed listener proto
-	mux := http.NewServeMux()
+	publicMux := http.NewServeMux()
 
 	staticAssets, err := newWebAssetHandler()
 	if err != nil {
 		return fmt.Errorf("prepare web interface assets: %w", err)
 	}
 
-	mux.Handle("/", staticAssets)
-	registerWordUI(mux, cfg.WantsCookie)
+	publicMux.Handle("/", staticAssets)
+	registerWordUI(publicMux, cfg.WantsCookie)
 
-	mux.HandleFunc("GET /v1/capabilities", capabilitiesHandler(cfg.MaxBytes, cfg.HTTPTimeouts))
-	mux.HandleFunc("/live", livenessHandler)
-	mux.HandleFunc("/ready", healthHandler(&root, maxReseedAge, reseedReads))
+	publicMux.HandleFunc("GET /v1/capabilities", capabilitiesHandler(cfg.MaxBytes, cfg.HTTPTimeouts))
+	publicMux.HandleFunc("/live", livenessHandler)
+	publicMux.HandleFunc("/ready", healthHandler(&root, maxReseedAge, reseedReads))
 
 	// Keep numbered health and metrics routes as aliases of the same root.
-	mux.HandleFunc("/health-1", healthHandler(&root, maxReseedAge, reseedReads))
-	mux.HandleFunc("/health-2", healthHandler(&root, maxReseedAge, reseedReads))
+	publicMux.HandleFunc("/health-1", healthHandler(&root, maxReseedAge, reseedReads))
+	publicMux.HandleFunc("/health-2", healthHandler(&root, maxReseedAge, reseedReads))
 
-	sources := metricSources{activity: activityMonitor, reseedReads: reseedReads}
-	mux.Handle("/metrics", withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources), tlsCfg))
-	legacyMetrics := metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources)
-	mux.Handle("/metrics-1", legacyMetrics)
-	mux.Handle("/metrics-2", legacyMetrics)
+	sources := metricSources{
+		activity: activityMonitor, reseedReads: reseedReads,
+		connections: connectionMetricSources{
+			public: publicConnections, private: privateConnections, debug: debugConnections,
+		},
+	}
 
-	registerGenerationRoutes(mux, &root, cfg, wsBudget, httpBudget)
-	labBudget := newWebSocketBudget(cfg.LabMaxConnections, cfg.LabMemoryMiB*(1<<20))
-	mux.HandleFunc("/lab/sources", labCatalogHandler(labRegistry, labBudget, min(lab.MaxBytes, cfg.MaxBytes), cfg.LabAllowRemote, cfg.LabAllowedHosts...))
-	mux.HandleFunc("/lab/stream", labStreamHandler(labRegistry, labBudget, min(lab.MaxBytes, cfg.MaxBytes), cfg.LabAllowRemote, cfg.LabAllowedHosts...))
-	mux.HandleFunc("/files", uploadHandler(cfg.BytesFingerprint, httpBudget))
+	registerGenerationRoutes(publicMux, &root, cfg, wsBudget, httpBudget)
+	publicMux.HandleFunc("/files", uploadHandler(cfg.BytesFingerprint, httpBudget))
+
+	canonicalMetrics := withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources), tlsCfg)
+	legacyMetrics := http.Handler(metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources))
+
+	var labCatalog, labStream http.Handler
+
+	if cfg.EnableLab {
+		labBudget := newWebSocketBudget(cfg.LabMaxConnections, cfg.LabMemoryMiB*(1<<20))
+		labCatalog = labCatalogHandler(labRegistry, labBudget, min(lab.MaxBytes, cfg.MaxBytes), cfg.LabAllowRemote, cfg.LabAllowedHosts...)
+		labStream = labStreamHandler(labRegistry, labBudget, min(lab.MaxBytes, cfg.MaxBytes), cfg.LabAllowRemote, cfg.LabAllowedHosts...)
+	}
+
+	registerPrivate := func(mux *http.ServeMux) {
+		registerOperationalRoutes(mux, canonicalMetrics, legacyMetrics, labCatalog, labStream)
+	}
+
+	publicRoutes, privateRoutes := listenerRouteHandlers(publicMux, registerPrivate, cfg.PrivateHTTPAddr != "")
+	publicHandler := trustedHostHandler(countRequests(publicRoutes), cfg.TrustedHosts)
+
+	var privateHandler http.Handler
+
+	if privateRoutes != nil {
+		privateHandler = trustedHostHandler(countRequests(privateRoutes), cfg.TrustedHosts)
+	}
 
 	// placeholder for public/private key generation
 	// mux.HandleFunc("/v1/cert/random", healthHandler(drbg))
@@ -1336,14 +1395,15 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	// os.Getenv("TLS") == "1"
 
 	var (
-		httpSrv  *managedServer
-		httpsSrv *managedServer
-		debugSrv *managedServer
-		httpErr  error
-		httpsErr error
+		httpSrv    *managedServer
+		httpsSrv   *managedServer
+		privateSrv *managedServer
+		debugSrv   *managedServer
+		httpErr    error
+		httpsErr   error
 	)
 
-	httpSrv, httpErr = startHTTP(ctx, cfg.HTTPAddr, countRequests(mux), cfg.HTTPTimeouts)
+	httpSrv, httpErr = startHTTPBounded(ctx, cfg.HTTPAddr, publicHandler, cfg.HTTPTimeouts, "HTTP", publicConnections)
 	if httpErr != nil {
 		return httpErr
 	} else {
@@ -1353,7 +1413,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	}
 
 	if cfg.EnableHTTPS {
-		httpsSrv, httpsErr = startHTTPS(ctx, cfg.HTTPSAddr, countRequests(mux), tlsCfg, cfg.HTTPTimeouts)
+		httpsSrv, httpsErr = startHTTPSBounded(ctx, cfg.HTTPSAddr, publicHandler, tlsCfg, cfg.HTTPTimeouts, publicConnections)
 		if httpsErr != nil {
 			return httpsErr
 		} else {
@@ -1361,6 +1421,22 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 
 			startup.Check("HTTPS listener", "OK", httpsSrv.listenAddr)
 		}
+	}
+
+	if cfg.PrivateHTTPAddr != "" {
+		privateSrv, err = startHTTPBounded(ctx, cfg.PrivateHTTPAddr, privateHandler, cfg.HTTPTimeouts, "private HTTP", privateConnections)
+		if err != nil {
+			return fmt.Errorf("startup private HTTP listener: %w", err)
+		}
+		defer privateSrv.Close()
+
+		startup.Check("Private HTTP listener", "OK", privateSrv.listenAddr+" (metrics and optional LAB; routing isolation is not authentication)")
+
+		if !loopbackListenAddress(privateSrv.listenAddr) {
+			startup.Check("Private listener exposure", reportWarning, "non-loopback bind; restrict it with a host firewall or authenticated reverse proxy")
+		}
+	} else {
+		startup.Check("Private HTTP listener", reportWarning, "disabled; metrics and enabled LAB routes share the public listeners")
 	}
 
 	if cfg.ShowDebug {
@@ -1372,7 +1448,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 		muxdebug.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 		muxdebug.HandleFunc("/debug/pprof/trace", pprof.Trace)
 
-		debugSrv, err = startDebugHTTP(ctx, "127.0.0.1:6060", muxdebug)
+		debugSrv, err = startDebugHTTPBounded(ctx, "127.0.0.1:6060", localHostHandler(muxdebug), debugConnections)
 		if err != nil {
 			return fmt.Errorf("startup debug listener: %w", err)
 		}
@@ -1394,22 +1470,40 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	defer func() { stop(); <-reseedDone }()
 
 	startup.Check("Reseed loop", "OK", fmt.Sprintf("scheduled every %s", time.Duration(cfg.ReseedMs)*time.Millisecond))
-	startup.Value("Health endpoints", "/live (process) /ready (seed freshness)")
+	startup.Value("Health endpoints", "/live (process) /ready (seed freshness; public for client and service probes)")
+
+	if privateSrv != nil {
+		startup.Value("Operational endpoints", "private HTTP /metrics; /lab/* only when enabled")
+	}
+
 	fmt.Fprintln(os.Stderr)
 	log.Printf("ready: startup completed in %s", time.Since(started).Round(time.Millisecond))
 	ready()
 
-	return superviseListeners(ctx, stop, started, httpSrv, httpsSrv, debugSrv)
+	return superviseListeners(ctx, stop, started, httpSrv, httpsSrv, privateSrv, debugSrv)
 }
 
-func superviseListeners(ctx context.Context, stop context.CancelFunc, started time.Time, httpSrv, httpsSrv, debugSrv *managedServer) error {
+func superviseListeners(ctx context.Context, stop context.CancelFunc, started time.Time, servers ...*managedServer) error {
+	failures := make(chan error, len(servers))
+	for _, srv := range servers {
+		if srv == nil {
+			continue
+		}
+
+		go func() {
+			select {
+			case err := <-srv.failure():
+				failures <- err
+			case <-ctx.Done():
+			}
+		}()
+	}
+
 	var serveErr error
 
 	select {
 	case <-ctx.Done():
-	case serveErr = <-httpSrv.failure():
-	case serveErr = <-httpsSrv.failure():
-	case serveErr = <-debugSrv.failure():
+	case serveErr = <-failures:
 	}
 
 	stop()
@@ -1421,9 +1515,9 @@ func superviseListeners(ctx context.Context, stop context.CancelFunc, started ti
 	// Stop listeners together and join all handlers, including WebSockets.
 	var shutdown sync.WaitGroup
 
-	shutdownErrors := make(chan error, 3)
+	shutdownErrors := make(chan error, len(servers))
 
-	for _, srv := range []*managedServer{httpSrv, httpsSrv, debugSrv} {
+	for _, srv := range servers {
 		if srv == nil {
 			continue
 		}

@@ -99,7 +99,7 @@ func TestWebConnectionStatusIsSingleElement(t *testing.T) {
 	}
 }
 
-func TestHomepageLinksAllPublicRoutes(t *testing.T) {
+func TestHomepageLinksDocumentedRoutes(t *testing.T) {
 	root, err := fs.Sub(webFS, "web")
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestHomepageLinksAllPublicRoutes(t *testing.T) {
 		"/zz_v1-meta-random.html", "/zz_v1-qr-random.html",
 	} {
 		if !strings.Contains(content, route) {
-			t.Errorf("homepage does not mention public route %q", route)
+			t.Errorf("homepage does not mention documented route %q", route)
 		}
 	}
 }

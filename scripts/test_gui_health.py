@@ -19,7 +19,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/desktop-gui"))
 from entropy_gui import health as health_module
-from entropy_gui.health import HealthSession, MAX_HEALTH_BYTES, _Control, _connect, fetch_health, normalize_url
+from entropy_gui.health import (HealthSession, MAX_HEALTH_BYTES, _Control, _connect,
+                                fetch_health, listener_health_url, normalize_url)
 
 
 def health(ready=True):
@@ -93,6 +94,12 @@ class Fixture:
                 if mode == "redirect":
                     self.send_response(302)
                     self.send_header("Location", "/must-not-follow")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if mode == "untrusted-host":
+                    self.send_response(421)
+                    self.send_header("Content-Type", "text/plain")
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
@@ -203,6 +210,17 @@ class HealthTests(_HealthBase):
             fixture.mode = "redirect"
             value = fetch_health(fixture.url)
             self.assertEqual(value["state"], "invalid")
+            self.assertEqual(fixture.requests, ["/live"])
+
+    def test_untrusted_host_reports_actionable_remote_setup(self):
+        with Fixture() as fixture:
+            fixture.mode = "untrusted-host"
+            value = fetch_health(fixture.url)
+            self.assertEqual(value["state"], "untrusted-host")
+            self.assertEqual(value["listener"], "reachable")
+            self.assertFalse(value["fresh"])
+            self.assertIn("HTTP 421", value["error"])
+            self.assertIn("-trusted-hosts", value["error"])
             self.assertEqual(fixture.requests, ["/live"])
 
     def test_remote_health_honors_the_configured_http_proxy(self):
@@ -371,8 +389,20 @@ class HealthTests(_HealthBase):
 class DiscoveryTests(_HealthBase):
     def test_candidates_are_only_the_default_numeric_loopback_listeners(self):
         self.assertEqual(tuple(health_module.LOCAL_HEALTH_URLS),
-                         ("https://127.0.0.1:8443", "https://[::1]:8443",
+                         ("http://127.0.0.1:6061",
+                          "https://127.0.0.1:8443", "https://[::1]:8443",
                           "http://127.0.0.1:8080", "http://[::1]:8080"))
+
+    def test_owned_server_prefers_private_health_and_empty_restores_public_listener(self):
+        descriptor = {"settings": {"http_address": ":8080", "https_address": "[::]:8443",
+                                   "private_http_address": "127.0.0.1:6061"}}
+        self.assertEqual(listener_health_url(descriptor, True), "http://127.0.0.1:6061")
+        self.assertEqual(listener_health_url(descriptor, True, allow_private=False), "https://[::1]:8443")
+        descriptor["settings"]["private_http_address"] = ""
+        self.assertEqual(listener_health_url(descriptor, False), "http://127.0.0.1:8080")
+        self.assertEqual(listener_health_url(descriptor, True), "https://[::1]:8443")
+        del descriptor["settings"]["private_http_address"]
+        self.assertEqual(listener_health_url(descriptor, False), "http://127.0.0.1:8080")
 
     def test_ipv6_listener_is_selected_when_ipv4_is_unavailable(self):
         try:

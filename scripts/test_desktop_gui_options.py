@@ -42,12 +42,41 @@ class StartupOptionsTests(unittest.TestCase):
             self.assertNotIn("output", [f.name for f in fields])
 
     def test_transport_budgets_use_cli_values_and_preserve_unedited_arguments(self):
-        settings = {"http_max_requests": 5, "http_memory_mib": 7, "ws_max_connections": 11, "ws_memory_mib": 13}
-        arguments = ["--ws-memory-mib", "19", "-lab-memory-mib=3"]
+        settings = {"http_max_requests": 5, "http_memory_mib": 7, "ws_max_connections": 11,
+                    "ws_memory_mib": 13, "public_max_connections": 17,
+                    "private_max_connections": 19, "debug_max_connections": 23}
+        arguments = ["--ws-memory-mib", "29", "-private-max-connections=31", "-lab-memory-mib=3"]
         values = initial_values("server", arguments, {"settings": settings})
-        self.assertEqual([values[name.replace("_", "-")] for name in settings], ["5", "7", "11", "19"])
+        self.assertEqual([values[name.replace("_", "-")] for name in settings],
+                         ["5", "7", "11", "29", "17", "31", "23"])
         self.assertEqual(edited_arguments("server", arguments, {"ws-memory-mib": "23"}),
-                         ["-lab-memory-mib=3", "-ws-memory-mib=23"])
+                         ["-private-max-connections=31", "-lab-memory-mib=3", "-ws-memory-mib=23"])
+
+    def test_private_listener_lab_and_host_trust_defaults_follow_server_contract(self):
+        defaults = initial_values("server", [])
+        self.assertEqual(defaults["private-http"], "127.0.0.1:6061")
+        self.assertEqual(defaults["trusted-hosts"], "")
+        self.assertEqual([defaults[name] for name in
+                          ("public-max-connections", "private-max-connections", "debug-max-connections")],
+                         ["512", "64", "8"])
+        self.assertIs(defaults["enable-lab"], False)
+
+        descriptor = {"settings": {"private_http_address": "127.0.0.1:7001",
+                                   "trusted_hosts": "ops.example,192.0.2.4",
+                                   "public_max_connections": 40, "private_max_connections": 20,
+                                   "debug_max_connections": 4},
+                      "features": {"lab": True}}
+        values = initial_values("server", ["-private-http=", "-trusted-hosts=explicit.example",
+                                           "-enable-lab=false"], descriptor)
+        self.assertEqual(values["private-http"], "")
+        self.assertEqual(values["trusted-hosts"], "explicit.example")
+        self.assertEqual([values[name] for name in
+                          ("public-max-connections", "private-max-connections", "debug-max-connections")],
+                         ["40", "20", "4"])
+        self.assertIs(values["enable-lab"], False)
+        self.assertEqual(edited_arguments("server", [], {"private-http": "", "trusted-hosts": "ops.example",
+                                                          "enable-lab": True}),
+                         ["-private-http=", "-trusted-hosts=ops.example", "-enable-lab=true"])
 
     def test_adaptive_checkbox_reads_boolean_from_descriptor(self):
         description = {"settings": {"adaptive": True}}
@@ -71,7 +100,9 @@ class StartupOptionsTests(unittest.TestCase):
         client = fields_for("client")
         self.assertEqual(len({field.name for field in client}), len(client))
         self.assertTrue({"mode", "url", "wsurl", "slice", "shannon-threshold"} <= {field.name for field in client})
-        self.assertTrue({"device", "drbg", "cert-file", "key-file", "on-reseed-failure"} <=
+        self.assertTrue({"device", "drbg", "cert-file", "key-file", "on-reseed-failure", "private-http",
+                         "trusted-hosts", "enable-lab", "public-max-connections", "private-max-connections",
+                         "debug-max-connections"} <=
                         {field.name for field in fields_for("server")})
         self.assertTrue(all(field.kind in ("text", "choice", "bool", "path") for field in client + fields_for("server")))
         with self.assertRaises(FrozenInstanceError):
@@ -145,20 +176,23 @@ class StartupOptionsTests(unittest.TestCase):
 
     def test_lab_debug_and_cookie_edits_preserve_private_paths_and_unrelated_flags(self):
         arguments = ["-lab-sources", "C:/Private registries/lab sources.json", "-lab-allowed-hosts=lab.example",
-                     "-debug", "-cookie=false", "--debug=false", "-lab-allow-remote", "-words=3"]
+                     "-trusted-hosts=ops.example", "-enable-lab", "-debug", "-cookie=false",
+                     "--debug=false", "-lab-allow-remote", "-words=3"]
         values = initial_values("server", arguments, {
             "settings": {"lab_max_connections": 2, "lab_memory_mib": 4},
-            "features": {"debug": True, "cookie": True, "lab_allow_remote": False},
+            "features": {"debug": True, "cookie": True, "lab": False, "lab_allow_remote": False},
         })
         self.assertFalse(values["debug"])
         self.assertFalse(values["cookie"])
+        self.assertTrue(values["enable-lab"])
         self.assertTrue(values["lab-allow-remote"])
         self.assertEqual(values["lab-max-connections"], "2")
         self.assertEqual(values["lab-memory-mib"], "4")
         self.assertEqual(values["lab-sources"], arguments[1])
         self.assertEqual(edited_arguments("server", arguments, {"debug": True, "cookie": True}),
                          ["-lab-sources", arguments[1], "-lab-allowed-hosts=lab.example",
-                          "-lab-allow-remote", "-words=3", "-debug=true", "-cookie=true"])
+                          "-trusted-hosts=ops.example", "-enable-lab", "-lab-allow-remote", "-words=3",
+                          "-debug=true", "-cookie=true"])
         self.assertEqual(edited_arguments("server", arguments, {"lab-sources": "", "lab-allow-remote": False})[-2:],
                          ["-lab-sources=", "-lab-allow-remote=false"])
 
@@ -166,11 +200,13 @@ class StartupOptionsTests(unittest.TestCase):
         for target in ("linux", "win32", "darwin"):
             with self.subTest(platform=target), mock.patch("entropy_gui.options.sys.platform", target):
                 values = initial_values("server", [])
-                self.assertFalse(values["debug"] or values["cookie"] or values["lab-allow-remote"])
+                self.assertFalse(values["debug"] or values["cookie"] or values["enable-lab"] or
+                                 values["lab-allow-remote"])
                 self.assertEqual(values["lab-sources"], "")
                 configured = initial_values("server", [], {"settings": {},
-                    "features": {"debug": True, "cookie": True, "lab_allow_remote": True}})
-                self.assertTrue(configured["debug"] and configured["cookie"] and configured["lab-allow-remote"])
+                    "features": {"debug": True, "cookie": True, "lab": True, "lab_allow_remote": True}})
+                self.assertTrue(configured["debug"] and configured["cookie"] and configured["enable-lab"] and
+                                configured["lab-allow-remote"])
 
     def test_bare_boolean_flags_never_consume_the_following_option(self):
         arguments = ["-enable-https", "-http", "127.0.0.1:8000", "-lab-allow-remote", "-cpu-mix=false"]

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/config"
+	listenerpkg "github.com/fantuz/entropy-service/cmd/entropy-server/internal/listener"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/metrics"
 )
 
@@ -41,20 +42,25 @@ func TestHTTPAndHTTPSStartupServeAndShutdown(t *testing.T) {
 			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = io.WriteString(w, "started")
 			})
+			budget := listenerpkg.NewConnectionBudget(2)
 
 			var server *managedServer
 
 			scheme := "http"
 
 			if secure {
-				server, err = startHTTPS(t.Context(), address, handler, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}}, config.DefaultHTTPTimeouts())
+				server, err = startHTTPSBounded(t.Context(), address, handler, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}}, config.DefaultHTTPTimeouts(), budget)
 				scheme = "https"
 			} else {
-				server, err = startHTTP(t.Context(), address, handler, config.DefaultHTTPTimeouts())
+				server, err = startHTTPBounded(t.Context(), address, handler, config.DefaultHTTPTimeouts(), "HTTP", budget)
 			}
 
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			if server.MaxHeaderBytes != maxHTTPHeaderBytes {
+				t.Fatalf("HTTP header ceiling = %d, want %d", server.MaxHeaderBytes, maxHTTPHeaderBytes)
 			}
 
 			t.Cleanup(func() { _ = server.Close() })
@@ -89,11 +95,19 @@ func TestHTTPAndHTTPSStartupServeAndShutdown(t *testing.T) {
 				t.Fatal("HTTPS did not negotiate verified TLS 1.3")
 			}
 
+			if snapshot := budget.Snapshot(); snapshot.Active != 1 || snapshot.Peak != 1 || snapshot.Limit != 2 {
+				t.Fatalf("bounded listener did not account for the keep-alive connection: %+v", snapshot)
+			}
+
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 
 			if err := server.Shutdown(ctx); err != nil {
 				t.Fatal(err)
+			}
+
+			if snapshot := budget.Snapshot(); snapshot.Active != 0 {
+				t.Fatalf("shutdown did not release the connection budget: %+v", snapshot)
 			}
 
 			if response, err := client.Do(request.Clone(t.Context())); err == nil {
@@ -137,6 +151,10 @@ func TestDebugStartupServesAndShutsDownWithoutPublicMetrics(t *testing.T) {
 	}))
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if server.MaxHeaderBytes != maxHTTPHeaderBytes {
+		t.Fatalf("debug HTTP header ceiling = %d, want %d", server.MaxHeaderBytes, maxHTTPHeaderBytes)
 	}
 
 	t.Cleanup(func() { _ = server.Close() })

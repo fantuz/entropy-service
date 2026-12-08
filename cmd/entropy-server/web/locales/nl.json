@@ -340,6 +340,8 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "Druk op afspelen zodra een clip klaar is. Downloaden bewaart hetzelfde WAV-bestand.",
   "Previous": "Vorige",
   "Prometheus metrics": "Prometheus-metrieken",
+  "PRIVATE LISTENER": "PRIVÉLUISTERPOORT",
+  "PRIVATE BY DEFAULT": "STANDAARD PRIVÉ",
   "QR code encoding a server-generated hexadecimal sample": "QR-code met een op de server gegenereerd hexadecimaal sample",
   "QR image API": "QR-afbeeldings-API",
   "READY TO ANALYZE": "KLAAR OM TE ANALYSEREN",

@@ -340,6 +340,8 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "Press play once a clip is ready. Download saves the same WAV file.",
   "Previous": "Previous",
   "Prometheus metrics": "Prometheus metrics",
+  "PRIVATE LISTENER": "PRIVATE LISTENER",
+  "PRIVATE BY DEFAULT": "PRIVATE BY DEFAULT",
   "QR code encoding a server-generated hexadecimal sample": "QR code encoding a server-generated hexadecimal sample",
   "QR image API": "QR image API",
   "READY TO ANALYZE": "READY TO ANALYZE",

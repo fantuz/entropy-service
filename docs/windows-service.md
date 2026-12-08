@@ -30,7 +30,10 @@ It does not start it immediately. It uses the dedicated virtual account
 move/delete the executable while installed. No firewall or trust-store changes
 are made. A user-writable binary directory is unsuitable for a persistent service.
 
-Default service listeners are HTTP `127.0.0.1:8080` and HTTPS `127.0.0.1:8443`.
+Default service listeners are public HTTP `127.0.0.1:8080`, HTTPS
+`127.0.0.1:8443`, and private operational HTTP `127.0.0.1:6061`. Server-side
+LAB routes are disabled. The private listener carries metrics and enabled LAB
+routes; it remains loopback-only unless the operator deliberately changes it.
 Open <https://127.0.0.1:8443/> after explicitly trusting the public certificate.
 For an initial HTTP-only test, install with:
 
@@ -113,8 +116,9 @@ commands refuse registrations that do not match its executable/account/arguments
 Do not use service control on a server started by the GUI or console.
 
 SCM **Running** means startup and listener binding completed. It does not certify
-seed freshness: use `/ready` and `/metrics` for reseed failures and generation
-availability. No automatic failure/restart loop is configured by this installer.
+seed freshness: use public `https://127.0.0.1:8443/ready` and private
+`http://127.0.0.1:6061/metrics` for reseed failures and generation availability.
+No automatic failure/restart loop is configured by this installer.
 
 ## Validation
 

@@ -340,6 +340,8 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "Prima reproduzir quando o excerto estiver pronto. Descarregar guarda o mesmo ficheiro WAV.",
   "Previous": "Anterior",
   "Prometheus metrics": "Métricas Prometheus",
+  "PRIVATE LISTENER": "ESCUTA PRIVADA",
+  "PRIVATE BY DEFAULT": "PRIVADO POR PREDEFINIÇÃO",
   "QR code encoding a server-generated hexadecimal sample": "Código QR que codifica uma amostra hexadecimal gerada pelo servidor",
   "QR image API": "API de imagens QR",
   "READY TO ANALYZE": "PRONTO PARA ANALISAR",

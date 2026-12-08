@@ -19,7 +19,8 @@ from .model import safe_text
 
 MAX_HEALTH_BYTES = 65536
 _MAX_DIAL_ADDRESSES = 16
-LOCAL_HEALTH_URLS = ("https://127.0.0.1:8443", "https://[::1]:8443",
+LOCAL_HEALTH_URLS = ("http://127.0.0.1:6061",
+                     "https://127.0.0.1:8443", "https://[::1]:8443",
                      "http://127.0.0.1:8080", "http://[::1]:8080")
 _DISCOVERY_IO_TIMEOUT = 1.0
 _CONTEXT_UNSET = object()
@@ -29,6 +30,10 @@ _NUMBER_FIELDS = ("reseed_age_ms", "reseed_failures_total", "reseed_interval_ms"
 
 class HealthError(ValueError):
     """A response cannot safely describe current server health."""
+
+
+class UntrustedHostError(HealthError):
+    """The server rejected the requested DNS authority before routing."""
 
 
 def normalize_url(value):
@@ -44,6 +49,38 @@ def normalize_url(value):
             or port is not None and not 1 <= port <= 65535):
         raise ValueError("Use HTTP(S) without credentials, query parameters or fragments")
     return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+
+
+def listener_health_url(descriptor, secure, *, allow_private=True):
+    """Map validated listener settings to the preferred loopback health URL.
+
+    New servers keep operational routes on private HTTP by default. Older
+    descriptions, or an explicit empty private listener, retain the public
+    HTTP/HTTPS health location. A caller with an HTTPS-only trust policy can
+    opt out of the plaintext private suggestion.
+    """
+    settings = descriptor.get("settings", {}) if isinstance(descriptor, dict) else {}
+    if not isinstance(settings, dict):
+        return ""
+    private = settings.get("private_http_address")
+    if allow_private and isinstance(private, str) and private:
+        address, secure = private, False
+    else:
+        address = settings.get("https_address" if secure else "http_address", "")
+    if not isinstance(address, str):
+        return ""
+    try:
+        target = urlsplit("//" + address)
+        port = target.port
+        if not port:
+            return ""
+        host = target.hostname or "127.0.0.1"
+        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
+        if ":" in host:
+            host = "[" + host + "]"
+        return f"{'https' if secure else 'http'}://{host}:{port}"
+    except ValueError:
+        return ""
 
 
 def is_loopback_url(url):
@@ -386,6 +423,8 @@ def _read_response(opener, url, timeout):
         response = error  # A 503 readiness body is useful, not a transport failure.
     with response:
         code = response.status
+        if code == 421:
+            raise UntrustedHostError("Server rejected the HTTP Host")
         if code not in (200, 503):
             raise HealthError("Unexpected health HTTP status")
         if response.headers.get_content_type() != "application/json":
@@ -430,6 +469,13 @@ def _fetch(url, timeout, control, context, *, direct=False):
             raise OSError("Health request cancelled")
         result.update(state="ready" if ready["ready"] else "degraded", fresh=True,
                       listener="reachable", live=True, ready=ready["ready"], health=health)
+    except UntrustedHostError:
+        result.update(
+            state="untrusted-host",
+            listener="reachable",
+            error=("The server rejected this DNS Host (HTTP 421). Add the exact name to "
+                   "entropy-server -trusted-hosts, or connect with a literal IP address."),
+        )
     except HealthError:
         result.update(state="invalid", listener="reachable", error="The endpoint returned an invalid health response.")
     except (OSError, ValueError, http.client.HTTPException) as error:
@@ -524,8 +570,10 @@ class HealthSession:
         for url in LOCAL_HEALTH_URLS:
             if urlsplit(url).scheme == "http":
                 if trust_failure or self.ca_file:
-                    break
+                    continue
                 context = None
+            elif context is None:
+                context = _CONTEXT_UNSET
             value, context = self._observe(generation, url, context, timeout)
             if value is None or value["fresh"]:
                 return value, context
@@ -539,7 +587,8 @@ class HealthSession:
                 detail += " If you use local HTTP, enter http://127.0.0.1:8080 and click Connect."
             value = _empty(None, "tls-error", detail, "tls-unverified")
         else:
-            ports = "HTTPS port 8443" if self.ca_file else "HTTPS port 8443 or HTTP port 8080"
+            ports = ("HTTPS port 8443" if self.ca_file else
+                     "private HTTP port 6061, HTTPS port 8443 or public HTTP port 8080")
             value = _empty(None, "not-found", f"No entropy-server found on {ports}. Enter its URL or start the server "
                            "and choose Find local. If Start failed, check Local server logs.")
         value["checked_at"] = time.time()

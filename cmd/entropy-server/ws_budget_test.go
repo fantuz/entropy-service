@@ -135,63 +135,126 @@ func waitBudgetActive(t *testing.T, budget *webSocketBudget, want int) {
 }
 
 func TestWebSocketInboundMessageLimit(t *testing.T) {
+	for _, size := range []int{wsInboundLimit + 1, 128 << 10} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			budget := newWebSocketBudget(4, 1<<20)
+			server := budgetTestServer(t, budget, false)
+			dialer := *websocket.DefaultDialer
+			dialer.HandshakeTimeout = 2 * time.Second
+			// Put the complete declared length in the first frame. Fragmented
+			// application messages are rejected immediately as policy violations
+			// when their first frame is observed, before their total size is known.
+			dialer.WriteBufferSize = size + 32
+
+			conn, response, err := dialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/stream?bytes=64", nil)
+			if response != nil && response.Body != nil {
+				_ = response.Body.Close()
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer conn.Close()
+
+			_ = conn.WriteMessage(websocket.BinaryMessage, make([]byte, size))
+
+			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+
+			if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
+				t.Fatalf("oversized message did not receive close 1009: %v", err)
+			}
+
+			waitBudgetActive(t, budget, 0)
+		})
+	}
+}
+
+func TestWebSocketRejectsInboundApplicationMessages(t *testing.T) {
 	for _, path := range []string{
 		"/stream?bytes=64", "/bytes?bytes=64", "/colors?bytes=64", "/words?words=3",
 		"/bytes?bytes=64&format=compact", "/colors?bytes=64&format=hash",
 	} {
-		for _, size := range []int{wsInboundLimit + 1, 128 << 10} {
-			t.Run(path+"/"+strconv.Itoa(size), func(t *testing.T) {
+		for _, kind := range []int{websocket.BinaryMessage, websocket.TextMessage} {
+			name := "binary"
+			if kind == websocket.TextMessage {
+				name = "text"
+			}
+
+			t.Run(path+"/"+name, func(t *testing.T) {
 				budget := newWebSocketBudget(4, 1<<20)
 				server := budgetTestServer(t, budget, false)
 				conn := budgetConnect(t, server, path)
-				pong := make(chan struct{})
-				errCh := make(chan error, 1)
 
-				conn.SetPongHandler(func(string) error { close(pong); return nil })
+				// The server rejects on the first data frame, so a fragmented client
+				// write may be interrupted before WriteMessage returns.
+				_ = conn.WriteMessage(kind, make([]byte, wsInboundLimit))
 
-				go func() {
-					_, _, err := conn.ReadMessage()
-					errCh <- err
-				}()
+				_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+				_, _, err := conn.ReadMessage()
 
-				// Separate messages at the limit must not accumulate toward it.
-				for _, kind := range []int{websocket.BinaryMessage, websocket.TextMessage} {
-					if err := conn.WriteMessage(kind, make([]byte, wsInboundLimit)); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)); err != nil {
-					t.Fatal(err)
-				}
-
-				select {
-				case <-pong:
-				case <-time.After(2 * time.Second):
-					t.Fatal("legal messages or ping were rejected")
-				}
-
-				// A small write buffer fragments this across continuation frames.
-				kind := websocket.BinaryMessage
-				if size > wsInboundLimit+1 {
-					kind = websocket.TextMessage
-				}
-
-				_ = conn.WriteMessage(kind, make([]byte, size))
-
-				select {
-				case err := <-errCh:
-					if !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
-						t.Fatalf("oversized message did not receive close 1009: %v", err)
-					}
-				case <-time.After(2 * time.Second):
-					t.Fatal("oversized message was accepted")
+				var closeErr *websocket.CloseError
+				if !errors.As(err, &closeErr) || closeErr.Code != websocket.ClosePolicyViolation || closeErr.Text != wsInboundPolicyReason {
+					t.Fatalf("unexpected inbound message close = %v", err)
 				}
 
 				waitBudgetActive(t, budget, 0)
 			})
 		}
 	}
+}
+
+func TestWebSocketControlFramesAndNormalClose(t *testing.T) {
+	budget := newWebSocketBudget(4, 1<<20)
+	server := budgetTestServer(t, budget, false)
+	conn := budgetConnect(t, server, "/stream?bytes=64")
+	pong := make(chan string, 1)
+	errCh := make(chan error, 1)
+
+	conn.SetPongHandler(func(data string) error {
+		pong <- data
+		return nil
+	})
+
+	go func() {
+		_, _, err := conn.ReadMessage()
+		errCh <- err
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	if err := conn.WriteControl(websocket.PongMessage, []byte("unsolicited"), deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := conn.WriteControl(websocket.PingMessage, []byte("probe"), deadline); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case data := <-pong:
+		if data != "probe" {
+			t.Fatalf("pong payload = %q", data)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("ping did not receive pong")
+	}
+
+	if err := conn.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-errCh:
+		var closeErr *websocket.CloseError
+		if !errors.As(err, &closeErr) || closeErr.Code != websocket.CloseNormalClosure {
+			t.Fatalf("normal close response = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("normal close was not handled")
+	}
+
+	waitBudgetActive(t, budget, 0)
 }
 
 func TestWebSocketConnectionBudgetSharedAcrossListeners(t *testing.T) {

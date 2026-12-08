@@ -563,6 +563,8 @@
   "Previous byte (grouped)": "Предыдущий байт (сгруппировано)",
   "Project README · plain text": "README проекта · обычный текст",
   "Prometheus metrics": "Метрики Prometheus",
+  "PRIVATE LISTENER": "ПРИВАТНЫЙ СЛУШАТЕЛЬ",
+  "PRIVATE BY DEFAULT": "ПО УМОЛЧАНИЮ ЗАКРЫТ",
   "Public source text; normally permits browser CORS.": "Открытый исходный текст; обычно разрешает браузерный CORS.",
   "Public source text; normally permits browser CORS. Browser route: the target must allow CORS; this page cannot grant that permission. Try HTTPBin or the public README examples. For ordinary pages, register a webpage source and restart with -lab-sources=lab-sources.json.": "Открытый исходный текст; обычно разрешает браузерный CORS. Режим браузера: целевой сайт должен разрешать CORS; эта страница не может дать такое разрешение. Попробуйте HTTPBin или примеры общедоступного README. Для обычных страниц зарегистрируйте веб-источник и перезапустите с -lab-sources=lab-sources.json.",
   "QR code encoding a server-generated hexadecimal sample": "QR-код с шестнадцатеричной выборкой, созданной сервером",

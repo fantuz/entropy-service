@@ -52,8 +52,13 @@ The architecture-based backend policy uses the binary's Go target architecture (
 | Flag | Default | Purpose |
 | --- | --- | --- |
 | `-http` | `:8080` | HTTP address; binds all interfaces by default. |
+| `-private-http` | `127.0.0.1:6061` | Private operational HTTP address. It serves the public routes plus `/metrics*` and enabled `/lab/*`. An empty value disables this listener and restores the legacy combined route set on public HTTP/HTTPS. |
 | `-https` | `:8443` | HTTPS address; binds all interfaces by default. |
 | `-enable-https` | `true` | Enable HTTPS; the packaged service explicitly disables it. |
+| `-trusted-hosts` | empty | Up to 32 additional exact DNS names or IPs accepted as the actual HTTP `Host` on every listener; comma-separated, without URLs, ports or wildcards. `localhost` and literal IPs are trusted by default. |
+| `-public-max-connections` | `512` | Positive shared accepted-TCP ceiling across public HTTP and HTTPS. |
+| `-private-max-connections` | `64` | Positive accepted-TCP ceiling for the private operational listener. |
+| `-debug-max-connections` | `8` | Positive accepted-TCP ceiling for the optional pprof listener. |
 | `-cert-file` | `cert.pem` | TLS certificate path. |
 | `-key-file` | `key.pem` | TLS private key path. |
 | `-debug` | `false` | Debug output and loopback pprof on port 6060. |
@@ -63,6 +68,17 @@ for explicit, unique self-signed local identities, or provision a CA-issued
 chain and matching private key. See [TLS provisioning](tls-certificates.md)
 for SANs, expiry, safe reuse at startup and migration from the retired public key.
 Normal server startup never generates or replaces an identity.
+
+The private listener is a routing and availability boundary, not authentication.
+Keep it on loopback or place a non-loopback bind behind an authenticated proxy
+and network policy. Public, private and debug connection budgets are independent,
+so public socket pressure cannot consume their reserved admission slots. They are
+process-wide boundary ceilings, not per-client quotas or protection from kernel
+listen-backlog exhaustion.
+
+Every HTTP, HTTPS and debug connection also has a fixed 64 KiB request-header
+ceiling. This is intentionally separate from body/sample limits and bounds
+header parsing memory before a request reaches the route-specific budgets.
 
 An explicit `-tags=experimental_barzakh` build additionally accepts
 `-drbg=barzakh-521-experimental` for local research. The variable-time Go
@@ -79,7 +95,8 @@ See [construction, provenance and patent limitations](experimental-barzakh.md).
 | `-refresh-colors-ms` | `1500` | Default `/stream`, `/colors` and `/words` WS interval in ms. |
 | `-refresh` | `5000` | HTTP word-page interval in ms; HTML rounds up to seconds. |
 | `-fingerprint` | `2097152` | Upload prefix analysed statistically; full-upload SHA-256 is unaffected. |
-| `-lab-sources` | empty | Strict JSON registry of experimental peers/devices/sockets; opens sources on demand. |
+| `-enable-lab` | `false` | Opt in to server-side experimental LAB routes. They are served on private HTTP by default. |
+| `-lab-sources` | empty | Strict JSON registry of experimental peers/devices/sockets; opens sources on demand. For compatibility, a non-empty registry implies `-enable-lab=true` when that flag is omitted. Pairing a registry with explicit `-enable-lab=false` is a startup error. |
 | `-lab-allow-remote` | `false` | Permit non-loopback clients to use registered lab bridges. |
 | `-lab-allowed-hosts` | empty | Additional exact inbound Host names/IPs for default loopback-only LAB access; comma-separated, no URLs, ports or wildcards. Does not authorize remote peers. `localhost` and literal loopback IPs are already trusted. |
 | `-lab-max-connections` | `8` | Separate simultaneous bridge limit. |
@@ -125,7 +142,7 @@ migration](source-io.md).
 
 `-cpu-mix` prefers RDSEED, falls back to RDRAND, and takes precedence over `-rdrand-mix`. Mixing applies to **startup and reseed input**, not every output byte. Hardware attempts are bounded; if CPU randomness is unavailable, `-cpu-mix` retains the configured source bytes and logs the first failure. It does not turn the CPU instructions into a replacement for the configured source.
 
-The systemd package overrides standalone defaults: it is **not enabled or started** by installation, uses an unprivileged systemd identity, binds only to 127.0.0.1:8080, and requires /dev/urandom. Switching to a hardware QRNG requires explicit Unix/group and systemd device permissions. See [packaged deployment](packaged-service.md).
+The systemd package overrides standalone defaults: it is **not enabled or started** by installation, uses an unprivileged systemd identity, binds public HTTP to `127.0.0.1:8080` and private operations to `127.0.0.1:6061`, keeps LAB disabled, and requires `/dev/urandom`. Switching to a hardware QRNG requires explicit Unix/group and systemd device permissions. See [packaged deployment](packaged-service.md).
 
 ### Preference cookies
 
@@ -464,13 +481,18 @@ record. `WARN` is an assessment, not a nonzero exit code.
 See [client experiments](client-experiments.md) for the JSONL contract, longer
 runs, payload comparisons and a report-analysis example.
 
-See [experimental source/socket labs](source-labs.md) and the
+Server-side LAB routes are absent until `-enable-lab=true`; by default they are
+available only through the private listener at `http://127.0.0.1:6061`. See
+[experimental source/socket labs](source-labs.md) and the
 [registry example](../resources/lab-sources.example.json) for peer/self links,
 protocols, deadlines and exposure rules.
 
 Default LAB access requires both a loopback TCP peer and a trusted inbound Host.
-Custom local names need `-lab-allowed-hosts=lab.example.test`; this does not
-resolve DNS or enable remote clients. See [LAB access and device-read safety](lab-safety.md)
+Custom local names normally need both `-trusted-hosts=lab.example.test` at the
+outer HTTP boundary and `-lab-allowed-hosts=lab.example.test` at the LAB boundary;
+neither option resolves DNS or enables remote clients. `-lab-allow-remote=true`
+relaxes the LAB peer restriction but does not bypass `-trusted-hosts`. See
+[LAB access and device-read safety](lab-safety.md)
 for the DNS-rebinding rationale, reverse-proxy boundary and migration examples.
 
 The registry also supports `webpage` body prefixes/URL pools and `rtsp`/`onvif`

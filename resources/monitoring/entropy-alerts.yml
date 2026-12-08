@@ -53,12 +53,18 @@ groups:
           or (rate(ws_rejected_connections_total{job="entropy-service"}[5m]) > 0)
           or (rate(ws_rejected_memory_total{job="entropy-service"}[5m]) > 0)
           or (rate(ws_rejected_size_total{job="entropy-service"}[5m]) > 0)
+          or (rate(tcp_connections_rejected_total{job="entropy-service"}[5m]) > 0)
+          or (
+            tcp_connections_active{job="entropy-service"}
+            >= on(job, instance, boundary)
+            tcp_connections_limit{job="entropy-service"}
+          )
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Entropy admission limits are rejecting requests
-          description: Inspect request sizes and load before changing concurrency or memory budgets.
+          summary: Entropy admission limits are saturated or rejecting work
+          description: Inspect connection pressure, request sizes and load before changing connection, concurrency or memory budgets.
       - alert: EntropyHTTPSProbeFailed
         expr: probe_success{job="entropy-service-https"} == 0
         for: 1m

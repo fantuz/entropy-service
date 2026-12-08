@@ -23,7 +23,8 @@ available for machine-readable output and skips the interactive report.
 
 Server checks cover registry loading, TLS key-pair loading and certificate
 dates, the actual opened seed source (including fallback), complete root seed
-reading, DRBG initialization and successful HTTP/HTTPS/debug listener binding.
+reading, DRBG initialization and successful public HTTP/HTTPS, private HTTP and
+debug listener binding.
 Certificate date checks do not establish trust or hostname validity. Debug bind
 failure now fails startup instead of announcing an unavailable listener.
 `/live` and `/ready` remain the authoritative running-service probes; the
@@ -36,7 +37,7 @@ fragments are omitted from human and JSONL reports; control characters in
 reported paths are escaped. Statistical diagnostics screen the sample and do
 not certify its source or unpredictability.
 
-If an enabled HTTP, HTTPS or debug listener stops accepting connections after
+If an enabled public HTTP, HTTPS, private HTTP or debug listener stops accepting connections after
 startup because its serving loop returned a terminal error, the service
 cancels active work and drains all listeners under the usual five-second
 deadline. The error identifies the listener and its bound address. The CLI
@@ -46,8 +47,9 @@ Service Control Manager. Operator-requested stops follow the normal exit path.
 
 ## Prometheus scrape configuration
 
-Use `/metrics` as the single Prometheus scrape path for each server process.
-Choose one HTTP or HTTPS listener per process, since both expose the same counters:
+Use `/metrics` on the private operational listener as the single Prometheus
+scrape path for each server process. The default private address is loopback
+`127.0.0.1:6061`:
 
 ```yaml
 scrape_configs:
@@ -55,10 +57,13 @@ scrape_configs:
     metrics_path: /metrics
     scrape_interval: 15s
     static_configs:
-      - targets: ["127.0.0.1:8080"]
+      - targets: ["127.0.0.1:6061"]
 ```
 
-The canonical endpoint emits each metric family once, with seconds and bytes
+Public HTTP and HTTPS do not expose `/metrics*` in the default split. Setting
+`-private-http=` explicitly disables the private listener and restores the
+legacy combined route set on both public listeners; in that mode, scrape only
+one of them. The canonical endpoint emits each metric family once, with seconds and bytes
 as base units. `/metrics-1` and `/metrics-2` retain compatibility values, including
 the old `wss_payloads`, whole-MiB generated count, millisecond seed age, root-only
 reseed view and disabled buffers. Do not add aliases or their unit-converted
@@ -70,9 +75,9 @@ from `/metrics`; use that endpoint for Prometheus.
 
 `rng_bytes_generated_total` includes internal DRBG seed derivation, whereas
 `wss_payloads_total` counts completed outbound WS/WSS application messages,
-including lab events. They measure different work. `http_requests_total` includes
-health checks, metrics scrapes, upgrades and static files, excluding the debug
-listener. Admission gauges describe reserved estimates and slots; their HELP
+including LAB events. They measure different work. `http_requests_total` includes
+requests on public and private HTTP listeners—health checks, metrics scrapes,
+upgrades and static files—but excludes the debug listener. Admission gauges describe reserved estimates and slots; their HELP
 text distinguishes them from RSS and physical entropy.
 
 For loaded-certificate metrics, tested alert rules and an external HTTPS
@@ -84,7 +89,11 @@ The generated-sample ceiling is **32 MiB**, shared by binary HTTP/WebSocket hand
 
 | Resource | Default policy |
 | --- | --- |
-| Incoming WebSocket message | 1 KiB maximum; the server does not need large client messages. |
+| Incoming WebSocket application message | Rejected on the first data frame; a 1 KiB read ceiling remains as defense in depth. Control frames and endpoint-specific preambles are handled separately. |
+| HTTP request headers | Fixed 64 KiB maximum per connection on public, private and debug listeners. |
+| Accepted public TCP | At most 512 connections shared by HTTP and HTTPS, including TLS handshakes, incomplete headers, keep-alive and hijacked WebSockets. |
+| Accepted private TCP | At most 64 connections on the operational listener. Its capacity is independent of public traffic. |
+| Accepted debug TCP | At most 8 connections when pprof is enabled. Its capacity is independent of public/private traffic. |
 | Entropy WebSockets | At most 128 admitted connections and 1024 MiB estimated working memory, shared across HTTP/HTTPS. Reservations last until disconnect. |
 | HTTP generation and file analysis | At most 128 admitted requests and 512 MiB estimated working memory, shared across HTTP/HTTPS. Probes and static files are excluded. |
 | RGB/bit-count images | Square size 64–1024, default 1024; gallery previews use 128. Reservation: 64 KiB request overhead + 1 MiB PNG scratch + 16 bytes per pixel, before allocation. |
@@ -105,11 +114,22 @@ consumers, before changing either setting. [Mixed-load audit](benchmarks.md#mixe
 
 Invalid sample parameters return 400. A request whose reservation exceeds the entire memory budget returns 413; temporary connection/request or aggregate-memory exhaustion returns 503 with `Retry-After: 1`. Successful WebSocket admission is still followed by the usual Upgrade validation.
 
+The TCP ceilings act before HTTP parsing or TLS handshakes. When a boundary is
+full, an accepted socket is closed and the accept loop waits for capacity; no
+HTTP 503 can be sent because no request exists yet. The
+`tcp_connections_{active,limit,peak}` gauges and
+`tcp_connections_rejected_total` counter use values from the fixed `boundary`
+label set `public`, `private` and `debug`; a disabled boundary has no series.
+Rejections exclude SYN/listen-backlog drops made by the operating system. These
+limits bound process resources; they provide no per-client fairness,
+authentication or rate limiting.
+
 HTTP responses with status **400 or higher** are logged to stderr with method, path, status, duration and remote address. Query strings and request bodies are omitted. After a successful WS upgrade, later stream errors are connection events rather than new HTTP response statuses. Under systemd, console logs are available through `journalctl`.
 
 ## Shutdown executive summary
 
-On SIGINT or SIGTERM, the server stops its public listeners and joins HTTP and
+On SIGINT or SIGTERM, the server stops all enabled public, private and debug
+listeners and joins HTTP and
 hijacked WebSocket handlers under the shared five-second deadline. It then logs
 three process-lifetime summary lines before `shutdown complete`, for example:
 
@@ -124,8 +144,9 @@ shutdown DRBG_generated_MB=9.000 (includes internal seed work; served bytes excl
   public static files, health/metrics, errors and generated outputs, excluding
   HEAD bodies. WS includes binary, compact, JSON/hash and word payloads, with
   their encoding/digest overhead; it excludes failed/incomplete messages.
-- **TCP_accepted** counts accepted public HTTP/HTTPS connections, including
-  failed TLS/HTTP sessions and sockets later upgraded to WS. It counts a
+- **TCP_accepted** counts admitted HTTP/HTTPS connections on the public and
+  private listeners, including failed TLS/HTTP sessions and sockets later
+  upgraded to WS; it excludes pprof debug traffic. It counts a
   keep-alive socket once; **HTTP_requests** counts its requests individually,
   including WS handshake attempts. **WS_sessions** counts successful upgrades;
   **WS_messages** counts successfully written application messages.

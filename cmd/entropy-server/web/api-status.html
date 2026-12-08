@@ -37,7 +37,7 @@
         <section class="status-card" id="metrics-card" data-state="waiting">
           <h2><span data-i18n="Prometheus metrics">Prometheus metrics</span></h2>
           <div class="status-value" id="metrics-value" role="status"><span data-i18n="Checking…">Checking…</span></div>
-          <div class="status-detail"><a href="/metrics">GET /metrics</a></div>
+          <div class="status-detail"><a href="/metrics">GET /metrics</a> · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></div>
         </section>
       </div>
       <section aria-labelledby="capacity-title" class="status-kpis">
@@ -198,7 +198,7 @@
       <details class="panel">
         <summary><span data-i18n="Compatible legacy endpoints">Compatible legacy endpoints</span></summary>
         <p><span data-i18n="The aliases below remain registered for existing clients. They do not represent separate DRBG instances or independent health checks. Scrape only one metrics endpoint.">The aliases below remain registered for existing clients. They do not represent separate DRBG instances or independent health checks. Scrape only one metrics endpoint.</span></p>
-        <p><a href="/health-1">/health-1</a> · <a href="/health-2">/health-2</a> · <a href="/metrics-1">/metrics-1</a></p>
+        <p><a href="/health-1">/health-1</a> · <a href="/health-2">/health-2</a> · <a href="/metrics-1">/metrics-1</a> <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></p>
       </details>
       <div class="panel"><p><span data-i18n="The browser dashboard is informational. Monitoring systems should continue to query the underlying JSON and Prometheus routes directly.">The browser dashboard is informational. Monitoring systems should continue to query the underlying JSON and Prometheus routes directly.</span></p></div>
     </main>

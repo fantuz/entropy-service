@@ -485,9 +485,23 @@ field and connection notice retain their positions.
 
 | Canonical route | Meaning |
 | --- | --- |
-| `/live` | HTTP liveness, independent of seed freshness |
-| `/ready` | Fresh reseeding and readiness (may return 503 when degraded) |
-| `/metrics` | Canonical Prometheus service counters and limits |
+| `/live` | HTTP liveness, independent of seed freshness; public and private listeners |
+| `/ready` | Fresh reseeding and readiness (may return 503 when degraded); public and private listeners |
+| `/metrics` | Canonical Prometheus service counters and limits; private listener by default |
+
+The dashboard HTML is available on both listener boundaries. Open
+`http://127.0.0.1:6061/api-status.html` on the server host for the complete
+default view. When the page is opened through public HTTP/HTTPS, remote GUI and
+browser users retain liveness, readiness and the readiness-derived fields, while
+the metrics card explicitly reports **PRIVATE LISTENER** and the Prometheus KPI
+panels remain unavailable. This is an intentional route boundary, not a server
+failure. Setting `-private-http=` restores the legacy combined route surface.
+
+For a dashboard on another host to include the Prometheus panels, expose the
+private listener deliberately and open the dashboard on that same origin. Use a
+firewall, VPN or authenticated reverse proxy. The private bind and trusted Host
+checks do not authenticate users; do not expose the listener merely to make the
+panels appear.
 
 This page polls the existing endpoints on a configurable interval (default
 five seconds, selectable from **0.05 to 60 seconds**). The next cycle starts only
@@ -557,9 +571,11 @@ they are not a complete memory profiler. Use runtime/pprof data for heap/RSS
 investigation and hardware instrumentation for actual seed-source buffering. The original API endpoints are unchanged.
 For monitoring, continue querying the JSON/Prometheus routes directly.
 
-Compatibility aliases `/health-1`, `/health-2`, `/metrics-1` and `/metrics-2` remain available,
-and their links are grouped in a collapsible section. Do **not** scrape both
-metrics aliases as independent data sources: they represent the same service.
+Compatibility aliases `/health-1`, `/health-2`, `/metrics-1` and `/metrics-2`
+remain available on the matching boundaries, and their links are grouped in a
+collapsible section. The health aliases are public; the metrics aliases are
+private by default. Do **not** scrape both metrics aliases as independent data
+sources: they represent the same service.
 
 The dashboard is informational and does not add authentication. Use normal
 network/access controls for externally exposed deployments.

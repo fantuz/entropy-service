@@ -563,6 +563,8 @@
   "Previous byte (grouped)": "Předchozí bajt (seskupený)",
   "Project README · plain text": "README projektu · prostý text",
   "Prometheus metrics": "Metriky Prometheus",
+  "PRIVATE LISTENER": "SOUKROMÝ NASLOUCHAČ",
+  "PRIVATE BY DEFAULT": "VE VÝCHOZÍM NASTAVENÍ SOUKROMÉ",
   "Public source text; normally permits browser CORS.": "Veřejný zdrojový text; obvykle povoluje CORS v prohlížeči.",
   "Public source text; normally permits browser CORS. Browser route: the target must allow CORS; this page cannot grant that permission. Try HTTPBin or the public README examples. For ordinary pages, register a webpage source and restart with -lab-sources=lab-sources.json.": "Veřejný zdrojový text; obvykle povoluje CORS v prohlížeči. Cesta přes prohlížeč: cíl musí povolit CORS; tato stránka oprávnění udělit nemůže. Vyzkoušejte HTTPBin nebo příklady veřejných README. U běžných stránek zaregistrujte webový zdroj a restartujte s -lab-sources=lab-sources.json.",
   "QR code encoding a server-generated hexadecimal sample": "QR kód obsahující hexadecimální vzorek vygenerovaný serverem",

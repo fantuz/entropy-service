@@ -10,10 +10,21 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/listener"
+)
+
+const (
+	localhostHostName  = "localhost"
+	maxHTTPHeaderBytes = 64 << 10
 )
 
 // Bind before announcing startup. Debug traffic stays outside public metrics.
 func startDebugHTTP(ctx context.Context, addr string, handler http.Handler) (*managedServer, error) {
+	return startDebugHTTPBounded(ctx, addr, handler, nil)
+}
+
+func startDebugHTTPBounded(ctx context.Context, addr string, handler http.Handler, budget *listener.ConnectionBudget) (*managedServer, error) {
 	var lc net.ListenConfig
 
 	ln, err := lc.Listen(ctx, "tcp", addr)
@@ -21,7 +32,14 @@ func startDebugHTTP(ctx context.Context, addr string, handler http.Handler) (*ma
 		return nil, err
 	}
 
-	server := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	if budget != nil {
+		ln = listener.LimitConnections(ln, budget)
+	}
+
+	server := &http.Server{
+		Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes: maxHTTPHeaderBytes,
+	}
 
 	return serveListener(ctx, server, ln, "debug"), nil
 }
@@ -123,8 +141,12 @@ func (s *managedServer) Shutdown(ctx context.Context) error {
 	}
 }
 
+const wsInboundPolicyReason = "inbound application messages are not accepted"
+
 // websocketContext interrupts blocked reads AND writes on cancellation. Cleanup
-// joins the reader before the handler releases its private generator.
+// joins the reader before the handler releases its private generator. After any
+// endpoint-specific handshake these are server-push streams: NextReader services
+// close, ping and pong frames, but the first application message violates policy.
 func websocketContext(parent context.Context, conn *websocket.Conn) (context.Context, func()) {
 	conn.SetReadLimit(wsInboundLimit)
 
@@ -136,10 +158,10 @@ func websocketContext(parent context.Context, conn *websocket.Conn) (context.Con
 		defer close(done)
 		defer cancel()
 
-		for {
-			if _, _, err := conn.ReadMessage(); err != nil {
-				return
-			}
+		if _, _, err := conn.NextReader(); err == nil {
+			_ = conn.WriteControl(websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.ClosePolicyViolation, wsInboundPolicyReason),
+				time.Now().Add(time.Second))
 		}
 	}()
 

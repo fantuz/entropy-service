@@ -33,11 +33,13 @@ let resolveMetrics;
 let latestSignal;
 let metricsBody = "rng_bytes_generated_total 100\nws_connections_active 0";
 let blockMetrics = true;
+let metricsMissing = false;
 let ready = true;
 const fetchFake = async (path, {signal}) => {
     fetchCount++;
     latestSignal = signal;
     if (path === "/metrics") {
+        if (metricsMissing) return {ok:false, status:404, text: async () => "not found"};
         const captured = metricsBody;
         return {ok:true, text: async () => {
             // Simulate a delayed body that settles even after cancellation.
@@ -137,4 +139,9 @@ assert.equal(document.getElementById("rng-source").textContent, "test");
 assert.equal(renderedMetrics.at(-1), metricsBody, "a stale response must not overwrite the restored view");
 assert.ok(!renderedMetrics.includes("old observation"));
 assert.deepEqual([...active.values()].map(t => t.delay), [1750], "restoring leaves one polling timer");
+metricsMissing = true;
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(document.getElementById("metrics-value").textContent, "PRIVATE LISTENER",
+    "a split public listener must explain where metrics moved");
 console.log("Status dashboard scheduler: passed");

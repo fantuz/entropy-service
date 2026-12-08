@@ -9,7 +9,6 @@ import signal
 import sys
 import threading
 from datetime import datetime
-from urllib.parse import urlsplit
 
 import cairo
 import gi
@@ -21,7 +20,7 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 from .model import StreamModel, client_failure_text, performance_text, received_throughput, safe_text
 from .process import ClientSession, describe
-from .health import LOCAL_HEALTH_URLS, HealthSession, is_loopback_url
+from .health import LOCAL_HEALTH_URLS, HealthSession, is_loopback_url, listener_health_url
 from .controls import SettingsWindow
 from .server_process import ServerSession
 from .options import initial_arguments, initial_values
@@ -31,7 +30,8 @@ from .web import web_application_url
 HISTORY_ROWS = 128
 LABELS = {
     "drbg": "DRBG algorithm", "seed_source": "Requested seed source",
-    "http_address": "HTTP listener", "https_address": "HTTPS listener",
+    "http_address": "HTTP listener", "private_http_address": "Private operational HTTP listener",
+    "https_address": "HTTPS listener", "trusted_hosts": "Additional trusted HTTP Host names",
     "reseed_interval_ms": "Reseed interval (ms)", "max_reseed_age_ms": "Maximum seed age (ms)",
     "reseed_bytes": "Reseed bytes", "reseed_failure_policy": "Reseed failure policy",
     "source_timeout": "Source read timeout", "max_bytes": "Maximum sample bytes",
@@ -43,7 +43,7 @@ LABELS = {
     "output_kind": "Export destination type", "output_limit_bytes": "Export limit (bytes)",
     "https": "HTTPS requested", "require_device": "Require requested device", "cpu_mix": "CPU mixing",
     "rdrand_mix": "RDRAND mixing", "debug": "Debug listener", "cookie": "Cookie preferences",
-    "lab": "LAB browser and network tools", "lab_registry": "LAB registry configured", "certificate_configured": "Certificate paths supplied",
+    "lab": "Server-side LAB routes", "lab_registry": "LAB registry configured", "certificate_configured": "Certificate paths supplied",
     "headless": "Headless CLI", "writeout": "Mix into system random device", "output": "Raw export",
     "report_waterfall": "Sample-prefix reporting", "report": "Statistics reporting",
     "waterfall": "Terminal waterfall", "matrix": "Terminal matrix",
@@ -51,6 +51,8 @@ LABELS = {
     "lab_max_connections": "LAB connections", "lab_memory_mib": "LAB memory (MiB)",
     "ws_max_connections": "WebSocket connections", "ws_memory_mib": "WebSocket memory (MiB)",
     "http_max_requests": "HTTP generation requests", "http_memory_mib": "HTTP memory (MiB)",
+    "public_max_connections": "Public connections", "private_max_connections": "Private connections",
+    "debug_max_connections": "Debug connections",
     "waterfall_mode": "Terminal waterfall mapping", "waterfall_columns": "Terminal columns (0 = automatic)",
     "waterfall_rows": "Terminal history rows (0 = automatic)", "color": "Terminal color policy",
     "layout": "Terminal layout",
@@ -92,25 +94,6 @@ BYTE_COLORS = tuple(byte_hue(value) for value in range(256))
 def launch_web_application(target):
     """Use the desktop handler only after an explicit button activation."""
     return Gio.AppInfo.launch_default_for_uri(target, None)
-
-
-def listener_health_url(descriptor, secure):
-    """Map a configured listener to a suggested monitoring URL."""
-    address = descriptor["settings"].get("https_address" if secure else "http_address", "")
-    if not isinstance(address, str):
-        return ""
-    try:
-        target = urlsplit("//" + address)
-        port = target.port
-        if not port:
-            return ""
-        host = target.hostname or "127.0.0.1"
-        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)
-        if ":" in host:
-            host = "[" + host + "]"
-        return f"{'https' if secure else 'http'}://{host}:{port}"
-    except ValueError:
-        return ""
 
 
 class DesktopWindow(Gtk.ApplicationWindow):
@@ -466,7 +449,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         controls.append(self.health_connect_button)
         self.health_find_button = Gtk.Button(label="Find local")
         self.health_find_button.set_tooltip_text("Look for local HTTPS on port 8443 using the supplied CA." if self.health_ca else
-                                                "Look for local HTTPS on port 8443, then HTTP on port 8080.")
+                                                "Look for private HTTP on port 6061, then local HTTPS on port 8443 and HTTP on port 8080.")
         self.health_find_button.connect("clicked", lambda _button: self.find_local())
         controls.append(self.health_find_button)
         self.health_disconnect_button = Gtk.Button(label="Disconnect", sensitive=False)
@@ -743,30 +726,32 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self._update_cert_command()
             shortcuts = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=2,
                                     min_children_per_line=1, column_spacing=6, row_spacing=6)
-            self.lab_options_button = Gtk.Button(label="LAB sources…")
+            self.lab_options_button = Gtk.Button(label="LAB options…")
             self.debug_options_button = Gtk.Button(label="Debug / pprof…")
-            for button, field in ((self.lab_options_button, "lab-sources"), (self.debug_options_button, "debug")):
+            for button, field in ((self.lab_options_button, "enable-lab"), (self.debug_options_button, "debug")):
                 button.connect("clicked", lambda _button, field=field: self.open_options(field))
                 self.options_button.bind_property("sensitive", button, "sensitive", GObject.BindingFlags.SYNC_CREATE)
                 shortcuts.append(button)
             feature_box.append(shortcuts)
-            feature_box.append(label("LAB browser tools are available on Linux, Windows and macOS. A registry adds server-side sources.", "gui-subtitle"))
+            feature_box.append(label("Enable server-side LAB routes for registered sources; browser-local capture remains available without them.", "gui-subtitle"))
             feature_box.append(label("Enable Debug / pprof for the next Start to listen at http://127.0.0.1:6060/debug/pprof/ on the server host.", "gui-subtitle"))
             self.settings_box.append(feature_box)
             if self._automatic_health:
                 secure = descriptor["features"].get("https", False)
-                suggestion = listener_health_url(descriptor, secure)
+                suggestion = listener_health_url(descriptor, secure, allow_private=not self.health_ca)
                 session = self.health_session.snapshot() if self.health_session else None
                 if not session or self._finding_local or not session["running"]:
                     self._set_health_url(suggestion)
                 if self.health_session is None and editor is None:
-                    listeners = [listener_health_url(descriptor, False)]
+                    listeners = [listener_health_url(descriptor, False, allow_private=False), suggestion]
                     if secure:
-                        listeners.append(suggestion)
+                        listeners.append(listener_health_url(descriptor, True, allow_private=False))
+                    listeners = [url for url in listeners if url]
                     if all(url in LOCAL_HEALTH_URLS for url in listeners):
                         self.find_local()
             groups = [("DRBG & seed configuration", ("drbg", "seed_source", "reseed_failure_policy", "reseed_interval_ms", "max_reseed_age_ms", "reseed_bytes", "source_timeout")),
-                      ("Network configuration", ("http_address", "https_address"))]
+                      ("Network configuration", ("http_address", "private_http_address", "https_address", "trusted_hosts",
+                                                  "public_max_connections", "private_max_connections", "debug_max_connections"))]
         else:
             groups = [("Connection & sampling", ("mode", "endpoint", "payload_bytes", "refresh", "analysis_bytes", "analysis_interval", "shannon_threshold_bits_per_byte"))]
             if not self.model.snapshot()["sample"]:
@@ -843,7 +828,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.process_state_label.set_text("Local server · starting")
         self.status_label.set_text("Starting the owned local server. Connect checks the selected endpoint independently.")
         if self._automatic_health:
-            url = listener_health_url(self.descriptor, self.descriptor["features"].get("https", False))
+            url = listener_health_url(self.descriptor, self.descriptor["features"].get("https", False),
+                                      allow_private=not self.health_ca)
             if is_loopback_url(url) and (not self.health_ca or url.startswith("https://")):
                 self._set_health_url(url)
                 self._connect_health(url, owned=True)

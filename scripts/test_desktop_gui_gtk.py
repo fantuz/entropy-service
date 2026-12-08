@@ -476,13 +476,14 @@ def close_during_inspection(context, application_type):
 def entropy_server(binary, log_path=None):
     from entropy_gui.process import spawn_owned, stop_owned
 
-    port = free_port()
+    port, private_port = free_port(), free_port()
     with tempfile.TemporaryFile() as log:
         source = ["-device="+OS_SOURCE] if WINDOWS or DARWIN else ["-device=/dev/urandom", "-require-device=true"]
         # The GUI maximum-payload contract uses the same software backend on
         # all hosts; native backend/default selection has separate Go/CLI tests.
         # Do not turn this functional check into an AES throughput requirement.
         child = spawn_owned([str(binary), f"-http=127.0.0.1:{port}",
+                             f"-private-http=127.0.0.1:{private_port}",
                              "-enable-https=false", "-drbg=chacha20", *source], stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 8
@@ -1064,6 +1065,9 @@ raise SystemExit(result)
                          [f"-url=http://127.0.0.1:{port}/v1/data/random", "-slice=4096", "-refresh=50ms",
                           "-analysis-interval=50ms", "-duration=15s"])
             owned_port = free_port() if action == "owned_interrupt" else None
+            private_port = free_port() if role == "server" else None
+            if private_port is not None:
+                arguments.append(f"-private-http=127.0.0.1:{private_port}")
             if owned_port is not None:
                 arguments.append(f"-http=127.0.0.1:{owned_port}")
             options.write_text(json.dumps({"role": role, "action": action, "binary": str(binary), "arguments": arguments,

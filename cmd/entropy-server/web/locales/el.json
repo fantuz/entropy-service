@@ -563,6 +563,8 @@
   "Previous byte (grouped)": "Προηγούμενο byte (ομαδοποιημένο)",
   "Project README · plain text": "README έργου · απλό κείμενο",
   "Prometheus metrics": "Μετρικές Prometheus",
+  "PRIVATE LISTENER": "ΙΔΙΩΤΙΚΟΣ ΑΚΡΟΑΤΗΣ",
+  "PRIVATE BY DEFAULT": "ΙΔΙΩΤΙΚΟ ΑΠΟ ΠΡΟΕΠΙΛΟΓΗ",
   "Public source text; normally permits browser CORS.": "Δημόσιο πηγαίο κείμενο· συνήθως επιτρέπει CORS προγράμματος περιήγησης.",
   "Public source text; normally permits browser CORS. Browser route: the target must allow CORS; this page cannot grant that permission. Try HTTPBin or the public README examples. For ordinary pages, register a webpage source and restart with -lab-sources=lab-sources.json.": "Δημόσιο πηγαίο κείμενο· συνήθως επιτρέπει CORS προγράμματος περιήγησης. Διαδρομή προγράμματος περιήγησης: ο προορισμός πρέπει να επιτρέπει CORS· αυτή η σελίδα δεν μπορεί να παραχωρήσει αυτή την άδεια. Δοκιμάστε το HTTPBin ή τα δημόσια παραδείγματα README. Για συνήθεις σελίδες, καταχωρίστε πηγή ιστοσελίδας και επανεκκινήστε με -lab-sources=lab-sources.json.",
   "QR code encoding a server-generated hexadecimal sample": "Κώδικας QR που κωδικοποιεί δεκαεξαδικό δείγμα από τον διακομιστή",
