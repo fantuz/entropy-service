@@ -382,8 +382,9 @@ def server_configuration(context, application_type, binary):
         assert window._local_metrics_target("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
         custom_private = "http://127.0.0.1:61777"
         assert window._local_metrics_target(custom_private) == custom_private
+        metrics_checked_at = time.time()
         metric_state = {
-            "state": "ready", "checked_at": 1,
+            "state": "ready", "checked_at": metrics_checked_at,
             "series": (
                 {"id": "rng_ready", "raw": "1", "value": 1.0, "type": "gauge", "help": "Ready"},
                 {"id": "rng_bytes_generated_total", "raw": "10", "value": 10.0,
@@ -392,7 +393,7 @@ def server_configuration(context, application_type, binary):
         }
         window._show_metrics(metric_state)
         assert tuple(window.metric_rows) == ("rng_bytes_generated_total", "rng_ready")
-        window._show_metrics({**metric_state, "checked_at": 2,
+        window._show_metrics({**metric_state, "checked_at": metrics_checked_at + 1,
                               "series": ({"id": "rng_bytes_generated_total", "raw": "2", "value": 2.0,
                                           "type": "counter", "help": "Generated"},
                                          metric_state["series"][0])})
@@ -415,7 +416,8 @@ def server_configuration(context, application_type, binary):
         window.metric_history["rng_ready"].clear()
         window.metric_history["rng_ready"].extend((-1e308, 1e308))
         window._draw_metric_history(FinitePlotContext(), 320, 32, "rng_ready")
-        window._show_metrics({"state": "unavailable", "checked_at": 3, "series": (), "error": "offline"})
+        window._show_metrics({"state": "unavailable", "checked_at": metrics_checked_at + 2,
+                              "series": (), "error": "offline"})
         assert not window.metric_rows and "unavailable" in window.metrics_summary_label.get_text().lower()
         # Description succeeds despite an unreadable device, and the requested
         # address remains unbound: this window never starts a server.
