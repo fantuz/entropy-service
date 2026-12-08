@@ -33,8 +33,8 @@ the utility directly for graceful shutdown.
 docker pull ghcr.io/fantuz/entropy-service:latest
 docker pull ghcr.io/fantuz/entropy-client:latest
 # Select an explicit application release for controlled deployments.
-docker pull ghcr.io/fantuz/entropy-service:v2.12.1
-docker pull ghcr.io/fantuz/entropy-client:v2.12.1
+docker pull ghcr.io/fantuz/entropy-service:v2.13.0
+docker pull ghcr.io/fantuz/entropy-client:v2.13.0
 ```
 
 Both package pages list available tags:
@@ -63,7 +63,7 @@ advance the server channel. Final server/client channel writes remain separate
 registry operations; rerun a failed publication to reconcile a partially
 completed pair. No rollback or cross-repository atomicity is implied.
 
-For an existing release such as **v2.12.1**, send the repository's
+For an existing release such as **v2.13.0**, send the repository's
 `container-backfill` dispatch event with the release tag. Repository dispatches
 always load the workflow from the default branch, so the request cannot select
 different build or publication code. The workflow requires an already-published
@@ -78,7 +78,7 @@ access.
 ```sh
 gh api --method POST repos/fantuz/entropy-service/dispatches \
   -f event_type=container-backfill \
-  -f 'client_payload[release_tag]=v2.12.1'
+  -f 'client_payload[release_tag]=v2.13.0'
 gh run list --workflow container-backfill.yml
 ```
 
@@ -107,11 +107,15 @@ authentication with a GitHub identity allowed to read those packages.
 
 ## Local server and browser interface
 
-The server image's default command explicitly uses `/dev/urandom` as its required
-seed source, listens on container port 8080 and disables HTTPS for a
-certificate-free local demonstration. The examples publish only to host loopback.
-Hardware or OS input seeds the DRBG; containerization does not change generation
-semantics or qualify a physical entropy source.
+The server image's default command explicitly uses `/dev/urandom` as its
+required seed source, listens publicly on container port 8080, starts the
+private operational listener on container loopback at `127.0.0.1:6061`, keeps
+LAB routes disabled and disables HTTPS for a certificate-free local
+demonstration. It trusts the default container/service alias `entropy-server`
+in addition to the built-in literal-IP and localhost Host defaults. The private
+listener is not published by the image or the command below. Hardware or OS
+input seeds the DRBG; containerization does not change generation semantics or
+qualify a physical entropy source.
 
 ```sh
 docker network create entropy-net
@@ -123,22 +127,53 @@ curl --fail http://127.0.0.1:8080/ready
 docker logs entropy-server
 ```
 
-Open **http://127.0.0.1:8080/** for the web interface. Source LAB browser capture
-still needs browser permissions and a secure context (HTTPS or localhost).
-Readiness is available at `/ready`; container orchestrators can use an HTTP
-probe directly. The image does not depend on an in-container shell or `curl`.
+Open **http://127.0.0.1:8080/** for the web interface. Readiness remains a
+public route at `/ready`; metrics and enabled `/lab/*` routes are not on port
+8080. The default metrics endpoint is inside the container at
+`http://127.0.0.1:6061/metrics`. Container orchestrators can probe public
+readiness directly, and the image health check does so without an in-container
+shell or `curl`. Browser-only source tools remain usable; registered LAB modes
+need the explicit private-listener setup below.
+
+The inherited total connection ceilings are 512 shared across raw public HTTP
+and pre-TLS HTTPS, 64 on the private boundary and 8 on the optional debug
+boundary. These are whole-boundary limits, not per-client quotas.
 
 Use HTTPS or an appropriately configured TLS reverse proxy when exposing the
 service beyond the local demonstration. Authentication and access policy remain
 deployment responsibilities; see [security boundaries](security-boundaries.md).
 
+To scrape metrics from the host, stop/remove the earlier demonstration
+container and recreate it with the private listener deliberately bound and
+published. Replacing the image command means restating its security-relevant
+arguments:
+
+```sh
+docker run -d --name entropy-server --network entropy-net \
+  --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:6061:6061 \
+  ghcr.io/fantuz/entropy-service:latest \
+  -device=/dev/urandom -require-device=true \
+  -http=:8080 -private-http=:6061 -trusted-hosts=entropy-server \
+  -enable-lab=false -enable-https=false
+```
+
+Publishing to host loopback does not prevent another container on
+`entropy-net` from reaching `:6061`; use a separate network or network policy
+when that matters. Do not publish 6061 broadly merely to make scraping easy.
+
 Docker networking can make a host browser appear as a nonloopback peer to the
-server. The registered-source LAB bridge retains its default peer/Host checks;
-browser-only sources and ordinary generation endpoints remain available. To
-allow registered sources across that network boundary, mount an operator-owned
-registry read-only and explicitly configure `-lab-sources` with
-`-lab-allow-remote=true`. Put those routes behind an authenticated access boundary.
-`-lab-allowed-hosts` alone does not permit nonloopback peers; see [LAB access](lab-safety.md).
+server. To use registered LAB sources from the host, mount an operator-owned
+registry read-only and pass its container path with `-lab-sources`, for example
+`--mount type=bind,src=/operator/lab-sources.json,dst=/run/lab-sources.json,readonly`
+and `-lab-sources=/run/lab-sources.json`. Also pass `-enable-lab=true`,
+bind/publish the private listener as above, and normally pass
+`-lab-allow-remote=true`. The outer `-trusted-hosts` check still applies; list
+every controlled Docker DNS alias or browser hostname exactly. A custom LAB
+Host may also need `-lab-allowed-hosts` when the LAB peer restriction remains
+enabled. Put these routes behind an authenticated access boundary; the private
+port, Host checks and `-lab-allow-remote` are not authentication. See
+[LAB access](lab-safety.md).
 
 Registered RTSP/ONVIF camera decoding also requires an external `ffmpeg` binary.
 The minimal image does not bundle that decoder; use a host installation or an
@@ -176,7 +211,7 @@ docker compose run --rm entropy-client
 docker compose down
 ```
 
-Set `ENTROPY_TAG=v2.12.1` after that version's images have been published, or
+Set `ENTROPY_TAG=v2.13.0` after that version's images have been published, or
 `ENTROPY_HTTP_PORT=8081` to select a different host port. Named service DNS works
 inside the Docker network; the host desktop GUI uses the published loopback URL.
 
@@ -216,7 +251,9 @@ docker run -d --name entropy-tls-server --network entropy-net \
   --mount type=volume,src=entropy-tls,dst=/data,readonly \
   -p 127.0.0.1:8443:8443 ghcr.io/fantuz/entropy-service:latest \
   -device=/dev/urandom -require-device=true \
-  -http=127.0.0.1:8080 -https=:8443 -enable-https=true \
+  -http=127.0.0.1:8080 -private-http=127.0.0.1:6061 \
+  -https=:8443 -enable-https=true -enable-lab=false \
+  -trusted-hosts=entropy-tls-server \
   -cert-file=/data/cert.pem -key-file=/data/key.pem
 
 docker cp entropy-tls-server:/data/cert.pem ./entropy-ca.pem
@@ -285,8 +322,13 @@ docker exec entropy-tls-server /usr/local/bin/entropy-health \
 The Compose example defaults to `latest` and waits for a healthy server before
 starting the optional client. Health status does not automatically restart a
 running process: `restart: unless-stopped` applies when the process exits.
-Inspect `/ready`, logs and metrics to diagnose a persistent source failure.
-Kubernetes can use `/ready` for readiness and `/live` for liveness directly.
+Inspect `/ready`, logs and private metrics to diagnose a persistent source
+failure. Kubernetes can use public `/ready` for readiness and `/live` for
+liveness directly. Exact Pod/Service DNS names used in HTTP Host headers must
+be present in `-trusted-hosts`; wildcard cluster domains are not accepted. For
+cross-Pod metrics scraping, bind `-private-http=:6061`, put 6061 only in a
+restricted monitoring Service/NetworkPolicy, and trust its exact service name.
+A same-Pod sidecar can instead scrape the default loopback private listener.
 
 The standalone probe is built from the maintained container recipe, including
 when backfilling an older application release. The application revision and
@@ -392,7 +434,7 @@ with ORAS, for example:
 
 ```sh
 oras discover --artifact-type application/spdx+json \
-  ghcr.io/fantuz/entropy-service:v2.12.1-linux-amd64
+  ghcr.io/fantuz/entropy-service:v2.13.0-linux-amd64
 ```
 
 Use the reported SBOM artifact digest with `oras pull` to download its JSON file.

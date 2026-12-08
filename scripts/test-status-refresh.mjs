@@ -23,7 +23,8 @@ const document = {
 };
 const renderedMetrics = [];
 const window = { addEventListener: (type, cb) => events.set(type, cb),
-    EntropyStatusKPIs: { update: body => renderedMetrics.push(body), unavailable() {}, updateReady() {}, resetHistory() {} } };
+    EntropyStatusKPIs: { update: body => renderedMetrics.push(body), unavailable() {}, updateReady() {}, resetHistory() {} },
+    EntropyStatusMetrics: { update() {}, unavailable() {}, resetHistory() {} } };
 const active = new Map();
 let timerSequence = 0;
 function setTimeoutFake(fn, delay) { const id = ++timerSequence; active.set(id, {fn, delay}); return id; }
@@ -33,13 +34,34 @@ let resolveMetrics;
 let latestSignal;
 let metricsBody = "rng_bytes_generated_total 100\nws_connections_active 0";
 let blockMetrics = true;
+let metricsMissing = false;
+let metricsMode = "declared";
+let metricsTextRead = false;
+let declaredBodyCancelled = false;
+let chunkReaderCancelled = false;
 let ready = true;
 const fetchFake = async (path, {signal}) => {
     fetchCount++;
     latestSignal = signal;
     if (path === "/metrics") {
+        if (metricsMissing) return {ok:false, status:404, text: async () => "not found"};
         const captured = metricsBody;
-        return {ok:true, text: async () => {
+        if (metricsMode === "declared-overflow") return {
+            ok: true, status: 200,
+            headers: {get: name => name.toLowerCase() === "content-length" ? String(128 * 1024 + 1) : null},
+            body: {cancel: async () => { declaredBodyCancelled = true; }},
+            text: async () => { metricsTextRead = true; return captured; },
+        };
+        if (metricsMode === "chunked-overflow") {
+            const chunks = [new Uint8Array(100 * 1024), new Uint8Array(29 * 1024)];
+            let index = 0;
+            return {ok: true, status: 200, headers: {get: () => null}, body: {getReader: () => ({
+                read: async () => index < chunks.length ? {done: false, value: chunks[index++]} : {done: true},
+                cancel: async () => { chunkReaderCancelled = true; }, releaseLock() {},
+            })}};
+        }
+        const length = new TextEncoder().encode(captured).length;
+        return {ok:true, status:200, headers: {get: name => name.toLowerCase() === "content-length" ? String(length) : null}, text: async () => {
             // Simulate a delayed body that settles even after cancellation.
             if (blockMetrics) await new Promise(resolve => { resolveMetrics = resolve; });
             return captured;
@@ -56,6 +78,7 @@ const source = readFileSync(new URL("../cmd/entropy-server/web/status-dashboard.
 vm.runInNewContext(source, {
     document, window, fetch: fetchFake, AbortController,
     setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake,
+    TextEncoder, TextDecoder, Uint8Array,
 });
 async function flush() {
     // Let the response-body reads and the polling cycle complete.
@@ -137,4 +160,29 @@ assert.equal(document.getElementById("rng-source").textContent, "test");
 assert.equal(renderedMetrics.at(-1), metricsBody, "a stale response must not overwrite the restored view");
 assert.ok(!renderedMetrics.includes("old observation"));
 assert.deepEqual([...active.values()].map(t => t.delay), [1750], "restoring leaves one polling timer");
+metricsMode = "declared-overflow";
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(document.getElementById("metrics-value").textContent, "INVALID RESPONSE");
+assert.equal(metricsTextRead, false, "declared oversized metrics must be rejected before buffering text");
+assert.equal(declaredBodyCancelled, true, "declared oversized metrics must cancel the response body");
+metricsMode = "chunked-overflow";
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(document.getElementById("metrics-value").textContent, "INVALID RESPONSE");
+assert.equal(chunkReaderCancelled, true, "chunked metrics overflow must cancel its body reader");
+metricsMode = "declared";
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(document.getElementById("metrics-value").textContent, "AVAILABLE");
+metricsMissing = true;
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(document.getElementById("metrics-value").textContent, "PRIVATE LISTENER",
+    "a split public listener must explain where metrics moved");
+const afterPrivateDetection = fetchCount;
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(fetchCount, afterPrivateDetection + 2,
+    "a known split public listener must stop polling the unavailable private metrics route");
 console.log("Status dashboard scheduler: passed");

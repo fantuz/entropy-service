@@ -18,7 +18,7 @@ func TestEmbeddedWebShowcase(t *testing.T) {
 
 	for _, path := range []string{
 		"/", "/theme.css", "/theme.js", "/words-page.js", "/entropy-display.js",
-		"/entropy-display-worker.js", "/worker.js", "/analysis-math.js", "/analysis-plots.js", "/analysis-workspace.js", "/lab-samples.js", "/lab-adapters.js", "/lab-registration.js", "/source-lab.js", "/stream-analysis.js", "/stream-entropy-alert.js", "/file-upload.js", "/status-dashboard.js", "/status-kpis.js", "/gallery.js",
+		"/entropy-display-worker.js", "/worker.js", "/analysis-math.js", "/analysis-plots.js", "/analysis-workspace.js", "/lab-samples.js", "/lab-adapters.js", "/lab-registration.js", "/source-lab.js", "/stream-analysis.js", "/stream-entropy-alert.js", "/file-upload.js", "/status-dashboard.js", "/status-kpis.js", "/status-metrics.js", "/gallery.js",
 		"/structure-math.js", "/structure-plots.js", "/audio-analysis.js", "/audio-plots.js", "/diagnostic-workspace.js",
 		"/graph-palette.js", "/i18n.js",
 		"/locales/en.json", "/locales/fr.json", "/locales/de.json", "/locales/es.json", "/locales/cs.json",
@@ -99,7 +99,7 @@ func TestWebConnectionStatusIsSingleElement(t *testing.T) {
 	}
 }
 
-func TestHomepageLinksAllPublicRoutes(t *testing.T) {
+func TestHomepageLinksDocumentedRoutes(t *testing.T) {
 	root, err := fs.Sub(webFS, "web")
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestHomepageLinksAllPublicRoutes(t *testing.T) {
 		"/zz_v1-meta-random.html", "/zz_v1-qr-random.html",
 	} {
 		if !strings.Contains(content, route) {
-			t.Errorf("homepage does not mention public route %q", route)
+			t.Errorf("homepage does not mention documented route %q", route)
 		}
 	}
 }
@@ -143,7 +143,7 @@ func TestNewWebPagesContainRealEndpoints(t *testing.T) {
 			"/v1/qr/random", "/v1/meta/random?words=8",
 		},
 		"api-status.html": {
-			"/live", "/ready", "/metrics", "/health-1", "/health-2", "/metrics-1",
+			"/live", "/ready", "/metrics", "/health-1", "/health-2", "/metrics-1", "metrics-series", "status-metrics.js",
 		},
 		"api-stream.html": {
 			"received-bytes", "received-frames", "analysed-bytes", "analysed-frames",

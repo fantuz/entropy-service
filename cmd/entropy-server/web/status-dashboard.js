@@ -1,6 +1,7 @@
 "use strict";
 
 (() => {
+    const MAX_METRICS_BYTES = 128 * 1024;
     const t = (message, values = {}) => window.EntropyI18n?.t(message, values) ??
         message.replace(/\{(\w+)\}/g, (match, key) => Object.hasOwn(values, key) ? String(values[key]) : match);
     function setText(node, message, values = {}) {
@@ -14,6 +15,7 @@
     let deadline = null;
     let active = null;
     let onPage = true;
+    let metricsPrivate = false;
 
     function setStatus(name, state, value) {
         document.getElementById(name + "-card").dataset.state = state;
@@ -26,15 +28,70 @@
         if (node.textContent !== next) node.textContent = next;
     }
 
+    function declaredMetricsLength(response) {
+        const value = response.headers?.get?.("Content-Length");
+        if (value === null || value === undefined) return null;
+        if (!/^\d+$/.test(value)) throw new Error("invalid metrics length");
+        const length = Number(value);
+        if (!Number.isSafeInteger(length) || length > MAX_METRICS_BYTES) throw new Error("metrics response too large");
+        return length;
+    }
+
+    async function metricsText(response) {
+        let declared;
+        try {
+            declared = declaredMetricsLength(response);
+        } catch (error) {
+            try { await response.body?.cancel?.("invalid metrics length"); } catch { /* Preserve the validation error. */ }
+            throw error;
+        }
+        const reader = response.body?.getReader?.();
+        if (!reader) {
+            // A legacy fetch implementation without streaming is safe only
+            // when the peer declared an already-bounded representation.
+            if (declared === null) throw new Error("unbounded metrics response");
+            const text = await response.text();
+            if (new TextEncoder().encode(text).length > MAX_METRICS_BYTES) throw new Error("metrics response too large");
+            return text;
+        }
+
+        const decoder = new TextDecoder("utf-8", {fatal: true});
+        let size = 0;
+        let text = "";
+        try {
+            for (;;) {
+                const {done, value} = await reader.read();
+                if (done) break;
+                if (!(value instanceof Uint8Array)) throw new Error("invalid metrics body");
+                size += value.byteLength;
+                if (size > MAX_METRICS_BYTES) {
+                    await reader.cancel("metrics response too large");
+                    throw new Error("metrics response too large");
+                }
+                text += decoder.decode(value, {stream: true});
+            }
+            text += decoder.decode();
+            return text;
+        } catch (error) {
+            try { await reader.cancel("invalid metrics response"); } catch { /* Preserve the validation error. */ }
+            throw error;
+        } finally {
+            reader.releaseLock?.();
+        }
+    }
+
     async function read(path, signal) {
         let response;
         try {
             response = await fetch(path, {cache: "no-store", signal});
         } catch { return {error: "UNREACHABLE"}; }
         // A degraded server deliberately answers /ready with JSON and HTTP 503.
-        if (!response.ok && path !== "/ready") return {error: "UNREACHABLE"};
+        if (!response.ok && path !== "/ready") {
+            if (path === "/metrics" && response.status === 404) return {error: "PRIVATE LISTENER"};
+            return {error: "UNREACHABLE"};
+        }
         try {
-            const body = path === "/metrics" ? await response.text() : await response.json();
+            const body = path === "/metrics" ? await metricsText(response) : await response.json();
             if (path !== "/metrics" && (body === null || typeof body !== "object" || Array.isArray(body))) return {error: "INVALID JSON"};
             return {ok: response.ok, body};
         } catch { return {error: path === "/metrics" ? "INVALID RESPONSE" : "INVALID JSON"}; }
@@ -60,11 +117,14 @@
         if (!metrics.error) {
             try {
                 window.EntropyStatusKPIs.update(metrics.body);
+                window.EntropyStatusMetrics.update(metrics.body);
                 setStatus("metrics", "ready", "AVAILABLE");
             } catch { metrics.error = "INVALID RESPONSE"; }
         }
         if (metrics.error) {
+            if (metrics.error === "PRIVATE LISTENER") metricsPrivate = true;
             window.EntropyStatusKPIs.unavailable();
+            window.EntropyStatusMetrics.unavailable();
             setStatus("metrics", "error", metrics.error);
         }
 
@@ -81,7 +141,8 @@
         refresh.disabled = true;
         deadline = setTimeout(() => request.abort(), 4000);
         try {
-            const results = await Promise.all(["/live", "/ready", "/metrics"].map(path => read(path, request.signal)));
+            const metrics = metricsPrivate ? Promise.resolve({error: "PRIVATE LISTENER"}) : read("/metrics", request.signal);
+            const results = await Promise.all([read("/live", request.signal), read("/ready", request.signal), metrics]);
             if (active === request) render(...results);
         } finally {
             if (active === request) {
@@ -107,6 +168,7 @@
         active = null;
         refresh.disabled = false;
         window.EntropyStatusKPIs.resetHistory();
+        window.EntropyStatusMetrics.resetHistory();
     }
 
     function changeInterval() {

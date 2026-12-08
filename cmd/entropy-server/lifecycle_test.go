@@ -149,6 +149,66 @@ func boolLabel(value bool) string {
 	return "false"
 }
 
+func TestWebSocketContextPreservesPreContextHandshake(t *testing.T) {
+	accepted := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		// Camera bridges read exactly one credential object before installing
+		// the common server-push lifecycle reader.
+		conn.SetReadLimit(8192)
+		kind, payload, err := conn.ReadMessage()
+
+		if err != nil || kind != websocket.TextMessage || string(payload) != `{}` {
+			return
+		}
+
+		ctx, cleanup := websocketContext(r.Context(), conn)
+		defer cleanup()
+
+		close(accepted)
+		<-ctx.Done()
+	}))
+	defer server.Close()
+
+	conn, response, err := websocket.DefaultDialer.DialContext(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if response != nil && response.Body != nil {
+		_ = response.Body.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer conn.Close()
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case <-accepted:
+	case <-time.After(time.Second):
+		t.Fatal("credential preamble was not accepted")
+	}
+
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"unexpected":true}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+
+	_, _, err = conn.ReadMessage()
+	if !websocket.IsCloseError(err, websocket.ClosePolicyViolation) {
+		t.Fatalf("post-handshake application message was not rejected: %v", err)
+	}
+}
+
 func TestShutdownJoinsHijackedHandlersAndRejectsNewWork(t *testing.T) {
 	started := make(chan struct{})
 	canceled := make(chan struct{})

@@ -37,7 +37,7 @@
         <section class="status-card" id="metrics-card" data-state="waiting">
           <h2><span data-i18n="Prometheus metrics">Prometheus metrics</span></h2>
           <div class="status-value" id="metrics-value" role="status"><span data-i18n="Checking…">Checking…</span></div>
-          <div class="status-detail"><a href="/metrics">GET /metrics</a></div>
+          <div class="status-detail"><a href="/metrics">GET /metrics</a> · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></div>
         </section>
       </div>
       <section aria-labelledby="capacity-title" class="status-kpis">
@@ -178,6 +178,13 @@
         </div>
         <p class="status-kpi-note"><span data-i18n="Rejection pace is an interval estimate, not a percentage of all requests. Counters restart with the server. None of these figures represents physical entropy-buffer fullness or measured RAM pressure.">Rejection pace is an interval estimate, not a percentage of all requests. Counters restart with the server. None of these figures represents physical entropy-buffer fullness or measured RAM pressure.</span></p>
       </section>
+      <section aria-labelledby="metrics-series-title" class="status-series-section">
+        <h2 id="metrics-series-title"><span data-i18n="All Prometheus time series">All Prometheus time series</span></h2>
+        <p class="sub"><span data-i18n="When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.">When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.</span></p>
+        <p id="metrics-series-scope" class="status-series-scope" data-state="unavailable" role="status"><span data-i18n="FULL METRICS REQUIRE SAME-ORIGIN /METRICS">FULL METRICS REQUIRE SAME-ORIGIN /METRICS</span></p>
+        <div id="metrics-series" class="status-series-grid" aria-live="off" hidden></div>
+        <p class="status-kpi-note"><span data-i18n="Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.">Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.</span></p>
+      </section>
       <h2><span data-i18n="Operational snapshot">Operational snapshot</span></h2>
       <dl class="status-summary">
         <div><dt><span data-i18n="Entropy source">Entropy source</span></dt><dd id="rng-source">—</dd></div>
@@ -198,13 +205,14 @@
       <details class="panel">
         <summary><span data-i18n="Compatible legacy endpoints">Compatible legacy endpoints</span></summary>
         <p><span data-i18n="The aliases below remain registered for existing clients. They do not represent separate DRBG instances or independent health checks. Scrape only one metrics endpoint.">The aliases below remain registered for existing clients. They do not represent separate DRBG instances or independent health checks. Scrape only one metrics endpoint.</span></p>
-        <p><a href="/health-1">/health-1</a> · <a href="/health-2">/health-2</a> · <a href="/metrics-1">/metrics-1</a></p>
+        <p><a href="/health-1">/health-1</a> · <a href="/health-2">/health-2</a> · <a href="/metrics-1">/metrics-1</a> <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></p>
       </details>
       <div class="panel"><p><span data-i18n="The browser dashboard is informational. Monitoring systems should continue to query the underlying JSON and Prometheus routes directly.">The browser dashboard is informational. Monitoring systems should continue to query the underlying JSON and Prometheus routes directly.</span></p></div>
     </main>
     <footer><a href="/"><span data-i18n="All endpoints">All endpoints</span></a> · <a href="/api-gallery.html"><span data-i18n="Endpoint gallery">Endpoint gallery</span></a> · <a href="https://github.com/fantuz/entropy-service"><span data-i18n="Documentation">Documentation</span></a></footer>
   </div>
   <script src="/status-kpis.js" defer></script>
+  <script src="/status-metrics.js" defer></script>
   <script src="/status-dashboard.js" defer></script>
 </body>
 </html>

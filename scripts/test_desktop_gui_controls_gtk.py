@@ -326,11 +326,11 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
 
 
 def _server_options(context, application_type, binary, remote_port, artifacts):
-    old_port, local_port = free_port(), free_port()
+    old_port, local_port, private_port = free_port(), free_port(), free_port()
     source = "windows-csprng" if sys.platform == "win32" else "macos-csprng" if sys.platform == "darwin" else "/dev/urandom"
     health_url = f"http://127.0.0.1:{remote_port}"
-    arguments = [f"-http=127.0.0.1:{old_port}", "-enable-https=false", "-device=" + source,
-                 "-words=3"]
+    arguments = [f"-http=127.0.0.1:{old_port}", f"-private-http=127.0.0.1:{private_port}",
+                 "-enable-https=false", "-device=" + source, "-words=3"]
     app, window = _window(context, application_type, "server", binary, arguments, "Server", health_url)
     try:
         assert window.session is None, "Opening the server GUI must not start a server"
@@ -355,7 +355,8 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
         assert settings["drbg"] == "chacha20" and settings["reseed_interval_ms"] == 1200, settings
         assert settings["max_bytes"] == 65536 and not window.descriptor["features"]["https"], settings
         assert "-words=3" in window.arguments, "Unexposed server CLI flag was dropped"
-        assert window.session is None and not _listener_open(local_port), "Validation opened a listener"
+        assert window.session is None and not any(_listener_open(port) for port in (local_port, private_port)), \
+            "Validation opened a listener"
         assert window.health_url_entry.get_text() == health_url, "Applying local settings replaced the monitored endpoint"
 
         window.start_button.emit("clicked")
@@ -376,7 +377,8 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
                  not window.status_label.get_text().lower().startswith("stopping"),
                  "GUI-owned local server joined shutdown", timeout=5)
         assert child.poll() is not None and not window.session.snapshot()["forced_stop"]
-        assert not _listener_open(local_port), "Owned server listener survived Stop"
+        assert not any(_listener_open(port) for port in (local_port, private_port)), \
+            "Owned server listener survived Stop"
         assert _live_status(remote_port) == 200, "Stop affected the independently started server"
         _final_server_drain_view(window)
 
@@ -387,7 +389,8 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
         assert restarted is not child
         close_window(context, window)
         assert restarted.poll() is not None
-        assert not _listener_open(local_port), "Owned server listener survived GUI close"
+        assert not any(_listener_open(port) for port in (local_port, private_port)), \
+            "Owned server listener survived GUI close"
         assert _live_status(remote_port) == 200, "GUI close affected the independently started server"
         return {"validated_drbg": "chacha20", "validated_reseed_ms": 1200,
                 "validation_opens_no_listener": True, "start_stop_restart_close": True,
@@ -401,41 +404,42 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
 
 
 def _owned_server_health(context, application_type, binary):
-    port = free_port()
-    address = f"127.0.0.1:{port}"
-    expected = "http://" + address
+    port, private_port = free_port(), free_port()
+    address, private_address = f"127.0.0.1:{port}", f"127.0.0.1:{private_port}"
+    expected = "http://" + private_address
     app, window = _window(context, application_type, "server", binary,
-                          ["-http=" + address, "-enable-https=true"], "OwnedHealth")
+                          ["-http=" + address, "-private-http=" + private_address,
+                           "-enable-https=true"], "OwnedHealth")
     try:
         assert window.descriptor["settings"]["seed_source"] == OS_SOURCE
-        assert window.health_url_entry.get_text() == "https://127.0.0.1:8443"
+        assert window.health_url_entry.get_text() == expected
         assert window.health_session is None
         editor = _options(context, window)
         assert editor.get_value("device") == OS_SOURCE
         editor.set_value("enable-https", False)
         editor.apply_button.emit("clicked")
         wait_for(context, lambda: not editor.get_visible() and window.health_url_entry.get_text() == expected,
-                 "validated HTTP settings replace the untouched HTTPS suggestion")
-        assert not _listener_open(port)
+                 "private health suggestion survives an unrelated HTTPS edit")
+        assert not any(_listener_open(listener_port) for listener_port in (port, private_port))
 
         window.start_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "READY",
                  "owned server automatically monitored on its custom HTTP port")
         assert window.health_session.snapshot()["url"] == expected
         assert window.health_labels["rng_source"].get_text() == OS_SOURCE
-        assert window.session.snapshot()["running"] and _live_status(port) == 200
+        assert window.session.snapshot()["running"] and _live_status(port) == 200 and _live_status(private_port) == 200
 
         window.health_disconnect_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "DISCONNECTED" and
                  window.health_connect_button.get_sensitive(), "operator disconnect completes")
-        assert _live_status(port) == 200
+        assert _live_status(port) == 200 and _live_status(private_port) == 200
         window.stop_button.emit("clicked")
         wait_for(context, window.start_button.get_sensitive, "owned server ready to restart")
         window.start_button.emit("clicked")
         wait_for(context, lambda: _live_status(port) == 200, "owned server restarted after monitor disconnect")
         assert window.health_labels["state"].get_text() == "DISCONNECTED"
         assert not window.health_session.snapshot()["running"]
-        return {"owned_http_target_updated": True, "manual_disconnect_preserved": True}
+        return {"owned_private_http_preferred": True, "manual_disconnect_preserved": True}
     finally:
         close_window(context, window)
         app.quit()
@@ -503,7 +507,7 @@ def _client_failures(context, application_type, binary, remote_port, artifacts):
 def _server_features(context, application_type, binary, remote_port, artifacts):
     """Apply the same LAB/debug/cookie controls on all native GUI platforms."""
     assert not _listener_open(6060), "The fixed loopback debug port is already occupied"
-    http_port, https_port = free_port(), free_port()
+    http_port, https_port, private_port = free_port(), free_port(), free_port()
     source = "windows-csprng" if sys.platform == "win32" else "macos-csprng" if sys.platform == "darwin" else "/dev/urandom"
     with tempfile.TemporaryDirectory(prefix="entropy GUI features ") as temporary:
         work = Path(temporary)
@@ -513,7 +517,8 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         trust = ssl.create_default_context(cafile=str(cert))
         app, window = _window(context, application_type, "server", binary,
-                              [f"-http=127.0.0.1:{http_port}", "-enable-https=false", "-device=" + source],
+                              [f"-http=127.0.0.1:{http_port}", f"-private-http=127.0.0.1:{private_port}",
+                               "-enable-https=false", "-device=" + source],
                               "Features", f"http://127.0.0.1:{remote_port}")
 
         def request(port, path, *, host=None, secure=False):
@@ -533,11 +538,11 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
                      window.options_button.get_sensitive(),
                      "feature-enabled server joined shutdown", timeout=5)
             assert child.poll() is not None and not window.session.snapshot()["forced_stop"]
-            assert not any(_listener_open(port) for port in (http_port, https_port, 6060))
+            assert not any(_listener_open(port) for port in (http_port, https_port, private_port, 6060))
 
         try:
-            assert window.feature_checks["lab"].get_active(), "LAB is not advertised as available"
-            for button, field in ((window.debug_options_button, "debug"), (window.lab_options_button, "lab-sources")):
+            assert not window.feature_checks["lab"].get_active(), "LAB did not default to opt-in"
+            for button, field in ((window.debug_options_button, "debug"), (window.lab_options_button, "enable-lab")):
                 button.emit("clicked")
                 wait_for(context, lambda: window.settings_window is not None and window.settings_window.get_mapped(),
                          "dedicated LAB/debug startup controls")
@@ -556,12 +561,15 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
                      "Edit features opens the native options editor")
             editor = window.settings_window
             limits = {"http-max-requests": 12, "http-memory-mib": 64,
-                      "ws-max-connections": 8, "ws-memory-mib": 128}
+                      "ws-max-connections": 8, "ws-memory-mib": 128,
+                      "public-max-connections": 24, "private-max-connections": 12,
+                      "debug-max-connections": 4}
             assert set(editor._choices["drbg"]) == {name for name, available in window.descriptor["backends"]["drbg"].items() if available}
             for name, value in limits.items():
                 editor.set_value(name, str(value))
             for name, value in {"enable-https": True, "https": f"127.0.0.1:{https_port}",
                                 "cert-file": str(cert), "key-file": str(key), "cookie": True, "debug": True,
+                                "enable-lab": True, "trusted-hosts": "lab-gui.test,core-only.test",
                                 "lab-sources": str(registry), "lab-allow-remote": False,
                                 "lab-allowed-hosts": "lab-gui.test", "lab-max-connections": "2",
                                 "lab-memory-mib": "4"}.items():
@@ -571,12 +579,13 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
             assert not window.feature_options_button.get_sensitive()
             wait_for(context, lambda: not editor.get_visible() and window.feature_options_button.get_sensitive(),
                      "LAB/debug/cookie options validated")
-            assert all(window.feature_checks[name].get_active() for name in ("https", "cookie", "debug", "lab_registry"))
+            assert all(window.feature_checks[name].get_active() for name in
+                       ("https", "cookie", "debug", "lab", "lab_registry"))
             assert not window.feature_checks["lab_allow_remote"].get_active()
             for name, value in limits.items():
                 assert window.descriptor["settings"][name.replace("-", "_")] == value
             assert not registry.exists(), "Startup inspection unexpectedly created/read a registry"
-            assert not any(_listener_open(port) for port in (http_port, https_port, 6060))
+            assert not any(_listener_open(port) for port in (http_port, https_port, private_port, 6060))
 
             arguments = list(window.arguments)
             editor = _options(context, window)
@@ -594,18 +603,20 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
                      "lab" in window.session.snapshot()["logs"].lower() and window.start_button.get_sensitive(),
                      "missing registry reported at actual startup", timeout=8)
             assert window.session._child.poll() is not None
-            assert not any(_listener_open(port) for port in (http_port, https_port, 6060))
+            assert not any(_listener_open(port) for port in (http_port, https_port, private_port, 6060))
             registry.write_text(json.dumps({"sources": [{"id": "gui-http", "kind": "http", "max_bytes": 64,
                 "endpoint": f"http://127.0.0.1:{remote_port}/v1/data/random?bytes=64"}]}))
 
             window.start_button.emit("clicked")
             wait_for(context, lambda: window.session.snapshot()["running"] and
-                     all(_listener_open(port) for port in (http_port, https_port, 6060)),
-                     "GUI starts public, TLS and local debug listeners", timeout=8)
+                     all(_listener_open(port) for port in (http_port, https_port, private_port, 6060)),
+                     "GUI starts public, TLS, private and local debug listeners", timeout=8)
             assert not window.feature_options_button.get_sensitive()
-            status, body, _headers = request(http_port, "/lab/sources", host="lab-gui.test")
+            assert request(http_port, "/lab/sources", host="lab-gui.test")[0] == 404
+            status, body, _headers = request(private_port, "/lab/sources", host="lab-gui.test")
             assert status == 200 and json.loads(body)["sources"][0]["id"] == "gui-http", (status, body)
-            assert request(http_port, "/lab/sources", host="outside.invalid")[0] == 403
+            assert request(private_port, "/lab/sources", host="core-only.test")[0] == 403
+            assert request(private_port, "/lab/sources", host="outside.invalid")[0] == 421
             status, body, _headers = request(6060, "/debug/pprof/")
             assert status == 200 and b"/debug/pprof/" in body
             status, _body, headers = request(https_port, "/v1/meta/random?bytes=64&words=2&refresh=250&lang=it", secure=True)
@@ -619,22 +630,26 @@ def _server_features(context, application_type, binary, remote_port, artifacts):
             stop()
 
             editor = _options(context, window)
-            for name, value in {"debug": False, "cookie": False, "lab-sources": "", "lab-allow-remote": True}.items():
+            for name, value in {"debug": False, "cookie": False, "enable-lab": False,
+                                "lab-sources": "", "lab-allow-remote": False,
+                                "lab-allowed-hosts": ""}.items():
                 editor.set_value(name, value)
             editor.apply_button.emit("clicked")
-            wait_for(context, lambda: not editor.get_visible() and not window.feature_checks["debug"].get_active(),
+            wait_for(context, lambda: not editor.get_visible() and not window.feature_checks["debug"].get_active() and
+                     not window.feature_checks["lab"].get_active(),
                      "optional features disabled for the next run")
             window.start_button.emit("clicked")
             wait_for(context, lambda: window.session.snapshot()["running"] and _live_status(http_port) == 200,
                      "server restarted with edited feature flags")
             assert not _listener_open(6060)
-            status, body, _headers = request(http_port, "/lab/sources", host="outside.invalid")
-            assert status == 200 and json.loads(body)["sources"] == [], (status, body)
+            status, body, _headers = request(private_port, "/lab/sources", host="lab-gui.test")
+            assert status == 404, (status, body)
             status, _body, headers = request(https_port, "/v1/meta/random?bytes=64", secure=True)
             assert status == 200 and not any(name.lower() == "set-cookie" for name, _value in headers)
             stop()
             assert _live_status(remote_port) == 200
-            return {"LAB_registry_and_limits": True, "trusted_host_policy_and_remote_opt_in": True,
+            return {"LAB_registry_and_limits": True, "private_route_split": True,
+                    "core_and_LAB_host_policies_are_independent": True,
                     "HTTPS_secure_httponly_cookies": True, "debug_on_off_and_listener_cleanup": True,
                     "invalid_limit_keeps_last_valid_settings": True, "missing_registry_startup_recovers": True,
                     "validation_opens_no_files_or_listeners": True, "screenshot": screenshot}

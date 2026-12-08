@@ -36,7 +36,7 @@
           <a class="card" href="/api-status.html"><strong><span data-i18n="Service status dashboard">Service status dashboard</span></strong><span><span data-i18n="Live, ready, and metrics in a single browser view.">Live, ready, and metrics in a single browser view.</span></span><small class="path">/api-status.html</small></a>
           <a class="card" href="/live"><strong><span data-i18n="Liveness">Liveness</span></strong><span><span data-i18n="Check whether the HTTP service responds.">Check whether the HTTP service responds.</span></span><small class="path">/live</small></a>
           <a class="card" href="/ready"><strong><span data-i18n="Readiness">Readiness</span></strong><span><span data-i18n="Inspect seed freshness and reseed errors.">Inspect seed freshness and reseed errors.</span></span><small class="path">/ready</small></a>
-          <a class="card" href="/metrics"><strong><span data-i18n="Metrics">Metrics</span></strong><span><span data-i18n="Canonical Prometheus counters, gauges and resource budgets.">Canonical Prometheus counters, gauges and resource budgets.</span></span><small class="path">/metrics</small></a>
+          <a class="card" href="/metrics"><strong><span data-i18n="Metrics">Metrics</span></strong><span><span data-i18n="Canonical Prometheus counters, gauges and resource budgets.">Canonical Prometheus counters, gauges and resource budgets.</span></span><small class="path">/metrics · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></small></a>
         </div>
       </section>
 
@@ -63,7 +63,7 @@
           <a class="card" href="/api-stream.html"><strong><span data-i18n="Binary stream">Binary stream</span></strong><span><span data-i18n="Raw binary frames, visualized by the stream-analysis page.">Raw binary frames, visualized by the stream-analysis page.</span></span><small class="path">WS /stream</small></a>
           <a class="card" href="/api-bytes.html"><strong><span data-i18n="Byte stream">Byte stream</span></strong><span><span data-i18n="Compact binary digest + sample, or optional JSON formats.">Compact binary digest + sample, or optional JSON formats.</span></span><small class="path">WS /bytes</small></a>
           <a class="card" href="/api-colors.html"><strong><span data-i18n="Colour stream">Colour stream</span></strong><span><span data-i18n="Hash-only or compact previews of generated samples.">Hash-only or compact previews of generated samples.</span></span><small class="path">WS /colors</small></a>
-          <a class="card" href="/api-socket.html"><strong><span data-i18n="Source bridge">Source bridge</span></strong><span><span data-i18n="Experimental bridge: read an operator-registered peer, socket or device.">Experimental bridge: read an operator-registered peer, socket or device.</span></span><small class="path">WS /lab/stream</small></a>
+          <a class="card" href="/api-socket.html"><strong><span data-i18n="Source bridge">Source bridge</span></strong><span><span data-i18n="Experimental bridge: read an operator-registered peer, socket or device.">Experimental bridge: read an operator-registered peer, socket or device.</span></span><small class="path">WS /lab/stream · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></small></a>
           <a class="card" href="/api-words.html"><strong><span data-i18n="Word stream">Word stream</span></strong><span><span data-i18n="JSON dictionary words and SHA-256.">JSON dictionary words and SHA-256.</span></span><small class="path">WS /words</small></a>
         </div>
       </section>
@@ -79,7 +79,7 @@
           <a class="card" href="/v1/image/heatmap"><strong><span data-i18n="Bit heatmap API">Bit heatmap API</span></strong><span><span data-i18n="Byte bit counts on a nine-colour scale; optional image size.">Byte bit counts on a nine-colour scale; optional image size.</span></span><small class="path">GET /v1/image/heatmap</small></a>
           <a class="card" href="/v1/qr/random"><strong><span data-i18n="QR image API">QR image API</span></strong><span><span data-i18n="PNG code with a random hex sample.">PNG code with a random hex sample.</span></span><small class="path">GET /v1/qr/random</small></a>
           <a class="card" href="/sound?duration_ms=2500&amp;style=bloom"><strong><span data-i18n="Harmonic WAV API">Harmonic WAV API</span></strong><span><span data-i18n="Download a generated 2.5-second WAV clip.">Download a generated 2.5-second WAV clip.</span></span><small class="path">GET /sound</small></a>
-          <a class="card" href="/lab/sources"><strong><span data-i18n="Source catalog">Source catalog</span></strong><span><span data-i18n="Experimental catalog: registered source names and byte limits; endpoint paths stay private.">Experimental catalog: registered source names and byte limits; endpoint paths stay private.</span></span><small class="path">GET /lab/sources</small></a>
+          <a class="card" href="/lab/sources"><strong><span data-i18n="Source catalog">Source catalog</span></strong><span><span data-i18n="Experimental catalog: registered source names and byte limits; endpoint paths stay private.">Experimental catalog: registered source names and byte limits; endpoint paths stay private.</span></span><small class="path">GET /lab/sources · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></small></a>
           <a class="card" href="/api-upload.html"><strong><span data-i18n="File analysis API">File analysis API</span></strong><span><span data-i18n="Upload using the interactive form; the underlying request is POST.">Upload using the interactive form; the underlying request is POST.</span></span><small class="path">POST /files</small></a>
           <a class="card" href="/paroleparoleparole?words=8"><strong><span data-i18n="Words alias">Words alias</span></strong><span><span data-i18n="Compatibility route for the server-side word page.">Compatibility route for the server-side word page.</span></span><small class="path">GET /paroleparoleparole</small></a>
         </div>
@@ -120,7 +120,7 @@
             <p><span data-i18n="These legacy routes return the same operational information and remain available for existing clients:">These legacy routes return the same operational information and remain available for existing clients:</span>
               <a href="/health-1">/health-1</a> ·
               <a href="/health-2">/health-2</a> ·
-              <a href="/metrics-1">/metrics-1</a> <span data-i18n="and">and</span> <a href="/metrics-2">/metrics-2</a> <span data-i18n="(compatibility metrics; scrape only one route).">(compatibility metrics; scrape only one route).</span>
+              <a href="/metrics-1">/metrics-1</a> <span data-i18n="and">and</span> <a href="/metrics-2">/metrics-2</a> <span data-i18n="(compatibility metrics; scrape only one route).">(compatibility metrics; scrape only one route).</span> <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span>
             </p>
           </details>
           <details><summary><span data-i18n="Legacy navigation shortcuts (optional)">Legacy navigation shortcuts (optional)</span></summary>
@@ -129,7 +129,7 @@
               <a href="/aa_health-1">/aa_health-1</a> ·
               <a href="/aa_health-2">/aa_health-2</a> ·
               <a href="/aa_metrics-1">/aa_metrics-1</a> ·
-              <a href="/aa_metrics-2">/aa_metrics-2</a> ·
+              <a href="/aa_metrics-2">/aa_metrics-2</a> <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span> ·
               <a href="/zz_v1-data-random.html">/zz_v1-data-random.html</a> ·
               <a href="/zz_v1-data-test.html">/zz_v1-data-test.html</a> ·
               <a href="/zz_v1-image-random.html">/zz_v1-image-random.html</a> ·

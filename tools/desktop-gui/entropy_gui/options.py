@@ -56,6 +56,8 @@ _SERVER_FIELDS = (
     OptionField("cpu-mix", "CPU mixing", "Seed and DRBG", "bool"),
     OptionField("rdrand-mix", "RDRAND mixing", "Seed and DRBG", "bool"),
     OptionField("http", "HTTP listener", "Listeners and TLS", hint="For example 127.0.0.1:8080."),
+    OptionField("private-http", "Private operational HTTP listener", "Listeners and TLS",
+                hint="Defaults to 127.0.0.1:6061. Empty restores the legacy combined public/private route surface."),
     OptionField("enable-https", "Enable HTTPS", "Listeners and TLS", "bool"),
     OptionField("https", "HTTPS listener", "Listeners and TLS", hint="For example 127.0.0.1:8443."),
     OptionField("cert-file", "TLS certificate file", "Listeners and TLS", "path",
@@ -66,8 +68,18 @@ _SERVER_FIELDS = (
                 hint="Remember byte/word counts, refresh and word language in Secure, HttpOnly cookies. Browser persistence requires HTTPS."),
     OptionField("debug", "Enable local debug / pprof listener", "Listeners and TLS", "bool",
                 hint="Available on Linux, Windows and macOS at http://127.0.0.1:6060/debug/pprof/. Takes effect on Start; loopback only."),
+    OptionField("trusted-hosts", "Additional trusted HTTP Host names", "Listeners and TLS",
+                hint="Optional comma-separated exact names/IPs, without ports or wildcards. Applies to core and private HTTP Host validation."),
+    OptionField("public-max-connections", "Maximum public connections", "Connection limits",
+                hint="Positive process-wide limit for accepted public HTTP/HTTPS connections."),
+    OptionField("private-max-connections", "Maximum private connections", "Connection limits",
+                hint="Positive process-wide limit for accepted private operational connections."),
+    OptionField("debug-max-connections", "Maximum debug connections", "Connection limits",
+                hint="Positive process-wide limit for accepted local debug / pprof connections."),
+    OptionField("enable-lab", "Enable LAB tools and routes", "LAB sources and access", "bool",
+                hint="Opt in to server-side catalog and bridge routes. Browser-local capture pages remain available without them."),
     OptionField("lab-sources", "LAB source registry JSON", "LAB sources and access", "path",
-                hint="Optional operator registry file. Empty disables registered sources; browser-local LAB tools remain available. Read when the server starts, not during validation."),
+                hint="Optional operator registry file used when LAB is enabled. Read when the server starts, not during validation."),
     OptionField("lab-allow-remote", "Allow remote access to registered LAB sources", "LAB sources and access", "bool",
                 hint="Off keeps registered bridges restricted to loopback clients and trusted Host names. Enable only for intended remote clients."),
     OptionField("lab-allowed-hosts", "Trusted LAB Host names", "LAB sources and access",
@@ -101,7 +113,7 @@ _LINUX_GUI_DEVICE = "/dev/urandom"
 _BOOL_FLAGS = {
     "client": frozenset(("writeout", "debug", "preview", "matrix", "graph", "dashboard", "histogram",
                          "waterfall", "report-waterfall", "report-performance", "describe-json", "headless", "adaptive")),
-    "server": frozenset(("describe-json", "lab-allow-remote", "enable-https", "require-device",
+    "server": frozenset(("describe-json", "enable-lab", "lab-allow-remote", "enable-https", "require-device",
                          "rdrand-mix", "cpu-mix", "debug", "cookie")),
 }
 
@@ -112,9 +124,11 @@ _CLIENT_DEFAULTS = {
     "shannon-threshold": "7.999", "waterfall-mode": "byte", "duration": "0s", "retries": "0", "retry-delay": "1s",
 }
 _SERVER_DEFAULTS = {
-    "http": ":8080", "enable-https": True, "https": ":8443", "cert-file": "cert.pem", "key-file": "key.pem",
+    "http": ":8080", "private-http": "127.0.0.1:6061", "enable-https": True, "https": ":8443",
+    "cert-file": "cert.pem", "key-file": "key.pem", "trusted-hosts": "",
     "require-device": False, "cpu-mix": False, "rdrand-mix": False, "cookie": False,
-    "debug": False, "lab-sources": "", "lab-allow-remote": False, "lab-allowed-hosts": "",
+    "debug": False, "public-max-connections": "512", "private-max-connections": "64", "debug-max-connections": "8",
+    "enable-lab": False, "lab-sources": "", "lab-allow-remote": False, "lab-allowed-hosts": "",
     "lab-max-connections": "8", "lab-memory-mib": "32",
     "reseed-ms": "15000", "max-reseed-age": "0", "on-reseed-failure": "stop", "buffer-reseed": "256",
     "source-timeout": "3s", "max-bytes": "33554432",
@@ -124,7 +138,10 @@ _DESCRIPTION_SETTINGS = {
     "client": {"capabilities":"capabilities", "adaptive":"adaptive", "adaptive-max-interval":"adaptive_max_interval", "mode": "mode", "slice": "payload_bytes", "refresh": "refresh", "analysis-bytes": "analysis_bytes",
                "analysis-interval": "analysis_interval", "shannon-threshold": "shannon_threshold_bits_per_byte", "request-timeout": "request_timeout",
                "duration": "duration", "retries": "retries", "retry-delay": "retry_delay", "waterfall-mode": "waterfall_mode"},
-    "server": {"device": "seed_source", "drbg": "drbg", "http": "http_address", "https": "https_address",
+    "server": {"device": "seed_source", "drbg": "drbg", "http": "http_address",
+               "private-http": "private_http_address", "https": "https_address", "trusted-hosts": "trusted_hosts",
+               "public-max-connections": "public_max_connections", "private-max-connections": "private_max_connections",
+               "debug-max-connections": "debug_max_connections",
                "reseed-ms": "reseed_interval_ms", "max-reseed-age": "max_reseed_age_ms",
                "on-reseed-failure": "reseed_failure_policy", "buffer-reseed": "reseed_bytes",
                "source-timeout": "source_timeout", "max-bytes": "max_bytes",
@@ -134,7 +151,7 @@ _DESCRIPTION_SETTINGS = {
 }
 _DESCRIPTION_FEATURES = {"enable-https": "https", "require-device": "require_device", "cpu-mix": "cpu_mix",
                          "rdrand-mix": "rdrand_mix", "cookie": "cookie", "debug": "debug",
-                         "lab-allow-remote": "lab_allow_remote"}
+                         "enable-lab": "lab", "lab-allow-remote": "lab_allow_remote"}
 
 
 def fields_for(role, backends=None):

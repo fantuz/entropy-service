@@ -52,6 +52,9 @@ class SmokeTest:
         assert info["Config"]["Labels"]["org.opencontainers.image.source"].startswith("https://github.com/")
         if role == "server":
             assert info["Config"]["Healthcheck"]["Test"] == ["CMD", "/usr/local/bin/entropy-health"]
+            assert "-private-http=127.0.0.1:6061" in info["Config"]["Cmd"]
+            assert "-trusted-hosts=entropy-server" in info["Config"]["Cmd"]
+            assert "-enable-lab=false" in info["Config"]["Cmd"]
         if self.args.source_sha:
             platform_id = {"linux/amd64": "linux-amd64", "linux/arm64": "linux-arm64", "linux/arm/v7": "linux-armv7"}[self.args.platform]
             verify_image(info, role, platform_id, self.args.repository, self.args.source_sha, self.args.version)
@@ -68,7 +71,7 @@ class SmokeTest:
             assert self.command("cp", container + ":" + path, str(self.directory / "unexpected"), check=False).returncode, path
         print(f"PASS {role}: non-root image, CA trust, notices, no bundled identity/toolchain/shell", flush=True)
 
-    def start_server(self, tls_volume=None):
+    def start_server(self, tls_volume=None, enable_lab=False):
         options = ["--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
                    "--health-interval=1s", "--health-start-period=0s", "--health-timeout=3s",
                    "--network", self.network, "--network-alias", "entropy-server",
@@ -77,7 +80,13 @@ class SmokeTest:
         if tls_volume:
             options += ["--mount", f"type=volume,src={tls_volume},dst=/data,readonly"]
             args = ["-device=/dev/urandom", "-require-device=true", "-http=:8080", "-https=:8443",
-                    "-enable-https=true", "-cert-file=/data/cert.pem", "-key-file=/data/key.pem"]
+                    "-private-http=127.0.0.1:6061", "-trusted-hosts=entropy-server",
+                    "-enable-lab=false", "-enable-https=true",
+                    "-cert-file=/data/cert.pem", "-key-file=/data/key.pem"]
+        elif enable_lab:
+            args = ["-device=/dev/urandom", "-require-device=true", "-http=:8080",
+                    "-private-http=127.0.0.1:6061", "-trusted-hosts=entropy-server",
+                    "-enable-lab=true", "-enable-https=false"]
         container = self.create(self.args.server_image, *args, options=options)
         self.command("start", container)
         published = self.command("port", container, "8080/tcp").stdout.decode().strip()
@@ -98,14 +107,22 @@ class SmokeTest:
                                ("/api-socket.html", b"Socket lab")]:
             status, body = self.get(host, int(port), path)
             assert status == 200 and expected.lower() in body.lower(), (path, status)
-        status, _ = self.get(host, int(port), "/lab/sources", host_header="untrusted.invalid")
-        assert status == 403, "Container defaults must preserve LAB Host restrictions"
+        for path in ["/metrics", "/lab/sources"]:
+            status, _ = self.get(host, int(port), path)
+            assert status == 404, f"Public listener unexpectedly exposed private route {path}"
+        status, _ = self.get(host, int(port), "/ready", host_header="untrusted.invalid")
+        assert status == 421, "Container defaults must reject an untrusted HTTP Host"
         while self.command("inspect", "--format", "{{.State.Health.Status}}", container).stdout.strip() != b"healthy":
             if time.monotonic() > deadline:
                 raise AssertionError("Docker healthcheck did not become healthy")
             time.sleep(.1)
         failed_probe = self.command("exec", container, "/usr/local/bin/entropy-health", "-url=http://127.0.0.1:8080/missing-readiness", check=False)
         assert failed_probe.returncode == 1, "A missing readiness endpoint must fail the probe"
+        self.command("exec", container, "/usr/local/bin/entropy-health", "-url=http://127.0.0.1:6061/ready")
+        self.command("exec", container, "/usr/local/bin/entropy-health", "-url=http://127.0.0.1:6061/metrics")
+        private_lab = self.command("exec", container, "/usr/local/bin/entropy-health",
+                                   "-url=http://127.0.0.1:6061/lab/sources", check=False)
+        assert (private_lab.returncode == 0) == enable_lab, "Private LAB route did not follow explicit opt-in"
         if tls_volume:
             assert self.command("exec", container, "/usr/local/bin/entropy-health", "-url=https://127.0.0.1:8443/ready", check=False).returncode == 1
             self.command("exec", container, "/usr/local/bin/entropy-health", "-url=https://127.0.0.1:8443/ready", "-ca-file=/data/cert.pem")
@@ -209,6 +226,10 @@ class SmokeTest:
         self.client_lifecycle()
         self.stop(server)
         print("PASS read-only HTTP/WebSocket service, browser assets, exact raw/file exports, private file mode and SIGTERM", flush=True)
+
+        server = self.start_server(enable_lab=True)
+        self.stop(server)
+        print("PASS server-side LAB opt-in remains private and absent from the public listener", flush=True)
 
         identity = self.volume("identity")
         provision = self.create(self.args.server_image, "generate-cert", "-cert-file=/data/cert.pem",

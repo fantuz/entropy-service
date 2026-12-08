@@ -9,17 +9,23 @@ import (
 	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg"
+	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/listener"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/metrics"
 )
 
 const (
-	metricGeneratedBytes    = "rng_bytes_generated_total"
-	metricReseeds           = "rng_reseeds_total"
-	metricLegacyRootReseeds = "rng_generator_reseeds_total"
-	metricSeedAge           = "rng_reseed_age_seconds"
-	metricLegacyMiB         = "rng_mb_generated_total"
-	metricLegacyAge         = "rng_reseed_age_ms"
-	metricLegacyPayloads    = "wss_payloads"
+	metricGeneratedBytes      = "rng_bytes_generated_total"
+	metricReseeds             = "rng_reseeds_total"
+	metricLegacyRootReseeds   = "rng_generator_reseeds_total"
+	metricSeedAge             = "rng_reseed_age_seconds"
+	metricLegacyMiB           = "rng_mb_generated_total"
+	metricLegacyAge           = "rng_reseed_age_ms"
+	metricLegacyPayloads      = "wss_payloads"
+	counterType               = "counter"
+	gaugeType                 = "gauge"
+	connectionBoundaryPublic  = "public"
+	connectionBoundaryPrivate = "private"
+	connectionBoundaryDebug   = "debug"
 )
 
 type HealthInfo struct {
@@ -128,14 +134,16 @@ func legacyMetric(name string) bool {
 type metricSources struct {
 	activity    *activityPeakMonitor
 	reseedReads *reseedReadMonitor
+	connections connectionMetricSources
+}
+
+type connectionMetricSources struct {
+	public  *listener.ConnectionBudget
+	private *listener.ConnectionBudget
+	debug   *listener.ConnectionBudget
 }
 
 func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudget, httpBudget *httpRequestBudget, includeLegacy bool, parts ...metricSources) http.HandlerFunc {
-	const (
-		counterType = "counter"
-		gaugeType   = "gauge"
-	)
-
 	return func(w http.ResponseWriter, _ *http.Request) {
 		meta := d.GetMetadata()
 		wsUsage := budget.usage()
@@ -190,7 +198,7 @@ func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudg
 			{"rng_ready", "One when this root generator has fresh seed state and no unresolved reseed or backend failure", gaugeType, ready},
 			{"rng_generation_allowed", "One when serving-root output is allowed by backend health and the configured reseed policy; not an entropy-quality claim", gaugeType, allowed},
 			{"rng_reseed_fail_closed", "One when the serving root is configured to stop generation on reseed failure or excessive seed age", gaugeType, failClosed},
-			{"http_requests_total", "Process-lifetime public HTTP/HTTPS requests, including errors, upgrades, probes, scrapes and static files; excludes debug listener", counterType, metrics.NumHTTPRequests()},
+			{"http_requests_total", "Process-lifetime service HTTP requests across public and private listeners, including errors, upgrades, probes, scrapes and static files; excludes debug listener and Host-policy rejections", counterType, metrics.NumHTTPRequests()},
 			{"rng_generation_peak_bytes_per_second", "Highest observed interval-average DRBG generation bytes per second since server process start; not hardware entropy rate", gaugeType, activity.GeneratedBytesPerSecond},
 			{"wss_payloads_peak_per_second", "Highest observed interval-average outbound WebSocket application messages per second since process start; WS and WSS combined", gaugeType, activity.WSFramesPerSecond},
 			{"http_requests_peak_per_second", "Highest observed interval-average HTTP requests per second since server process start", gaugeType, activity.HTTPRequestsPerSecond},
@@ -212,7 +220,7 @@ func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudg
 			{"ws_connections_active", "Admitted entropy WebSockets across HTTP and HTTPS", gaugeType, wsUsage.Active},
 			{"ws_connections_limit", "Configured entropy WebSocket connection limit", gaugeType, wsUsage.MaxConnections},
 			{"ws_connections_peak", "Highest concurrent admitted WebSocket connections since this server started", gaugeType, wsUsage.PeakActive},
-			{"ws_inbound_message_limit_bytes", "Maximum inbound entropy WebSocket message size", gaugeType, wsInboundLimit},
+			{"ws_inbound_message_limit_bytes", "Defensive read ceiling for entropy WebSockets; application messages are rejected regardless of size", gaugeType, wsInboundLimit},
 			{"ws_memory_reserved_bytes", "Estimated working memory reserved by admitted WebSockets; not process RSS", gaugeType, wsUsage.Reserved},
 			{"ws_memory_budget_bytes", "Configured WebSocket working-memory reservation budget", gaugeType, wsUsage.MaxMemory},
 			{"ws_memory_peak_reserved_bytes", "Highest concurrent estimated WebSocket working-memory reservation since this server started; not process RSS", gaugeType, wsUsage.PeakReserved},
@@ -243,5 +251,56 @@ func metricsExposition(d *drbg.DRBG, maxAge time.Duration, budget *webSocketBudg
 
 			_, _ = fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n%s %v\n\n", m.name, m.help, m.name, m.kind, m.name, m.value)
 		}
+
+		if len(parts) != 0 {
+			writeConnectionMetrics(w, parts[0].connections)
+		}
+	}
+}
+
+func writeConnectionMetrics(w http.ResponseWriter, sources connectionMetricSources) {
+	if sources.public == nil && sources.private == nil && sources.debug == nil {
+		return
+	}
+
+	type boundarySnapshot struct {
+		name     string
+		snapshot listener.ConnectionSnapshot
+	}
+
+	boundaries := make([]boundarySnapshot, 0, 3)
+
+	for _, source := range []struct {
+		name   string
+		budget *listener.ConnectionBudget
+	}{
+		{name: connectionBoundaryPublic, budget: sources.public},
+		{name: connectionBoundaryPrivate, budget: sources.private},
+		{name: connectionBoundaryDebug, budget: sources.debug},
+	} {
+		if source.budget != nil {
+			boundaries = append(boundaries, boundarySnapshot{name: source.name, snapshot: source.budget.Snapshot()})
+		}
+	}
+
+	metrics := []struct {
+		name string
+		help string
+		kind string
+		get  func(listener.ConnectionSnapshot) any
+	}{
+		{name: "tcp_connections_active", help: "Currently admitted TCP connections before HTTP or TLS processing, separated by listener boundary", kind: gaugeType, get: func(s listener.ConnectionSnapshot) any { return s.Active }},
+		{name: "tcp_connections_limit", help: "Configured TCP connection ceiling, separated by listener boundary", kind: gaugeType, get: func(s listener.ConnectionSnapshot) any { return s.Limit }},
+		{name: "tcp_connections_peak", help: "Highest concurrent admitted TCP connections since process start, separated by listener boundary", kind: gaugeType, get: func(s listener.ConnectionSnapshot) any { return s.Peak }},
+		{name: "tcp_connections_rejected_total", help: "Accepted sockets closed before HTTP or TLS processing because the listener boundary was full; excludes operating-system backlog drops", kind: counterType, get: func(s listener.ConnectionSnapshot) any { return s.Rejected }},
+	}
+
+	for _, metric := range metrics {
+		_, _ = fmt.Fprintf(w, "# HELP %s %s\n# TYPE %s %s\n", metric.name, metric.help, metric.name, metric.kind)
+		for _, boundary := range boundaries {
+			_, _ = fmt.Fprintf(w, "%s{boundary=%q} %v\n", metric.name, boundary.name, metric.get(boundary.snapshot))
+		}
+
+		_, _ = fmt.Fprintln(w)
 	}
 }

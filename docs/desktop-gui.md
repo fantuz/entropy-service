@@ -14,7 +14,7 @@ It does not install or control an operating-system service.
 | Window | Control | What it does |
 | --- | --- | --- |
 | Server (`--view server`) | **Start/Stop**, at the top left | Start or stop the selected local server owned by this window. |
-| Server | **Find local** | Look for a running server on the default loopback ports and monitor its health. |
+| Server | **Find local** | Look for private HTTP 6061, HTTPS 8443, then public HTTP 8080 on loopback and monitor health. |
 | Server | **Connect/Disconnect** | Start or stop monitoring the server at the selected URL. |
 | Client (`--view client`) | **Start/Stop**, at the top left | Run the selected client and display its statistics and waterfall. |
 | Both | **Options** | Choose a local executable and edit startup options while its owned process is stopped. |
@@ -30,6 +30,39 @@ rejected; open their credential-free server homepage manually instead. The
 reference is hidden during the client's fullscreen waterfall.
 The server GUI's `--health-ca` applies only to health polling; the default
 browser uses its own certificate trust configuration.
+
+### Remote health and private operations
+
+Desktop health polling uses `/live` and `/ready`. Those routes stay on the
+public HTTP/HTTPS listeners, so a server GUI on another host retains the same
+manual **Connect** behavior: enter the remote base URL and connect. It does not
+need access to the server's private listener and does not silently replace a
+remote host with localhost.
+
+The default private HTTP listener at `127.0.0.1:6061` is preferred only during
+local discovery and for a GUI-owned local server. It adds Prometheus metrics
+and enabled server-side LAB routes. Under the default split, a browser status
+page opened on a public origin still displays liveness/readiness but identifies
+its metrics panels as private; open the private origin for the full local
+dashboard. Combined `-private-http=` mode instead serves metrics on the public
+origins too. Remote access to the richer surface requires an intentional bind
+plus a firewall, VPN or authenticated reverse proxy. A private bind and trusted
+Host allowlist are not authentication. **Open web application** continues to
+use the selected URL; it does not expose or guess a private remote endpoint.
+
+When the selected health URL is a numeric loopback address, the server GUI
+also polls that **same origin's** canonical `/metrics` endpoint every five
+seconds. The collapsed **Prometheus indicators** panel gives every labeled
+series its own current value and 60-point, in-memory sparkline; deprecated
+compatibility aliases are not requested. Responses are limited to 128 KiB,
+1,024 lines and 96 series. Histories are volatile, counter decreases begin a
+new plot epoch, and failed or stale scrapes clear the plotted values without
+changing otherwise valid `/live` or `/ready` health. Under the default split,
+selecting public local HTTP/HTTPS therefore shows health with “full metrics
+unavailable”; connect to the private listener for the full view. Combined mode
+can return the full view on that selected public origin. The GUI never guesses
+another port or probes `/metrics` on a remote host, avoiding both accidental
+exposure and mixing observations from different local server instances.
 
 | Server — local process and live health | Client — live waterfall |
 | --- | --- |
@@ -127,7 +160,8 @@ entropy-server-gui
 ```
 
 The plain server launcher looks for an existing instance, including a running
-packaged systemd service at `http://127.0.0.1:8080`. For a custom port or
+packaged systemd service on private HTTP `127.0.0.1:6061` or public HTTP
+`127.0.0.1:8080`. For a custom port or
 remote server, enter its base URL and click **Connect**. To launch a separate local
 server, choose its listener and TLS settings in **Options** and click
 **Start**. Use a free port if a service is already listening.
@@ -348,12 +382,12 @@ stopped. The same editor is used on Linux, Windows and macOS.
 | Client options | Server options |
 | --- | --- |
 | Pull/push transport and separate HTTP/WebSocket endpoints | Seed source and DRBG |
-| Bytes per response and analysed prefix size | HTTP/HTTPS listeners and HTTPS enablement |
+| Bytes per response and analysed prefix size | Public HTTP/HTTPS and private operational listeners; HTTPS enablement |
 | Request/analysis intervals and Shannon threshold | Existing TLS certificate and private-key paths |
 | Duration, retries and retry delay | Reseed interval, maximum age, policy and reseed bytes |
 | Waterfall mapping: byte hue, RGB or grayscale | Source timeout, maximum sample size, required device and optional CPU/cookie flags |
-| Up to 32 MiB per response; 0 analyses the full frame | LAB registry file, trusted Host names, remote-access opt-in, bridge and memory limits |
-| Automatically opened failure diagnostics | Local debug/pprof listener and HTTPS browser-preference cookies |
+| Up to 32 MiB per response; 0 analyses the full frame | LAB enablement/registry, global and LAB Host names, remote-access opt-in, bridge and memory limits |
+| Automatically opened failure diagnostics | Independent public/private/debug TCP ceilings, local debug/pprof, and HTTPS browser-preference cookies |
 
 [![Client options editor](images/desktop-gui-client-options.png)](images/desktop-gui-client-options.png)
 [![Server options editor](images/desktop-gui-server-options.png)](images/desktop-gui-server-options.png)
@@ -368,9 +402,10 @@ and TLS**. Validation checks option syntax. The server opens the files,
 listeners and seed source at startup. For a first local identity, follow
 [Set up local HTTPS](#set-up-local-https).
 
-**LAB sources and access** selects an operator-prepared registry JSON file.
-Clear its path to disable registered sources; browser-local LAB tools remain
-available. Registry contents are read only at server startup. Registered
+**LAB sources and access** has a separate opt-in for server-side catalog and
+bridge routes, plus an operator-prepared registry JSON file. Leave LAB disabled
+to omit those routes; browser-local LAB pages and inputs remain available.
+Registry contents are read only at server startup. Registered
 bridges stay loopback-only by default; additional trusted Host names do not
 enable remote peers. Remote access is a separate explicit option. Hardware
 adapters still follow each OS's supported capabilities; choosing a registry
@@ -754,10 +789,11 @@ for interpretation, compatibility and the HTTP-only adaptive policy.
 
 ## LAB and profiling startup controls
 
-In the server view, **LAB sources…** and **Debug / pprof…** open the matching
+In the server view, **LAB options…** and **Debug / pprof…** open the matching
 startup controls directly. Validate and apply, then Start a new local run.
-The LAB tools are available on Linux, Windows and macOS even without a registry;
-**LAB registry configured** describes only the optional registry file.
+Browser-local LAB tools are available on Linux, Windows and macOS even without
+a registry; server-side catalog/bridge routes require **Enable LAB tools and
+routes**. **LAB registry configured** describes only the optional registry file.
 Profiling, when enabled, listens separately on
 `http://127.0.0.1:6060/debug/pprof/` on the server host.
 See [LAB platform support](lab-platforms.md) for the source matrix, prerequisites

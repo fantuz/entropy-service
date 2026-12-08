@@ -12,8 +12,61 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/listener"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/metrics"
 )
+
+func TestConnectionBoundaryMetricsHaveOneDeclarationAndFixedLabels(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeConnectionMetrics(w, connectionMetricSources{
+		public:  listener.NewConnectionBudget(512),
+		private: listener.NewConnectionBudget(64),
+		debug:   listener.NewConnectionBudget(8),
+	})
+
+	body := w.Body.String()
+	for _, metric := range []string{
+		"tcp_connections_active", "tcp_connections_limit", "tcp_connections_peak", "tcp_connections_rejected_total",
+	} {
+		if strings.Count(body, "# HELP "+metric+" ") != 1 || strings.Count(body, "# TYPE "+metric+" ") != 1 {
+			t.Errorf("metric %s does not have exactly one HELP and TYPE declaration", metric)
+		}
+
+		for _, boundary := range []string{"public", "private", "debug"} {
+			if strings.Count(body, metric+`{boundary="`+boundary+`"}`) != 1 {
+				t.Errorf("metric %s does not have exactly one %s sample", metric, boundary)
+			}
+		}
+	}
+
+	for _, sample := range []string{
+		`tcp_connections_limit{boundary="public"} 512`,
+		`tcp_connections_limit{boundary="private"} 64`,
+		`tcp_connections_limit{boundary="debug"} 8`,
+	} {
+		if !strings.Contains(body, sample) {
+			t.Errorf("missing sample %q", sample)
+		}
+	}
+}
+
+func TestConnectionBoundaryMetricsOmitDisabledListeners(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeConnectionMetrics(w, connectionMetricSources{
+		public: listener.NewConnectionBudget(512),
+	})
+
+	body := w.Body.String()
+	if !strings.Contains(body, `tcp_connections_limit{boundary="public"} 512`) {
+		t.Fatal("enabled public connection boundary is missing")
+	}
+
+	for _, boundary := range []string{"private", "debug"} {
+		if strings.Contains(body, `boundary="`+boundary+`"`) {
+			t.Fatalf("disabled %s connection boundary was exported", boundary)
+		}
+	}
+}
 
 func TestHealthFailureStalenessAndRecovery(t *testing.T) {
 	d := observableTestDRBG(t)

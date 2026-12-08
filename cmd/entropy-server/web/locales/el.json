@@ -563,6 +563,8 @@
   "Previous byte (grouped)": "Προηγούμενο byte (ομαδοποιημένο)",
   "Project README · plain text": "README έργου · απλό κείμενο",
   "Prometheus metrics": "Μετρικές Prometheus",
+  "PRIVATE LISTENER": "ΙΔΙΩΤΙΚΟΣ ΑΚΡΟΑΤΗΣ",
+  "PRIVATE BY DEFAULT": "ΙΔΙΩΤΙΚΟ ΑΠΟ ΠΡΟΕΠΙΛΟΓΗ",
   "Public source text; normally permits browser CORS.": "Δημόσιο πηγαίο κείμενο· συνήθως επιτρέπει CORS προγράμματος περιήγησης.",
   "Public source text; normally permits browser CORS. Browser route: the target must allow CORS; this page cannot grant that permission. Try HTTPBin or the public README examples. For ordinary pages, register a webpage source and restart with -lab-sources=lab-sources.json.": "Δημόσιο πηγαίο κείμενο· συνήθως επιτρέπει CORS προγράμματος περιήγησης. Διαδρομή προγράμματος περιήγησης: ο προορισμός πρέπει να επιτρέπει CORS· αυτή η σελίδα δεν μπορεί να παραχωρήσει αυτή την άδεια. Δοκιμάστε το HTTPBin ή τα δημόσια παραδείγματα README. Για συνήθεις σελίδες, καταχωρίστε πηγή ιστοσελίδας και επανεκκινήστε με -lab-sources=lab-sources.json.",
   "QR code encoding a server-generated hexadecimal sample": "Κώδικας QR που κωδικοποιεί δεκαεξαδικό δείγμα από τον διακομιστή",
@@ -994,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "ΠΕΡΙΓΡΑΦΙΚΗ ΕΚΤΙΜΗΣΗ · ΕΙΔΟΠΟΙΗΣΗ ΑΝΕΝΕΡΓΗ",
   "Enter a custom threshold to enable alerts.": "Εισαγάγετε προσαρμοσμένο όριο για να ενεργοποιήσετε τις ειδοποιήσεις.",
   "Enter 1–8 bits/byte with up to six decimal places.": "Εισαγάγετε 1–8 bit/byte με έως έξι δεκαδικά ψηφία.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Εκτίμηση πεπερασμένου δείγματος, όχι έλεγχος καλής λειτουργίας γεννήτριας τυχαίων αριθμών. Τα μικρά, υγιή δείγματα συχνά δίνουν εκτίμηση κάτω από οκτώ bit/byte."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "Εκτίμηση πεπερασμένου δείγματος, όχι έλεγχος καλής λειτουργίας γεννήτριας τυχαίων αριθμών. Τα μικρά, υγιή δείγματα συχνά δίνουν εκτίμηση κάτω από οκτώ bit/byte.",
+  "All Prometheus time series": "Όλες οι χρονοσειρές Prometheus",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "Όταν αυτή η προέλευση έχει πρόσβαση στο κανονικό /metrics, ο πίνακας ελέγχου απεικονίζει κάθε μετρική και κάθε περιορισμένη σειρά ετικετών. Διαφορετικά, διατηρεί την επιμελημένη υπάρχουσα σύνοψη ετοιμότητας παραπάνω. Ο διαχωρισμός των listener δεν αποτελεί έλεγχο ταυτότητας.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "ΟΙ ΠΛΗΡΕΙΣ ΜΕΤΡΙΚΕΣ ΑΠΑΙΤΟΥΝ /METRICS ΙΔΙΑΣ ΠΡΟΕΛΕΥΣΗΣ",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "Κάθε γράφημα διατηρεί έως 60 παρατηρήσεις τοπικά στο πρόγραμμα περιήγησης. Τα γραφήματα μετρητών δείχνουν αθροιστικές τιμές· χρησιμοποιήστε ερωτήματα Prometheus για μόνιμη αποθήκευση, ρυθμούς, ειδοποιήσεις και συγκεντρωτικά στοιχεία.",
+  "Metric history for {series}": "Ιστορικό μετρικής για {series}",
+  "Prometheus metric": "Μετρική Prometheus",
+  "FULL CANONICAL VIEW · {count} SERIES": "ΠΛΗΡΗΣ ΚΑΝΟΝΙΚΗ ΠΡΟΒΟΛΗ · {count} ΣΕΙΡΕΣ"
 }

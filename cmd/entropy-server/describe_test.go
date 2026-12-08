@@ -22,13 +22,15 @@ import (
 
 func TestServerDescriptionOmitsPrivateConfiguration(t *testing.T) {
 	cfg := &config.Config{
-		DRBG: string(drbg.ChaCha20), HTTPAddr: "127.0.0.1:8080", HTTPSAddr: "127.0.0.1:8443",
-		DevicePath: "/dev/urandom", EnableHTTPS: true, RequireDevice: true,
+		DRBG: string(drbg.ChaCha20), HTTPAddr: "127.0.0.1:8080", PrivateHTTPAddr: "127.0.0.1:6061", HTTPSAddr: "127.0.0.1:8443",
+		TrustedHosts: []string{"entropy.example.test"},
+		DevicePath:   "/dev/urandom", EnableHTTPS: true, RequireDevice: true,
 		ReseedMs: 2000, MaxReseedAgeMs: 8000, ReseedSize: 256, MaxBytes: 4096,
 		SourceTimeout: time.Second, OnReseedFailure: drbg.ReseedStop,
-		CertFile: "private-certificate-path", KeyFile: "private-key-path", LabSources: "private-registry-path",
+		CertFile: "private-certificate-path", KeyFile: "private-key-path", EnableLab: true, LabSources: "private-registry-path",
 		LabMaxConnections: 8, LabMemoryMiB: 32, WSMaxConnections: 128, WSMemoryMiB: 1024,
 		HTTPMaxRequests: 128, HTTPMemoryMiB: 512,
+		PublicMaxConnections: 512, PrivateMaxConnections: 64, DebugMaxConnections: 8,
 	}
 
 	var out bytes.Buffer
@@ -51,7 +53,9 @@ func TestServerDescriptionOmitsPrivateConfiguration(t *testing.T) {
 		t.Fatalf("invalid configured-only descriptor: %+v", got)
 	}
 
-	if got.Settings.DRBG != cfg.DRBG || got.Settings.MaxBytes != cfg.MaxBytes || !got.Features.HTTPS || !got.Features.LabRegistry || !got.Features.CertificateConfigured {
+	if got.Settings.DRBG != cfg.DRBG || got.Settings.MaxBytes != cfg.MaxBytes || got.Settings.PrivateHTTPAddress != cfg.PrivateHTTPAddr ||
+		got.Settings.TrustedHosts != "entropy.example.test" || got.Settings.PublicMaxConnections != cfg.PublicMaxConnections ||
+		!got.Features.HTTPS || !got.Features.Lab || !got.Features.LabRegistry || !got.Features.CertificateConfigured {
 		t.Fatalf("description does not reflect supplied configuration: %+v", got)
 	}
 

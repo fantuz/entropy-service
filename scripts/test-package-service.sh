@@ -16,7 +16,7 @@ grep -qx 'User=entropy-service' "$unit"
 grep -qx 'NoNewPrivileges=yes' "$unit"
 grep -qx 'DevicePolicy=closed' "$unit"
 grep -qx 'DeviceAllow=/dev/urandom r' "$unit"
-grep -q 'ExecStart=.*-http=127.0.0.1:8080.*-enable-https=false.*-device=/dev/urandom.*-require-device=true' "$unit"
+grep -q 'ExecStart=.*-http=127.0.0.1:8080.*-private-http=127.0.0.1:6061.*-enable-lab=false.*-enable-https=false.*-device=/dev/urandom.*-require-device=true' "$unit"
 grep -qx 'LimitCORE=0' "$unit"
 
 # Installation never activates a daemon or creates/chmods host device nodes.

@@ -45,7 +45,11 @@ def free_port(kind=socket.SOCK_STREAM):
 
 
 def serve_process(binary, port, log, extra=()):
-    process=subprocess.Popen([str(binary),"-device=/dev/urandom","-require-device=true","-enable-https=false",f"-http=127.0.0.1:{port}",*extra],stdout=log,stderr=subprocess.STDOUT)
+    # These browser fixtures intentionally exercise the documented legacy
+    # same-origin mode; split-listener behavior is covered by GUI/route tests.
+    process=subprocess.Popen([str(binary),"-device=/dev/urandom","-require-device=true","-enable-https=false",
+                              "-private-http=","-enable-lab=true",f"-http=127.0.0.1:{port}",*extra],
+                             stdout=log,stderr=subprocess.STDOUT)
     for _ in range(200):
         if process.poll() is not None:
             raise RuntimeError("test server exited during startup")

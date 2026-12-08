@@ -12,6 +12,7 @@ import (
 
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/chaoskey"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/drbg"
+	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/hosttrust"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/lab"
 	"github.com/fantuz/entropy-service/cmd/entropy-server/internal/quantisusb"
 )
@@ -44,42 +45,48 @@ func defaultDRBGForArch(goarch string) string {
 }
 
 type Config struct {
-	DescribeJSON      bool
-	LabSources        string
-	LabAllowRemote    bool
-	LabAllowedHosts   []string
-	LabMaxConnections int
-	LabMemoryMiB      int64
-	ReseedMs          int
-	MaxReseedAgeMs    int
-	ReseedSize        int
-	SourceTimeout     time.Duration
-	MaxBytes          int
-	QRNGBuffer        int
-	SeedBuffer        int
-	MaxWords          int
-	PageRefreshMs     int
-	BytesFingerprint  int
-	RefreshRateMs     int
-	RefreshColorMs    int
-	HTTPAddr          string
-	HTTPTimeouts      HTTPTimeouts
-	HTTPSAddr         string
-	CertFile          string
-	KeyFile           string
-	DevicePath        string
-	DRBG              string
-	OnReseedFailure   drbg.ReseedFailurePolicy
-	EnableHTTPS       bool
-	RequireDevice     bool
-	MixRDRAND         bool
-	MixCPU            bool
-	ShowDebug         bool
-	WantsCookie       bool
-	WSMaxConnections  int
-	WSMemoryMiB       int64
-	HTTPMaxRequests   int
-	HTTPMemoryMiB     int64
+	DescribeJSON          bool
+	EnableLab             bool
+	LabSources            string
+	LabAllowRemote        bool
+	LabAllowedHosts       []string
+	LabMaxConnections     int
+	LabMemoryMiB          int64
+	ReseedMs              int
+	MaxReseedAgeMs        int
+	ReseedSize            int
+	SourceTimeout         time.Duration
+	MaxBytes              int
+	QRNGBuffer            int
+	SeedBuffer            int
+	MaxWords              int
+	PageRefreshMs         int
+	BytesFingerprint      int
+	RefreshRateMs         int
+	RefreshColorMs        int
+	HTTPAddr              string
+	PrivateHTTPAddr       string
+	TrustedHosts          []string
+	PublicMaxConnections  int
+	PrivateMaxConnections int
+	DebugMaxConnections   int
+	HTTPTimeouts          HTTPTimeouts
+	HTTPSAddr             string
+	CertFile              string
+	KeyFile               string
+	DevicePath            string
+	DRBG                  string
+	OnReseedFailure       drbg.ReseedFailurePolicy
+	EnableHTTPS           bool
+	RequireDevice         bool
+	MixRDRAND             bool
+	MixCPU                bool
+	ShowDebug             bool
+	WantsCookie           bool
+	WSMaxConnections      int
+	WSMemoryMiB           int64
+	HTTPMaxRequests       int
+	HTTPMemoryMiB         int64
 }
 
 func ParseConfig() *Config {
@@ -106,6 +113,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	flags.SetOutput(output)
 
 	flags.BoolVar(&cfg.DescribeJSON, "describe-json", false, "print validated requested configuration as JSON and exit without opening files, devices or listeners")
+	flags.BoolVar(&cfg.EnableLab, "enable-lab", false, "Enable experimental source LAB routes (legacy -lab-sources implies true unless explicitly disabled)")
 	flags.StringVar(&cfg.LabSources, "lab-sources", "", "Experimental source registry JSON file (device/socket/peer endpoints are configured by the operator)")
 	flags.BoolVar(&cfg.LabAllowRemote, "lab-allow-remote", false, "Allow non-loopback clients to use registered experimental source bridges")
 	flags.Func("lab-allowed-hosts", "Additional trusted Host names/IPs for loopback-only LAB access (comma-separated, exact hosts, no ports/wildcards; does not enable remote peers)", func(value string) error {
@@ -118,6 +126,17 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	flags.IntVar(&cfg.LabMaxConnections, "lab-max-connections", 8, "Maximum simultaneous experimental source bridges")
 	flags.Int64Var(&cfg.LabMemoryMiB, "lab-memory-mib", 32, "Experimental bridge working-memory budget in MiB")
 	flags.StringVar(&cfg.HTTPAddr, "http", ":8080", "HTTP listen address")
+	flags.StringVar(&cfg.PrivateHTTPAddr, "private-http", "127.0.0.1:6061", "Private operational HTTP listen address")
+	flags.Func("trusted-hosts", "Additional trusted Host names/IPs for public and private HTTP access (comma-separated, exact hosts, no ports/wildcards)", func(value string) error {
+		var err error
+
+		cfg.TrustedHosts, err = hosttrust.ParseExactHosts(value, "trusted-hosts")
+
+		return err
+	})
+	flags.IntVar(&cfg.PublicMaxConnections, "public-max-connections", 512, "Maximum simultaneous connections across public HTTP and HTTPS listeners (positive)")
+	flags.IntVar(&cfg.PrivateMaxConnections, "private-max-connections", 64, "Maximum simultaneous private operational HTTP connections (positive)")
+	flags.IntVar(&cfg.DebugMaxConnections, "debug-max-connections", 8, "Maximum simultaneous debug HTTP connections (positive)")
 	registerHTTPTimeoutFlags(flags, &cfg.HTTPTimeouts)
 	flags.StringVar(&cfg.HTTPSAddr, "https", ":8443", "HTTPS listen address")
 	flags.StringVar(&cfg.CertFile, "cert-file", "cert.pem", "TLS certificate chain PEM file (provision your own; see generate-cert -help)")
@@ -164,12 +183,40 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 
 		fmt.Fprintln(output, "Millisecond flags use plain integer milliseconds, e.g. 1000 (no unit suffix); source-timeout uses a Go duration, e.g. 3s.")
 		fmt.Fprintln(output, "WebSocket budgets are shared by HTTP/HTTPS and reserved until disconnect.")
-		fmt.Fprintln(output, "Inbound WebSocket messages are limited to 1 KiB.")
+		fmt.Fprintln(output, "Inbound WebSocket application messages are rejected; a 1 KiB read ceiling remains defense in depth.")
 		fmt.Fprintln(output, "/bytes and /colors accept format=json (default), compact, preview, or hash.")
 		fmt.Fprintln(output, "HTTP generation budgets are shared by HTTP/HTTPS; probes and static files are excluded.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+
+	enableLabExplicit := false
+
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "enable-lab" {
+			enableLabExplicit = true
+		}
+	})
+
+	if cfg.LabSources != "" {
+		if enableLabExplicit && !cfg.EnableLab {
+			err := errors.New("lab-sources requires enable-lab=true when enable-lab is explicitly disabled")
+			fmt.Fprintln(output, err)
+
+			return nil, err
+		}
+
+		if !enableLabExplicit {
+			cfg.EnableLab = true
+		}
+	}
+
+	if !cfg.EnableLab && (cfg.LabAllowRemote || len(cfg.LabAllowedHosts) != 0) {
+		err := errors.New("lab-allow-remote and lab-allowed-hosts require enable-lab=true")
+		fmt.Fprintln(output, err)
+
 		return nil, err
 	}
 
@@ -337,12 +384,36 @@ func (cfg *Config) Validate() error {
 		return errors.New("lab-max-connections and lab-memory-mib must be positive; memory budget must fit in int64 bytes")
 	}
 
+	if !cfg.EnableLab && (cfg.LabSources != "" || cfg.LabAllowRemote || len(cfg.LabAllowedHosts) != 0) {
+		return errors.New("LAB registry and access options require enable-lab=true")
+	}
+
 	hosts, err := lab.ParseAllowedHosts(strings.Join(cfg.LabAllowedHosts, ","))
 	if err != nil {
 		return err
 	}
 
 	cfg.LabAllowedHosts = hosts
+
+	hosts, err = hosttrust.ParseExactHosts(strings.Join(cfg.TrustedHosts, ","), "trusted-hosts")
+	if err != nil {
+		return err
+	}
+
+	cfg.TrustedHosts = hosts
+
+	for _, limit := range []struct {
+		name  string
+		value int
+	}{
+		{"public-max-connections", cfg.PublicMaxConnections},
+		{"private-max-connections", cfg.PrivateMaxConnections},
+		{"debug-max-connections", cfg.DebugMaxConnections},
+	} {
+		if limit.value < 1 {
+			return fmt.Errorf("%s must be positive", limit.name)
+		}
+	}
 
 	if cfg.WSMaxConnections < 1 || cfg.WSMemoryMiB < 1 || cfg.WSMemoryMiB > (1<<63-1)/(1<<20) {
 		return errors.New("ws-max-connections and ws-memory-mib must be positive; memory budget must fit in int64 bytes")

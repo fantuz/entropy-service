@@ -53,7 +53,7 @@ wait_ready() {
     sleep 0.1
   done
   cat "$work/last-curl-error" >&2
-  ss -ltnp '( sport = :8080 or sport = :8443 )' >&2
+  ss -ltnp '( sport = :8080 or sport = :8443 or sport = :6061 )' >&2
   stat -Lc '%A %U:%G %n' "$state" "$state/current-cert.pem" "$state/current-key.pem" >&2 || true
   ls -ld /var/lib/entropy-service /var/lib/private/entropy-service >&2 || true
   fail 'Service did not become ready.'
@@ -66,13 +66,13 @@ StateDirectory=entropy-service
 StateDirectoryMode=0700
 ExecStartPre=/usr/bin/entropy-server generate-cert -if-missing -cert-file=$state/$name-cert.pem -key-file=$state/$name-key.pem -hosts=localhost,127.0.0.1,::1
 ExecStart=
-ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -https=127.0.0.1:8443 -enable-https=true -device=/dev/urandom -require-device=true -cert-file=$state/$name-cert.pem -key-file=$state/$name-key.pem
+ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -private-http=127.0.0.1:6061 -https=127.0.0.1:8443 -enable-lab=false -enable-https=true -device=/dev/urandom -require-device=true -cert-file=$state/$name-cert.pem -key-file=$state/$name-key.pem
 EOF
   systemctl daemon-reload
 }
 identity() { openssl x509 -in "$1" -noout -fingerprint -sha256; }
 assert_tls_metrics() {
-  curl -fsS --max-time 3 http://127.0.0.1:8080/metrics -o "$work/metrics"
+  curl -fsS --max-time 3 http://127.0.0.1:6061/metrics -o "$work/metrics"
   grep -Fxq "rng_https_enabled $1" "$work/metrics" || fail 'HTTPS metric differs from active configuration.'
   if [[ $1 == 1 ]]; then
     expires=$(openssl x509 -in "$2" -noout -enddate)
@@ -179,7 +179,7 @@ if systemctl restart entropy-server; then fail 'Expired certificate was accepted
 # After stop + daemon-reload, systemd may have already garbage-collected the unit.
 systemctl reset-failed entropy-server
 systemctl stop entropy-server
-[[ -z $(ss -H -ltn '( sport = :8080 or sport = :8443 )') ]] || fail 'TLS provisioning failure left a listener active.'
+[[ -z $(ss -H -ltn '( sport = :8080 or sport = :8443 or sport = :6061 )') ]] || fail 'TLS provisioning failure left a listener active.'
 [[ $(identity "$state/expired-cert.pem") == "$expired" ]] || fail 'Expired identity was silently replaced.'
 journalctl -u entropy-server -b --no-pager > "$work/journal.log"
 grep -q 'not currently valid' "$work/journal.log" || fail 'Expected expiry diagnostic is missing.'

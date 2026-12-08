@@ -11,9 +11,9 @@ DynamicUser=yes
 User=entropy-service
 Group=entropy-service
 WorkingDirectory=/
-# The package does not expose any unauthenticated endpoint to the network.
-# Operators must opt in to wider binds/TLS and select access to a hardware RNG.
-ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -enable-https=false -device=/dev/urandom -require-device=true
+# Public APIs and private operations both stay on loopback. LAB routes are off.
+# Operators must opt in to wider binds/TLS, LAB and a hardware RNG.
+ExecStart=/usr/bin/entropy-server -http=127.0.0.1:8080 -private-http=127.0.0.1:6061 -enable-lab=false -enable-https=false -device=/dev/urandom -require-device=true
 SyslogIdentifier=entropy-server
 Restart=on-failure
 RestartSec=5s

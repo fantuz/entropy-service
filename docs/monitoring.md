@@ -1,8 +1,31 @@
 # Operational alerts and HTTPS probing
 
-Scrape **one `/metrics` endpoint per server process**. The same process exposes
-the same metrics over HTTP and HTTPS; scraping both duplicates its series.
-The numbered compatibility endpoints are not used by these rules.
+Scrape **one `/metrics` endpoint per server process**. By default, metrics are
+served only by the private loopback HTTP listener at
+`http://127.0.0.1:6061/metrics`; the public HTTP and HTTPS listeners return 404
+for that path. Setting `-private-http=` restores the legacy combined routing
+mode, where metrics are available on both public listeners, but scraping both
+still duplicates the process's series. The numbered compatibility endpoints
+are not used by these rules.
+
+Two human-facing views consume the same canonical endpoint without replacing a
+Prometheus server. Opening `/api-status.html` on any origin where canonical
+`/metrics` is available plots every labeled series with a bounded
+60-observation browser history. Under the default split this is the private
+origin; combined `-private-http=` mode also makes the public origins eligible.
+The desktop server GUI does the same when its selected health URL is a numeric
+loopback origin, polling same-origin `/metrics` every five seconds. Neither view
+scrapes the numbered compatibility aliases, persists history, evaluates alert
+rules or performs aggregation. Continue using Prometheus for durable storage,
+queries and alerting.
+
+On an origin where `/metrics` returns 404, the browser retains the existing
+`/ready`-derived summary and reports that full metrics require a same-origin
+endpoint; after that first 404 it does not repeatedly probe `/metrics`. Remote
+desktop health monitoring likewise remains on `/live` and `/ready` and does not
+probe a different metrics origin. This is a presentation and routing
+distinction, not authentication or a claim that public readiness metadata is
+confidential.
 
 The canonical endpoint adds two gauge families:
 
@@ -10,6 +33,21 @@ The canonical endpoint adds two gauge families:
 | --- | --- |
 | `rng_https_enabled` | 1 when the server loaded an identity for its HTTPS listener, otherwise 0. It is not an external connectivity check. |
 | `rng_tls_certificate_not_after_timestamp_seconds` | Expiry Unix timestamp of the identity loaded at startup. Omitted when HTTPS is disabled. |
+
+It also exports fixed-cardinality TCP connection-budget series:
+
+| Metric | Meaning |
+| --- | --- |
+| `tcp_connections_active` | Connections currently admitted on that listener boundary. |
+| `tcp_connections_limit` | Configured ceiling for the boundary. Public HTTP and raw pre-TLS HTTPS share one budget. |
+| `tcp_connections_peak` | Highest simultaneous admitted count since startup. |
+| `tcp_connections_rejected_total` | Connections accepted by the kernel and immediately closed because the boundary budget was full. |
+
+Each sample has exactly one `boundary` label from the fixed set `public`,
+`private` or `debug`; only enabled listener boundaries are exported. The
+default ceilings are 512 public connections, 64 private connections and 8
+debug connections. They are total connection limits, not per-client quotas.
+They do not count sockets still waiting in the kernel accept backlog.
 
 The timestamp does not read replacement files on disk. The server must restart
 with the replacement pair before the metric changes. No private key, subject,
@@ -27,9 +65,10 @@ from seed readiness; an HTTP `/ready` success does not verify HTTPS or trust.
 
 Adapt the example targets to the actual service and retain the job names
 `entropy-service` and `entropy-service-https`, or update the rules accordingly.
-Use a hostname/IP present in the server certificate's SANs. The sample uses
-IPv4 localhost because the packaged listener binds 127.0.0.1; adapt protocol
-selection for an IPv6 deployment.
+The sample service scrape uses the private loopback listener on port 6061. Use
+a hostname/IP present in the server certificate's SANs for the separate public
+HTTPS probe. The sample probe uses IPv4 localhost because the packaged public
+listener binds 127.0.0.1; adapt protocol selection for an IPv6 deployment.
 
 Install Prometheus and the official Prometheus Blackbox Exporter using your
 normal deployment tooling. Keep their listeners private. Copy only the trusted
@@ -64,7 +103,7 @@ access to its `/probe` API because callers can select destinations.
 | `EntropyReseedFailures` | A failure counter increases within 10 minutes, even if readiness subsequently recovers. |
 | `EntropyTLSCertificateExpiring` | Loaded certificate has 6–24 hours left for 5 minutes. |
 | `EntropyTLSCertificateUrgent` | Loaded certificate has less than 6 hours left, or has expired, for 1 minute. |
-| `EntropyAdmissionRejections` | HTTP/WS admission rejection rates remain positive for 5 minutes. |
+| `EntropyAdmissionRejections` | HTTP/WS admission rejections, repeated TCP connection-budget rejections, or a TCP boundary held at its limit persist for 5 minutes. |
 | `EntropyHTTPSProbeFailed` | External HTTPS readiness probe fails for 1 minute. |
 | `EntropyHTTPSProbeUnavailable` | The exporter scrape fails for 2 minutes. |
 
@@ -92,9 +131,9 @@ absent, it downloads pinned Prometheus 3.5.5 LTS tooling for Linux amd64, verifi
 the official SHA-256 checksum and extracts only `promtool` into a temporary
 directory. It validates rule/config syntax and evaluates synthetic Prometheus
 series for healthy service, expiry bands/disabled HTTPS, failures, recovery,
-probe outages, admission pressure and counter resets. Build/release CI runs the
-same checks. Runtime exporter reachability/trust and notification delivery must
-also be verified in the deployment environment.
+probe outages, HTTP/WS and TCP connection pressure, and counter resets.
+Build/release CI runs the same checks. Runtime exporter reachability/trust and
+notification delivery must also be verified in the deployment environment.
 
 ## Diagnose a seed source failure
 

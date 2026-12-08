@@ -2,8 +2,21 @@
 
 Registered LAB sources can reach operator-configured private services and
 devices. They are diagnostic inputs, separate from the server's seed source.
+Server-side LAB routes are therefore opt-in: pass `-enable-lab=true` to install
+`/lab/*`. For backward compatibility, a nonempty `-lab-sources` also enables
+them when `-enable-lab` is omitted. Pairing a registry with explicit
+`-enable-lab=false` is a startup error, not a way to load a dormant registry.
 These controls restrict that bridge; they do not add authentication to the
 ordinary public generation APIs or change DRBG/reseed behavior.
+
+With the default split listeners, enabled LAB routes are available only on the
+private loopback HTTP listener at `127.0.0.1:6061`. The public HTTP and HTTPS
+listeners return 404 for `/lab/*`. Browser-only generators still work without
+server LAB routes; registered server-source modes require them and must be
+opened from the private listener's copy of the page. The private listener is a
+routing and exposure boundary, not authentication. Setting `-private-http=`
+restores the legacy combined mode and installs enabled LAB routes on the public
+listeners; review proxy and firewall policy before using that migration mode.
 
 ## Inbound Host trust
 
@@ -20,22 +33,33 @@ network policy also matter. TLS hostname verification can stop this pattern on
 WSS, but enabling HTTPS does not remove the parallel HTTP listener. Checking
 the actual Host closes the server-side gap independently of those defenses.
 
-With the default `-lab-allow-remote=false`:
+All listeners first enforce the process-wide `-trusted-hosts` policy. Literal
+IP addresses and `localhost` are trusted by default; add deployment DNS names
+explicitly. An untrusted Host is rejected with 421 before public or LAB routing.
+This outer policy is especially important for the private loopback listener,
+because a loopback bind alone does not defeat browser DNS rebinding.
 
-- `/lab/stream` requires a loopback TCP peer and a trusted actual HTTP Host.
+After that outer check, enabled LAB routes apply an additional LAB-specific
+peer and Host policy. With the default `-lab-allow-remote=false`:
+
+- `/lab/stream` requires a loopback TCP peer and a trusted LAB Host after the
+  outer Host check succeeds.
 - Trusted defaults are exact `localhost` and literal loopback IPv4/IPv6
   addresses, with an optional valid port. `localhost.evil.test` is not trusted.
-- `/lab/sources` rejects untrusted Hosts with 403 before returning the catalog.
-  A trusted Host from a nonloopback peer still returns the catalog with
+- `/lab/sources` rejects a Host that passes the outer policy but fails the LAB
+  policy with 403 before returning the catalog. A trusted Host from a
+  nonloopback peer still returns the catalog with
   `allowed:false`; names/kinds/limits are public in that response, endpoints
   remain private. Catalog metadata is not an authentication boundary.
-- Unknown Hosts are rejected before bridge reservations, upgrades or upstream
-  reads. `Forwarded` and `X-Forwarded-*` cannot authorize a request.
+- Hosts rejected at either layer are stopped before bridge reservations,
+  upgrades or upstream reads. `Forwarded` and `X-Forwarded-*` cannot authorize
+  a request.
 
-For an intentional local alias:
+For an intentional local alias, allow the name at both layers:
 
 ```sh
-entropy-server -lab-sources=lab-sources.json -lab-allowed-hosts=lab.example.test
+entropy-server -enable-lab=true -lab-sources=lab-sources.json \
+  -trusted-hosts=lab.example.test -lab-allowed-hosts=lab.example.test
 ```
 
 The comma-separated list accepts at most 32 exact DNS names or bare IPs, without
@@ -44,15 +68,17 @@ root dot is normalized. Bracket IPv6 addresses in request URLs, but use bare
 addresses in this flag. No DNS lookup grants trust. Only add names whose
 authority you control; an allowlist entry does not make hostile DNS safe.
 Adding a name does not permit remote TCP clients. Local users can instead
-browse `http://localhost:8080` or their configured HTTPS loopback endpoint.
+browse `http://127.0.0.1:6061/api-socket.html` or use their configured private
+listener address.
 
-`-lab-allow-remote=true` preserves the explicit remote opt-in, including arbitrary
-Hosts. The existing WebSocket Origin comparison still applies in either mode;
-an allowed Host does not authorize a different Origin. Neither option is user
-authentication. Put remote LAB routes behind an authenticated, access-controlled
-boundary. A loopback reverse proxy is a loopback peer: preserve/validate its Host
-and restrict these routes at the proxy. Rewriting every public Host to localhost
-would defeat the intended inbound Host boundary.
+`-lab-allow-remote=true` preserves the explicit remote opt-in and relaxes the
+LAB-specific peer/Host restriction. It does **not** bypass the outer
+`-trusted-hosts` policy. The existing WebSocket Origin comparison still applies
+in either mode; an allowed Host does not authorize a different Origin. Neither
+option is user authentication. Put remote LAB routes behind an authenticated,
+access-controlled boundary. A loopback reverse proxy is a loopback peer:
+preserve/validate its Host and restrict these routes at the proxy. Rewriting
+every public Host to localhost would defeat the intended inbound Host boundary.
 
 Browser-only generators remain usable if the registered-source catalog is
 restricted. No key, endpoint or payload bytes are added to access-error logs.
@@ -95,10 +121,11 @@ certify a device, alter seeding, or promise interruption of every native call.
 ## Regression and release evidence
 
 The controlled Host test failed against the previous implementation and now
-requires catalog/upgrade rejection with zero upstream reads and reservations.
-Additional tests preserve explicit aliases, remote opt-in and Origin rejection;
-malformed Hosts/allowlists and spoofed forwarded headers are covered. These run
-on Linux and native Windows CI; Linux-only device code stays platform-scoped.
+requires rejection by the outer or LAB-specific Host boundary with zero
+upstream reads and reservations. Additional tests preserve explicit aliases,
+remote opt-in and Origin rejection; malformed Hosts/allowlists and spoofed
+forwarded headers are covered. These run on Linux and native Windows CI;
+Linux-only device code stays platform-scoped.
 
 Real Linux FIFO tests exercise `Close` without cancelling the parent, parent
 cancellation, repeated timeout/read reuse and deadline reset. A nonpollable

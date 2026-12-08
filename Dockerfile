@@ -56,10 +56,10 @@ CMD ["-mode=pull", "-url=http://entropy-server:8080/v1/data/random"]
 # The server is also the default target for an ordinary `docker build .`.
 FROM runtime AS server
 LABEL org.opencontainers.image.title="Entropy Server" \
-      org.opencontainers.image.description="Self-hosted DRBG random-data APIs, browser LABs and operational metrics"
+      org.opencontainers.image.description="Self-hosted DRBG random-data APIs, optional browser LABs and private operational metrics"
 COPY --from=build /out/entropy-server /usr/local/bin/entropy-server
 COPY --from=build /out/entropy-health /usr/local/bin/entropy-health
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD ["/usr/local/bin/entropy-health"]
 EXPOSE 8080 8443
 ENTRYPOINT ["/usr/local/bin/entropy-server"]
-CMD ["-device=/dev/urandom", "-require-device=true", "-http=:8080", "-enable-https=false"]
+CMD ["-device=/dev/urandom", "-require-device=true", "-http=:8080", "-private-http=127.0.0.1:6061", "-trusted-hosts=entropy-server", "-enable-lab=false", "-enable-https=false"]

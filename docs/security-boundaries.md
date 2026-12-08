@@ -24,8 +24,9 @@ interfaces distribute generated data; browser graphs are diagnostic views.
   refresh them on detected root reseed epochs or per-key output exhaustion.
 - A mutex protects each active generator's stream state; the parent synchronizes
   seed derivation and root reseeding.
-- Output-size ceilings and HTTP/WebSocket admission budgets bound **admitted
-  work**, not total RSS, bandwidth, clients per identity, or overall DoS exposure.
+- Output-size ceilings, HTTP/WebSocket admission budgets and total TCP
+  connection ceilings bound **admitted work**, not total RSS, bandwidth,
+  clients per identity, or overall DoS exposure.
 - Reseed age, last failure, counters, and admission pressure are observable.
 - Serving-root generation defaults to fail closed on failed/stale reseeds,
   including private children. Explicit `continue` permits existing-state output;
@@ -53,7 +54,7 @@ use a validated solution rather than interpreting this document as assurance.
 | Request/connection child generators | Computational stream separation | Derived seeds and internal state remain private. |
 | HTTP/WS payloads | Confidentiality/integrity **if the consumer needs them** | Transport and client endpoints must be trusted. |
 | Uploaded files and statistical results | Confidentiality, bounded parsing, availability | Uploading to a remote instance reveals file bytes to that operator. |
-| API, metrics, health pages, logs, debug tooling | Availability and operational metadata | Access is restricted upstream, not by this application. |
+| API, metrics, health pages, LAB routes, logs, debug tooling | Availability and operational metadata | Private routing and Host checks reduce default exposure but are not authentication; operator access controls remain required. |
 | TLS certificate, private key and configuration | Channel authenticity and secrecy | Operator provisions unique, secret private keys. |
 | Server host, root user, administrators, CI/release process | Global control over all previous assets | Fully trusted administration and software supply chain. |
 
@@ -80,20 +81,33 @@ flowchart TD
     ROOT -->|direct output| DIRECT["Legacy/test/image/words/sound paths"]
     HTTPCH --> HTTP["HTTP generation response"]
     WSCH --> WS["WebSocket frame"]
-    HTTP --> NET["Network boundary / clients"]
-    WS --> NET
-    DIRECT --> NET
+    HTTP --> PUB["Public HTTP / HTTPS"]
+    HTTP --> PRIV["Private HTTP public-route fallback"]
+    WS --> PUB
+    WS --> PRIV
+    DIRECT --> PUB
+    DIRECT --> PRIV
+    PUB --> NET["Network boundary / clients"]
+    PRIV --> NET
     NET --> PROXY["Operator TLS, access control, network policy"]
     NET --> BROWSER["Browser diagnostics / client"]
     NET --> UPLOAD["/files: incoming untrusted payload"]
-    ROOT --> OBS["/ready, /metrics, logs"]
-    OBS --> NET
+    ROOT --> HEALTH["Liveness and readiness state"]
+    HEALTH --> PUB
+    HEALTH --> PRIV
+    ROOT --> METRICS["Prometheus metrics"]
+    METRICS --> PRIV
+    LAB["Enabled registered LAB adapters"] --> PRIV
 ```
 
 The arrows show **data flow**, not authentication or automatic protection.
 In the current deployment, the client reaches the server listener directly
-unless the operator installs an external proxy. HTTP and HTTPS expose the
-**same routes**; enabling HTTPS does not disable the HTTP listener.
+unless the operator installs an external proxy. Public HTTP and HTTPS expose
+the **same public routes**; enabling HTTPS does not disable public HTTP. A
+separate private HTTP listener defaults to `127.0.0.1:6061` and is a superset:
+it serves the public routes plus metrics and enabled `/lab/*` routes. Setting
+`-private-http=` restores the legacy combined mode. This split and the common
+trusted-Host check reduce accidental exposure but do not authenticate clients.
 
 | Boundary | Crossing and current guard | Residual exposure |
 | --- | --- | --- |
@@ -101,11 +115,11 @@ unless the operator installs an external proxy. HTTP and HTTPS expose the
 | **B2 — Source mixing** | Optional RDSEED/RDRAND bytes are XORed after the configured source read. | No additive certified entropy claim; CPU-mixing failure logs once and continues with source-only bytes. |
 | **B3 — Source to root** | SHA-512 derives initial key/nonce; reseed hashes old key plus new seed while locking root state. | Custom construction, unknown input min-entropy, no proven compromise-recovery guarantee. |
 | **B4 — Root to child** | Fresh 64-byte root output seeds a per-request/per-WS private cipher stream. | All clients ultimately trust the same parent and host. Some endpoints expose root output directly. |
-| **B5 — Generator to network** | Bounded HTTP/WS handlers; optionally TLS 1.3 listener. | No app authentication, authorization, identity-level quota, or automatic HTTP-to-HTTPS redirect. |
+| **B5 — Generator to network** | Bounded HTTP/WS handlers, exact trusted-Host policy, total listener budgets and optional TLS 1.3. | No app authentication, authorization, identity-level quota, or automatic HTTP-to-HTTPS redirect. |
 | **B6 — Browser to WebSocket** | Gorilla's default host-based browser Origin policy. | An absent Origin is allowed; Origin is not client authentication. |
 | **B7 — Upload into server** | POST + octet-stream + 32 MiB body cap; bounded analysis and digest computation. | Untrusted data consumes CPU/bandwidth; uploads are disclosed to the server operator. |
-| **B8 — Monitoring and debugging** | Readiness indicates seed freshness; pprof binds to loopback if enabled. | Public metrics reveal operational data; loopback profiling is sensitive to local users/tunnels. |
-| **B9 — Packaging/deployment** | Packaged unit defaults to a restricted unprivileged identity, loopback-only HTTP and explicit service activation; release CI runs Go/race/lint/snapshot checks. | Upgrading an already-enabled service preserves its running process until restart; operator must authorize QRNG permissions, certificate/access policy and wider exposure. |
+| **B8 — Monitoring, LAB and debugging** | Metrics and enabled LAB routes default to private loopback HTTP; LAB is disabled by default; pprof has a separate small loopback boundary if enabled. | Loopback/private routing is not user authentication; local users, tunnels and proxies can expose sensitive operations or metadata. |
+| **B9 — Packaging/deployment** | Packaged unit defaults to a restricted unprivileged identity, loopback public/private HTTP listeners, disabled LAB and explicit service activation; release CI runs Go/race/lint/snapshot checks. | Upgrading an already-enabled service preserves its running process until restart; operator must authorize QRNG permissions, certificate/access policy and wider exposure. |
 
 ## 4. Entropy-source behavior: exact failure policy
 
@@ -253,10 +267,16 @@ as sensitive.
 ### Public-facing distribution
 
 - There is **no built-in credential or identity check** for randomness
-  endpoints, uploads, health or Prometheus metrics.
-- The standalone program starts an HTTP listener by default at `:8080`;
-  it may start HTTPS on `:8443` concurrently. It does not force HTTP
-  clients to switch to HTTPS.
+  endpoints, uploads, health, Prometheus metrics or enabled LAB routes. The
+  private listener and Host allowlists are exposure controls, not credentials.
+- The standalone program starts public HTTP at `:8080`, may start public HTTPS
+  on `:8443` concurrently, and starts private HTTP at `127.0.0.1:6061`. Public
+  listeners serve generation/UI and health; the private listener adds metrics
+  and enabled LAB routes. It does not force HTTP clients to switch to HTTPS.
+- `-trusted-hosts` is enforced before routing on every listener. Literal IP
+  addresses and `localhost` are trusted by default; deployment DNS aliases
+  must be listed exactly. This helps resist Host/DNS-rebinding abuse but is not
+  client authentication.
 - HTTPS is TLS 1.3 with server certificates but **no client certificate
   authentication**. Current code bundles no certificate/private key, rejects
   the retired public key and supports explicit per-installation provisioning.
@@ -276,17 +296,28 @@ as sensitive.
 
 ### Availability and limits
 
-Per-request/connection admissions cap configured concurrency and
-**estimated** working-memory reservations. Payload bounds constrain
-normal generation to the configured `-max-bytes` (default 32 MiB) per response/message; WebSocket inbound
-messages are limited to 1 KiB. The 32 MiB JSON format may expand output to
-roughly 106.7 MiB of application data. CPU, TLS, transport buffers, network
-bandwidth, allocations retained by Go's GC, generic HTTP requests and static
-assets are **not all bounded by the admission reservations**.
+Before HTTP parsing or TLS handshakes, total TCP connection ceilings admit at
+most 512 connections across public raw HTTP and HTTPS together, 64 on the
+private listener and 8 on the debug listener by default. A connection accepted
+while its boundary is full is immediately closed; there is no HTTP 503 because
+no request has been parsed. The ceilings do not include sockets queued in the
+kernel backlog and are not per-IP quotas.
+
+Per-request/connection handler admissions separately cap configured concurrency
+and **estimated** working-memory reservations. Payload bounds constrain normal
+generation to the configured `-max-bytes` (default 32 MiB) per
+response/message; entropy WebSocket application messages are rejected on their
+first data frame, with a 1 KiB defensive read ceiling. HTTP request headers are
+limited to 64 KiB per connection before route-specific admission. The 32 MiB
+JSON format may expand output to roughly 106.7 MiB of application data. CPU,
+TLS, transport buffers, network bandwidth, allocations retained by Go's GC,
+generic HTTP requests and static assets are **not all bounded by the admission
+reservations**.
 
 No per-IP/per-identity quota, connection-level authentication, global
-request-rate limiter or public traffic shaping is provided. Restrict
-untrusted clients with a firewall/reverse proxy and monitor rejection rates.
+request-rate limiter or public traffic shaping is provided. Restrict untrusted
+clients with a firewall/reverse proxy and monitor both handler admission and
+`tcp_connections_rejected_total` rates.
 
 ### Uploads and metadata
 
@@ -296,18 +327,29 @@ remote upload is **delivered to the service operator** and may enter
 transient memory, network traces or host diagnostics. Never assume the
 remote analysis API is private merely because it does not write to disk.
 
-`/ready` and `/metrics-2` may reveal configured source paths,
-operational failure details, concurrency and traffic behavior. `pprof`
-is separately loopback-bound when enabled, but should not be exposed by
-an untrusted tunnel or proxy.
+`/ready` and the metrics endpoints may reveal configured source paths,
+operational failure details, concurrency and traffic behavior. Metrics default
+to private loopback HTTP, while `/ready` remains a public health route. Enabled
+LAB routes are also private by default and have additional peer/Host checks.
+Neither split is authentication. `pprof` is separately loopback-bound when
+enabled, but should not be exposed by an untrusted tunnel or proxy.
+
+The browser and desktop dashboards do not create another data boundary. The
+browser plots the complete canonical scrape only when same-origin `/metrics` is
+available. The desktop GUI does so only for the exact numeric-loopback origin
+selected for health; it never guesses another port or probes remote metrics.
+Their bounded in-memory plots are presentation features, not access control,
+sanitization, durable monitoring or evidence that the displayed process is the
+only service on the host.
 
 ### Packaging defaults
 
 The supplied [systemd unit](../resources/systemd/entropy-server.service)
-now uses an unprivileged systemd identity and binds HTTP only to
-`127.0.0.1:8080`, with HTTPS disabled. Installation does **not** enable or
-start the service. Its default source is `/dev/urandom`, and device cgroup
-access is deliberately restricted. See the [deployment and migration guide](packaged-service.md).
+now uses an unprivileged systemd identity, binds public HTTP to
+`127.0.0.1:8080` and private HTTP to `127.0.0.1:6061`, disables HTTPS and keeps
+LAB routes disabled. Installation does **not** enable or start the service. Its
+default source is `/dev/urandom`, and device cgroup access is deliberately
+restricted. See the [deployment and migration guide](packaged-service.md).
 These constraints do **not** supply authentication or TLS to remote clients.
 An existing enabled/running installation may retain old exposure until its
 next restart; widening a bind or switching to a hardware device requires
@@ -320,16 +362,16 @@ exposes the relevant capability. No exploit or penetration test is claimed.
 
 | ID | Scenario / target | Severity | Current control | Remaining action |
 | --- | --- | --- | --- | --- |
-| T01 | Internet client consumes or floods unauthenticated endpoints | **High** | Global payload and admission budgets | Private bind, authenticated proxy, per-client quotas and rate limits. |
+| T01 | Internet client consumes or floods unauthenticated endpoints | **High** | Global payload/handler budgets and total TCP connection ceilings | Private bind, authenticated proxy, per-client quotas and rate limits. |
 | T02 | Packaged daemon compromise / privilege escape | **High** | Restricted systemd user, capabilities and filesystem/device access | Verify sandbox effectiveness on the target distribution and review optional device overrides. |
 | T03 | Historical public TLS key deployed as real server identity | **High** | No bundled identity, retired-key rejection, explicit provisioning and CI credential guards | Rotate old deployments; maintain trust, expiry monitoring and restricted key permissions. |
 | T04 | Faulty/malicious entropy device emits predictable seed | **High** for security-sensitive output | Complete source read, optional mixing | Hardware/driver evaluation and source health tests; no automatic entropy claims. |
 | T05 | Device disappears or blocks after startup | **Medium–High** availability/freshness | Complete-read deadlines, joined cancellation, default fail-closed generation, readiness/metrics | Validate cancellation and removal on the physical OS/driver combination. |
 | T06 | Attacker reads process memory or crash dumps | **High** | OS process boundaries | Restrict privileges, diagnostics, dumps; review key lifecycle. |
 | T07 | One client attempts to predict another stream | **Medium** assurance question | Separate derived streams, stream ciphers | External cryptographic review, explicit domain separation and threat-model tests. |
-| T08 | Untrusted clients exhaust CPU, memory or bandwidth | **High** when exposed | Admission reservations and message limits | Rate limits and observed RSS/heap/load tests; distinguish rejection vs capacity. |
+| T08 | Untrusted clients exhaust sockets, CPU, memory or bandwidth | **High** when exposed | Shared public, private and debug connection ceilings; admission reservations and message limits | Rate limits and observed RSS/heap/load tests; distinguish rejection vs capacity and remember kernel backlog sockets. |
 | T09 | HTTP interceptor reads/substitutes random output | **High** if output is secret | Optional HTTPS listener | Require authenticated TLS or local trusted IPC; disallow plaintext at boundary. |
-| T10 | Browser embeds dashboard / probes sensitive status | **Medium** | Default WS origin check; no-store on health | Authentication and access policy for metrics/status; avoid treating Origin as credentials. |
+| T10 | Browser embeds dashboard or reaches loopback operational/LAB routes through a hostile Host | **Medium** | Exact outer trusted-Host check, LAB peer/Host check, default private routing, default-disabled LAB, WS Origin check | Authentication/access policy for metrics, LAB and status; allow only controlled DNS names and avoid treating Host or Origin as credentials. |
 | T11 | Release validation bypass or packaging mismatch | **Medium** supply-chain/process | Tag workflow validates the staged native packages, checks their source identity and digests, and publishes those bytes after the platform tests | Review job permissions, verify signed artifacts as appropriate and test packages on target distributions. |
 | T12 | Users mistake statistical entropy display for device assurance | **Medium** interpretation | Documentation disclaimers | Keep diagnostic/cryptographic assurances explicitly separate. |
 

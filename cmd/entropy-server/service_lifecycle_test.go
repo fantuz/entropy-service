@@ -14,7 +14,7 @@ import (
 )
 
 func TestServerContextCancellationAndReadiness(t *testing.T) {
-	cfg, err := config.ParseArguments([]string{"-http=127.0.0.1:0", "-enable-https=false", "-require-device=false"}, io.Discard)
+	cfg, err := config.ParseArguments([]string{"-http=127.0.0.1:0", "-private-http=127.0.0.1:0", "-enable-https=false", "-require-device=false"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestServerContextCancellationAndReadiness(t *testing.T) {
 }
 
 func TestTerminalListenerFailureDrainsAndReturnsCause(t *testing.T) {
-	for _, name := range []string{"HTTP", "HTTPS", "debug"} {
+	for _, name := range []string{"HTTP", "HTTPS", "private HTTP", "debug"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
@@ -95,13 +95,15 @@ func TestTerminalListenerFailureDrainsAndReturnsCause(t *testing.T) {
 				t.Fatal("peer listener did not start serving")
 			}
 
-			var httpSrv, httpsSrv, debugSrv *managedServer
+			var httpSrv, httpsSrv, privateSrv, debugSrv *managedServer
 
 			switch name {
 			case "HTTP":
 				httpSrv, httpsSrv = failed, peer
 			case "HTTPS":
 				httpSrv, httpsSrv = peer, failed
+			case "private HTTP":
+				httpSrv, privateSrv = peer, failed
 			case "debug":
 				httpSrv, debugSrv = peer, failed
 			}
@@ -113,7 +115,7 @@ func TestTerminalListenerFailureDrainsAndReturnsCause(t *testing.T) {
 			}
 
 			done := make(chan error, 1)
-			go func() { done <- superviseListeners(ctx, stop, time.Now(), httpSrv, httpsSrv, debugSrv) }()
+			go func() { done <- superviseListeners(ctx, stop, time.Now(), httpSrv, httpsSrv, privateSrv, debugSrv) }()
 
 			select {
 			case err := <-done:

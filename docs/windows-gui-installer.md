@@ -55,7 +55,8 @@ Silent installations do not open Explorer.
 
 The server shortcut uses loopback HTTP at `127.0.0.1:8080` for a GUI-launched
 server. The window checks the standard local ports for an existing service
-when it opens. Use **Find local** to retry or **Start** to launch a local
+when it opens, preferring private HTTP `127.0.0.1:6061` before HTTPS 8443 and
+public HTTP 8080. Use **Find local** to retry or **Start** to launch a local
 process. On v2.9.3 and earlier, use **Connect** to monitor a running service.
 Use **Options** to configure HTTPS and certificate paths before remote
 deployment. The standalone server CLI enables HTTPS by default.
@@ -103,7 +104,8 @@ in-place upgrades.
 
 The service is named `EntropyServer`, uses `NT SERVICE\EntropyServer` and
 automatic delayed startup. It binds HTTP `127.0.0.1:8080` and HTTPS
-`127.0.0.1:8443`. On first start it provisions a seven-day self-signed identity
+`127.0.0.1:8443`, plus private operational HTTP `127.0.0.1:6061`. Server-side
+LAB routes are off by default. On first start it provisions a seven-day self-signed identity
 under protected `C:\ProgramData\entropy-service`; renewal is manual. No firewall
 or trust-store changes are made. See the [service guide](windows-service.md)
 for certificate trust, renewal, state ACLs and alternative manual configuration.
@@ -238,6 +240,12 @@ steps. Native Windows x64 is the supported installer target.
 For the cross-platform LAB controls and the **Debug / pprof…** startup option,
 see [LAB platform support](lab-platforms.md).
 
+The server GUI can monitor a remote public `/live` and `/ready` URL without
+access to the private listener. Full Prometheus panels and enabled registered
+LAB bridges stay on the private origin by default. Exposing that origin remotely
+requires explicit listener and network-access policy; a private bind and Host
+allowlist do not authenticate users.
+
 ## Recovering a publication failure
 
 A failure after all validation jobs succeed can be recovered without moving the
@@ -248,7 +256,7 @@ original failed tag run to the dedicated recovery workflow:
 ```sh
 gh api --method POST repos/fantuz/entropy-service/dispatches \
   -f event_type=release-recovery \
-  -f 'client_payload[release_tag]=v2.12.1' \
+  -f 'client_payload[release_tag]=v2.13.0' \
   -f 'client_payload[validated_run_id]=123456789'
 gh run list --workflow release-recovery.yml
 ```

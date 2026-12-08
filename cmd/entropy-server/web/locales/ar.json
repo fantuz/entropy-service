@@ -340,6 +340,8 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "اضغط تشغيل عندما يجهز المقطع. يحفظ التنزيل ملف WAV نفسه.",
   "Previous": "السابق",
   "Prometheus metrics": "مقاييس Prometheus",
+  "PRIVATE LISTENER": "مستمع خاص",
+  "PRIVATE BY DEFAULT": "خاص افتراضيًا",
   "QR code encoding a server-generated hexadecimal sample": "رمز QR يشفّر عينة سداسية عشرية مُولَّدة على الخادم",
   "QR image API": "واجهة API لصورة QR",
   "READY TO ANALYZE": "جاهز للتحليل",
@@ -994,5 +996,12 @@
   "DESCRIPTIVE ESTIMATE · ALERT DISABLED": "تقدير وصفي · التنبيه معطّل",
   "Enter a custom threshold to enable alerts.": "أدخل عتبة مخصصة لتفعيل التنبيهات.",
   "Enter 1–8 bits/byte with up to six decimal places.": "أدخل قيمة بين 1 و8 بتات/بايت، بما لا يتجاوز ست منازل عشرية.",
-  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "تقدير لعينة محدودة، وليس اختبارًا لسلامة مولّد الأعداد العشوائية. عادةً ما يكون تقدير العينات الصغيرة السليمة أقل من ثمانية بتات/بايت."
+  "Finite-sample estimate, not an RNG health test. Small healthy samples commonly estimate below eight bits/byte.": "تقدير لعينة محدودة، وليس اختبارًا لسلامة مولّد الأعداد العشوائية. عادةً ما يكون تقدير العينات الصغيرة السليمة أقل من ثمانية بتات/بايت.",
+  "All Prometheus time series": "جميع سلاسل Prometheus الزمنية",
+  "When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.": "عندما يتمكن هذا الأصل من الوصول إلى ‎/metrics‎ القياسي، تعرض لوحة المعلومات كل مقياس وكل سلسلة تسميات محدودة. وإلا فإنها تحتفظ بملخص الجاهزية الحالي والمنسق أعلاه. فصل المستمعين ليس مصادقة.",
+  "FULL METRICS REQUIRE SAME-ORIGIN /METRICS": "تتطلب المقاييس الكاملة الوصول إلى ‎/METRICS‎ من الأصل نفسه",
+  "Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.": "يحتفظ كل مخطط بما لا يزيد عن 60 ملاحظة محلية في المتصفح. تعرض مخططات العدادات قيمًا تراكمية؛ استخدم استعلامات Prometheus للتخزين الدائم والمعدلات والتنبيهات والتجميع.",
+  "Metric history for {series}": "سجل المقياس للسلسلة {series}",
+  "Prometheus metric": "مقياس Prometheus",
+  "FULL CANONICAL VIEW · {count} SERIES": "العرض القياسي الكامل · {count} سلسلة"
 }

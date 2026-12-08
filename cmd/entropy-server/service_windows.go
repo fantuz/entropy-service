@@ -121,7 +121,7 @@ func configureService(operation string, opts serviceOptions, output io.Writer) e
 
 	args := opts.serverArgs
 	if operation == serviceInstall {
-		args = append([]string{"-http=127.0.0.1:8080", "-https=127.0.0.1:8443"}, args...)
+		args = append([]string{"-http=127.0.0.1:8080", "-private-http=127.0.0.1:6061", "-https=127.0.0.1:8443"}, args...)
 	}
 
 	cfg, err := config.ParseArguments(args, output)

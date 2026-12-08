@@ -1,6 +1,13 @@
 # HTTP, WebSocket and browser API reference
 
-HTTP and HTTPS use the same routes. WebSockets use the corresponding `ws://` or `wss://` address and require a normal HTTP Upgrade handshake. Browser `.html` pages are clients of the APIs, not WebSocket endpoints themselves.
+The public HTTP and HTTPS listeners use the same routes: browser assets,
+generation APIs, WebSockets, `/live` and `/ready`. The private HTTP listener at
+`127.0.0.1:6061` is a same-origin superset that adds metrics and enabled
+server-side LAB routes. Setting `-private-http=` restores the legacy combined
+route surface on the public listeners. WebSockets use the corresponding
+`ws://` or `wss://` address and require a normal HTTP Upgrade handshake.
+Browser `.html` pages are clients of the APIs, not WebSocket endpoints
+themselves.
 
 `/api-certificates.html` is the [Certificate tools page](certificate-bootstrap-design.md).
 Generation requests exactly 64 bytes from `/v1/data/random?bytes=64`, then
@@ -119,17 +126,40 @@ Histogram, bit balance and entropy refer to the analysed prefix, not necessarily
 
 | Route | Purpose |
 | --- | --- |
-| `/live` | Liveness JSON; independent of seed freshness. |
-| `/ready` | Serving-root readiness JSON; 200 when fresh with no unresolved reseed error, otherwise 503. |
-| `/health-1` | Compatibility alias of the serving-root health check. |
-| `/health-2` | Serving-root health JSON, using the same readiness policy as `/ready`. |
-| `/metrics` | Canonical Prometheus text metrics in base units, without deprecated aliases or disabled-buffer gauges. The normal scrape target. |
-| `/metrics-1` | Compatibility metrics including deprecated aliases. |
-| `/metrics-2` | Same compatibility metrics as `/metrics-1`. |
+| `/live` | Liveness JSON; independent of seed freshness. Public and private listeners. |
+| `/ready` | Serving-root readiness JSON; 200 when fresh with no unresolved reseed error, otherwise 503. Public and private listeners. |
+| `/health-1` | Compatibility alias of the serving-root health check. Public and private listeners. |
+| `/health-2` | Serving-root health JSON, using the same readiness policy as `/ready`. Public and private listeners. |
+| `/metrics` | Canonical Prometheus text metrics in base units, without deprecated aliases or disabled-buffer gauges. Private listener by default. |
+| `/metrics-1` | Compatibility metrics including deprecated aliases. Private listener by default. |
+| `/metrics-2` | Same compatibility metrics as `/metrics-1`. Private listener by default. |
 
-`/health-1`, `/health-2` and `/ready` inspect the same root. All three metrics routes describe the same service; scrape **only `/metrics` for each instance**. The numbered routes retain compatibility aliases and identify the canonical endpoint in their `Link` header. Configuring multiple routes as scrape targets can double-count the same process; Prometheus does not infer that they are aliases. Seed age, reseed interval/size, failure totals and last-error information are exposed in health JSON.
+`/health-1`, `/health-2` and `/ready` inspect the same root. Remote desktop
+GUIs and service probes can continue to monitor those public health routes.
+By default, scrape **only `http://127.0.0.1:6061/metrics` for each instance**.
+All three metrics routes describe the same service; the numbered routes retain
+compatibility aliases and identify the canonical endpoint in their `Link`
+header. Configuring multiple routes as scrape targets can double-count the
+same process; Prometheus does not infer that they are aliases. To monitor from
+another host, bind the private listener deliberately and protect it with a
+firewall, VPN or authenticated reverse proxy. Private routing and trusted Host
+checks are not authentication. Seed age, reseed interval/size, failure totals
+and last-error information are exposed in health JSON.
 
-Useful metric families include `rng_ready`, `rng_reseed_age_seconds`, `rng_reseed_failures_total`, `rng_bytes_generated_total`, `http_requests_total`, `wss_payloads_total`, `drbg_instance_count`, `ws_connections_*`, `ws_memory_*`, `ws_rejected_*` and `http_generation_*`.
+Useful metric families include `rng_ready`, `rng_reseed_age_seconds`,
+`rng_reseed_failures_total`, `rng_bytes_generated_total`,
+`http_requests_total`, `wss_payloads_total`, `drbg_instance_count`,
+`tcp_connections_*`, `ws_connections_*`, `ws_memory_*`, `ws_rejected_*` and
+`http_generation_*`.
+
+A same-origin `/api-status.html` page and the desktop server GUI's local metrics
+panel plot every finite series whenever canonical `/metrics` is available on
+that exact origin, with a bounded 60-observation in-memory history per labeled
+series. They intentionally do not merge in compatibility aliases from
+`/metrics-1` or `/metrics-2`. Browser pages whose origin returns 404 for
+`/metrics`, and desktop GUIs connected to a remote server, retain the existing
+`/ready` health view instead of probing a different metrics address. No CORS
+access or automatic cross-origin/private-port discovery is enabled.
 
 `drbg_instance_count` normally starts at **1** for the root, then includes active children. Merely viewing metrics does not create a child generator. Generated-byte totals include internal child-seed derivation; they are not exact network-payload counters. Legacy software-buffer metrics remain zero on the numbered compatibility routes because those buffers are disabled; `/metrics` omits them. `rng_version` reports the release tag in packaged builds and `dev` in ordinary source builds.
 
@@ -143,8 +173,8 @@ The embedded homepage at `/` is a **curated, three-column navigation page**. It 
 | `/api-colors.html` | Hash-only colour display without transmitting the entire sample. |
 | `/api-words.html` | Live dictionary words and SHA-256 digest. |
 | `/api-sound.html` | Centered controls to generate and play harmonic WAV files. |
-| `/api-sources.html` | Experimental browser generators, file/media/serial sources, meters, comparisons and downloads. |
-| `/api-socket.html` | Self/peer HTTP/WS connections and operator-registered source bridges. |
+| `/api-sources.html` | Browser-local generators, file/media/serial sources, meters, comparisons and downloads; registered server sources require LAB enablement. |
+| `/api-socket.html` | Self/peer HTTP/WS connections; operator-registered source bridges require LAB enablement. |
 | `/api-upload.html` | Server upload/SHA-256 plus a shared local-window lab: histogram, Yin/Yang, bit rates, byte trace, PSD, file playback and waterfall. |
 | `/api-stream.html` | Live binary `/stream` analysis: shared window, histogram, Shannon entropy, Yin/Yang, optional bit rates, byte trace, PSD and historical colour waterfall. |
 
@@ -191,16 +221,21 @@ Older README examples mentioned paths that are **not registered aliases**:
 
 ## Optional profiling endpoints
 
-With `-debug=true`, a separate listener on **127.0.0.1:6060** exposes `/debug/pprof/`, `/debug/pprof/profile`, `/debug/pprof/heap`, `/debug/pprof/cmdline`, `/debug/pprof/symbol` and `/debug/pprof/trace`. The index also serves named runtime profiles, including `/debug/pprof/allocs`, `/debug/pprof/block`, `/debug/pprof/goroutine`, `/debug/pprof/mutex` and `/debug/pprof/threadcreate`. Block/mutex samples require their corresponding runtime sampling to be enabled. These routes are not on the public API listeners.
+With `-debug=true`, a separate listener on **127.0.0.1:6060** exposes `/debug/pprof/`, `/debug/pprof/profile`, `/debug/pprof/heap`, `/debug/pprof/cmdline`, `/debug/pprof/symbol` and `/debug/pprof/trace`. The index also serves named runtime profiles, including `/debug/pprof/allocs`, `/debug/pprof/block`, `/debug/pprof/goroutine`, `/debug/pprof/mutex` and `/debug/pprof/threadcreate`. Block/mutex samples require their corresponding runtime sampling to be enabled. These routes are not on the public API listeners and have their own `-debug-max-connections` ceiling.
 
 ## Experimental source bridge
 
-`GET /lab/sources` returns registered IDs, display names, kinds, limits and
-requester access status. It omits private endpoints. `WS /lab/stream` accepts
+With `-enable-lab=true`, `GET /lab/sources` returns registered IDs, display
+names, kinds, limits and requester access status. It omits private endpoints.
+`WS /lab/stream` accepts
 `source=ID`, `bytes=1..33554432` (also capped by source/server limits), and
 `refresh=20..60000` milliseconds. It sends binary source samples, with deadlines
-and separate admission budgets. Bridges are loopback-only by default and
-configured with `-lab-sources`; see [the source/socket lab guide](source-labs.md).
+and separate admission budgets. The routes are absent when LAB is disabled and
+are available on the private listener by default. Browser-local capture pages
+remain public and usable without server LAB routes. Bridges are loopback-only
+by default and configured with `-lab-sources`; a legacy invocation containing
+that option implicitly enables LAB unless `-enable-lab=false` is explicit. See
+[the source/socket lab guide](source-labs.md).
 The browser Source/Socket Lab sample controls allow up to 8 MiB, further capped
 by the reported server/source limits. Their analysis window remains at most
 1 MiB. The catalog reports effective per-source limits after `-max-bytes`.

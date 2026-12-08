@@ -29,12 +29,20 @@ func serverInvocation(out io.Writer, cfg *config.Config) *console.Report {
 	}
 
 	r.Value("HTTP address", cfg.HTTPAddr)
+
+	if cfg.PrivateHTTPAddr == "" {
+		r.Value("Private HTTP address", "disabled; operational routes share public listeners")
+	} else {
+		r.Value("Private HTTP address", cfg.PrivateHTTPAddr)
+	}
+
 	r.Value("HTTPS enabled", cfg.EnableHTTPS)
 	r.Value("HTTPS address", cfg.HTTPSAddr)
 	r.Value("TLS certificate", cfg.CertFile)
 	r.Value("TLS private key", cfg.KeyFile)
 	r.Value("Cookie preferences", cfg.WantsCookie)
 	r.Value("Debug / pprof", cfg.ShowDebug)
+	r.Value("Additional trusted Hosts", len(cfg.TrustedHosts))
 	r.Section("Source & reseeding")
 	r.Value("Requested source", cfg.DevicePath)
 	r.Value("Require device", cfg.RequireDevice)
@@ -61,8 +69,11 @@ func serverInvocation(out io.Writer, cfg *config.Config) *console.Report {
 	r.Value("Maximum words", cfg.MaxWords)
 	r.Value("Upload analysis prefix", fmt.Sprintf("%d bytes", cfg.BytesFingerprint))
 	r.Value("HTTP generation", fmt.Sprintf("%d requests / %d MiB estimated working memory", cfg.HTTPMaxRequests, cfg.HTTPMemoryMiB))
+	r.Value("HTTP request headers", fmt.Sprintf("%d KiB maximum per connection", maxHTTPHeaderBytes>>10))
 	r.Value("WebSockets", fmt.Sprintf("%d connections / %d MiB estimated working memory", cfg.WSMaxConnections, cfg.WSMemoryMiB))
-	r.Value("WS inbound messages", fmt.Sprintf("%d bytes maximum", wsInboundLimit))
+	r.Value("TCP connection ceilings", fmt.Sprintf("public %d / private %d / debug %d", cfg.PublicMaxConnections, cfg.PrivateMaxConnections, cfg.DebugMaxConnections))
+	r.Value("WS inbound messages", fmt.Sprintf("rejected; %d-byte read ceiling", wsInboundLimit))
+	r.Value("Lab enabled", cfg.EnableLab)
 	r.Value("Lab bridges", fmt.Sprintf("%d connections / %d MiB; loopback only=%t", cfg.LabMaxConnections, cfg.LabMemoryMiB, !cfg.LabAllowRemote))
 	r.Value("Lab registry", cfg.LabSources)
 	r.Section("Page & stream defaults")

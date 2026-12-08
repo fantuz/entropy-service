@@ -10,6 +10,7 @@ import contextlib
 import http.client
 import http.server
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -311,6 +312,14 @@ def divider_layout(context, window):
             log_view.scroll_to_mark(mark, 0, True, 0, 1)
             adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
             def last_line_visible():
+                # GTK can refine wrapped TextView line heights after the first
+                # scroll request, especially on the slower Intel macOS runner.
+                # Keep applying the same user-visible scroll-to-end operation
+                # while those deferred allocations settle; the assertion below
+                # still requires the final line to become genuinely visible.
+                log_view.scroll_to_mark(mark, 0, True, 0, 1)
+                adjustment.set_value(max(adjustment.get_lower(),
+                                         adjustment.get_upper() - adjustment.get_page_size()))
                 line = log_view.get_iter_location(buffer.get_end_iter())
                 visible = log_view.get_visible_rect()
                 return visible.height > 0 and line.y >= visible.y - 1 and line.y + line.height <= visible.y + visible.height + 1
@@ -376,6 +385,48 @@ def server_configuration(context, application_type, binary):
         assert window.descriptor["features"]["require_device"] is (not WINDOWS and not DARWIN)
         assert window.session is None
         assert window.health_session is None, "Startup inspection must not auto-connect"
+        assert window.metrics_session is None, "Startup inspection must not poll metrics"
+        assert window._local_metrics_target("https://example.invalid:8443") == ""
+        assert window._local_metrics_target("http://127.0.0.1:8080") == "http://127.0.0.1:8080"
+        custom_private = "http://127.0.0.1:61777"
+        assert window._local_metrics_target(custom_private) == custom_private
+        metrics_checked_at = time.time()
+        metric_state = {
+            "state": "ready", "checked_at": metrics_checked_at,
+            "series": (
+                {"id": "rng_ready", "raw": "1", "value": 1.0, "type": "gauge", "help": "Ready"},
+                {"id": "rng_bytes_generated_total", "raw": "10", "value": 10.0,
+                 "type": "counter", "help": "Generated"},
+            ),
+        }
+        window._show_metrics(metric_state)
+        assert tuple(window.metric_rows) == ("rng_bytes_generated_total", "rng_ready")
+        window._show_metrics({**metric_state, "checked_at": metrics_checked_at + 1,
+                              "series": ({"id": "rng_bytes_generated_total", "raw": "2", "value": 2.0,
+                                          "type": "counter", "help": "Generated"},
+                                         metric_state["series"][0])})
+        assert tuple(window.metric_history["rng_bytes_generated_total"]) == (2.0,), "counter reset retained old epoch"
+
+        class FinitePlotContext:
+            def set_source_rgba(self, *_args):
+                pass
+            def rectangle(self, *_args):
+                pass
+            def fill(self):
+                pass
+            def set_line_width(self, *_args):
+                pass
+            def move_to(self, x, y):
+                assert math.isfinite(x) and math.isfinite(y)
+            line_to = move_to
+            def stroke(self):
+                pass
+        window.metric_history["rng_ready"].clear()
+        window.metric_history["rng_ready"].extend((-1e308, 1e308))
+        window._draw_metric_history(FinitePlotContext(), 320, 32, "rng_ready")
+        window._show_metrics({"state": "unavailable", "checked_at": metrics_checked_at + 2,
+                              "series": (), "error": "offline"})
+        assert not window.metric_rows and "unavailable" in window.metrics_summary_label.get_text().lower()
         # Description succeeds despite an unreadable device, and the requested
         # address remains unbound: this window never starts a server.
         with socket.socket() as probe:
@@ -384,6 +435,7 @@ def server_configuration(context, application_type, binary):
         layout = divider_layout(context, window)
         return {"read_only_features": len(window.feature_checks), "server_started": False,
                 "runtime_resources_opened": False, "health_auto_connected": False,
+                "bounded_local_metrics_panel": True,
                 "layout": layout}
     finally:
         close_window(context, window)
@@ -476,13 +528,14 @@ def close_during_inspection(context, application_type):
 def entropy_server(binary, log_path=None):
     from entropy_gui.process import spawn_owned, stop_owned
 
-    port = free_port()
+    port, private_port = free_port(), free_port()
     with tempfile.TemporaryFile() as log:
         source = ["-device="+OS_SOURCE] if WINDOWS or DARWIN else ["-device=/dev/urandom", "-require-device=true"]
         # The GUI maximum-payload contract uses the same software backend on
         # all hosts; native backend/default selection has separate Go/CLI tests.
         # Do not turn this functional check into an AES throughput requirement.
         child = spawn_owned([str(binary), f"-http=127.0.0.1:{port}",
+                             f"-private-http=127.0.0.1:{private_port}",
                              "-enable-https=false", "-drbg=chacha20", *source], stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 8
@@ -1064,6 +1117,9 @@ raise SystemExit(result)
                          [f"-url=http://127.0.0.1:{port}/v1/data/random", "-slice=4096", "-refresh=50ms",
                           "-analysis-interval=50ms", "-duration=15s"])
             owned_port = free_port() if action == "owned_interrupt" else None
+            private_port = free_port() if role == "server" else None
+            if private_port is not None:
+                arguments.append(f"-private-http=127.0.0.1:{private_port}")
             if owned_port is not None:
                 arguments.append(f"-http=127.0.0.1:{owned_port}")
             options.write_text(json.dumps({"role": role, "action": action, "binary": str(binary), "arguments": arguments,
