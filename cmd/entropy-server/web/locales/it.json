@@ -156,7 +156,7 @@
   "Byte trace is not a voltage measurement. FFT frequency is cycles per byte, not Hz: network refresh is not a sample clock. Bytes are mapped to −1…+1; removing the mean subtracts the FFT input mean. PSD is |FFT|² divided by window energy, doubling interior positive-frequency bins. Integrating PSD over bins gives window-weighted mean-square amplitude. dB is 10 log₁₀(PSD), relative to one full-scale squared per cycle/byte; positive dB peaks are possible.": "La traccia dei byte non misura una tensione. La frequenza FFT è espressa in cicli per byte, non in Hz: l’aggiornamento di rete non è un clock di campionamento. I byte sono mappati su −1…+1; la rimozione della media sottrae la media dell’ingresso FFT. La PSD è |FFT|² diviso l’energia della finestra, raddoppiando le componenti interne a frequenza positiva. L’integrale della PSD sulle componenti restituisce l’ampiezza quadratica media pesata dalla finestra. I dB sono 10 log₁₀(PSD), riferiti a un fondo scala al quadrato per ciclo/byte; sono possibili picchi positivi in dB.",
   "Byte value": "Valore del byte",
   "Byte value (0–255)": "Valore del byte (0–255)",
-  "Byte {offset}: {value} · 0x{hex} · {binary}": "Byte {offset}: {value} · 0x{hex} · {binary}",
+  "Byte {offset}: {value} · 0x{hex} · {binary}": "Byte all’offset {offset}: {value} · 0x{hex} · {binary}",
   "Byte: —": "Byte: —",
   "Bytes/row": "Byte/riga",
   "CORS-enabled binary example; often works in browser mode.": "Esempio binario con CORS attivo; spesso funziona in modalità browser.",

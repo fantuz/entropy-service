@@ -10,12 +10,12 @@ From v2.8.0, setup supports current-user desktop installation or an all-users
 installation with an optional server service, described below. The service
 option is off by default. The v2.7.0 installer supports current-user installation.
 
-Starting with **v2.4.1**, download the Windows GUI setup `.exe` from the
-[latest release](https://github.com/fantuz/entropy-service/releases/latest).
-For example, v2.9.2 provides `entropy-service_2.9.2_windows_amd64_gui_setup.exe`.
-Download `checksums.txt` from the same release to verify it. The versioned
-`entropy-service_2.9.2_windows_amd64_gui_sources.zip` contains matching runtime
-sources; it is a separate download and is not needed to run the application.
+Under **Downloads** on the [latest stable release](https://github.com/fantuz/entropy-service/releases/latest),
+choose `entropy-service_<version>_windows_amd64_gui_setup.exe`. Verify it against
+the entry with the same filename in that release's `checksums.txt`. The optional
+`entropy-service_<version>_windows_amd64_gui_sources.zip` contains corresponding
+runtime sources. It is not the portable Windows binaries ZIP and is not needed to
+install or run the application.
 
 The replacement notice and Finish-page Start Menu option described below are
 available from v2.7.0.

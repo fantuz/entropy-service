@@ -14,11 +14,17 @@ Windows targets x64 console applications and a native
 [Windows Service](windows-service.md) on modern Windows. Windows ARM64 releases await native validation. Linux
 release targets and socket/device implementations remain unchanged.
 
-A [bundled Windows GUI installer](windows-gui-installer.md) includes Python/GTK
-and both utilities, without separate dependency installation. From v2.9.3,
-the portable Windows x64 ZIP also includes the Python GUI launcher and modules.
+## Choose a Windows download
 
-For the ZIP, install the [MSYS2 UCRT64 Python/GTK dependencies](desktop-gui.md#install-the-desktop-dependencies).
+Use the [latest stable release's Downloads table](https://github.com/fantuz/entropy-service/releases/latest) and verify the chosen file against its `checksums.txt`.
+
+| What you want | Download |
+| --- | --- |
+| Desktop GUI with no separate runtime installation | `entropy-service_<version>_windows_amd64_gui_setup.exe` bundles both utilities and Python/GTK. See the [installer guide](windows-gui-installer.md). |
+| Portable commands without setup or Python | `entropy-service_<version>_windows_amd64.zip` contains both executables. Extract it and run them directly. |
+| Desktop GUI from the portable ZIP | Use the same ZIP. It contains the launcher and modules from v2.9.3 onward, but not the Python/GTK runtime. |
+
+To run the GUI from the ZIP, install the [MSYS2 UCRT64 Python/GTK dependencies](desktop-gui.md#install-the-desktop-dependencies).
 From the extracted directory in the UCRT64 terminal, run either command.
 
 ```sh

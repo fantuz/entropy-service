@@ -90,8 +90,17 @@ does not remove Russian random words, change their sampling, or change an
 existing phrase, hash or dictionary preference cookie. See
 [word languages](word-languages.md) for dictionary provenance and selection.
 
-Catalog checks enforce identical message keys and placeholders across languages.
-Browser tests cover translated text, saved choices, direction, narrow viewports
-and isolation from sample bytes, statistics, hashes and random words. Additional
-tests exercise installed subsets and removing/restoring a language across server
-restarts. Translation refinements can be made without changing dictionary data.
+## Improve a translation
+
+The [message catalogs](../cmd/entropy-server/web/locales/) are separate from the
+random-word dictionaries. Edit the translated **value**, not its English lookup
+key. Keep placeholders such as `{offset}`, `{value}` and `{time}` intact;
+their order can follow the language. Preserve literal protocol and option names.
+Names and technical units can legitimately be identical across catalogs.
+
+Run `node scripts/test-ui-i18n.mjs` from the repository root. It checks identical
+message keys and placeholders across languages. Browser tests cover translated
+text, saved choices, direction, narrow viewports and isolation from sample
+bytes, statistics, hashes and random words. Installed-subset tests also cover
+removing and restoring a language across server restarts. These checks do not
+replace reading the changed strings on the relevant page.
