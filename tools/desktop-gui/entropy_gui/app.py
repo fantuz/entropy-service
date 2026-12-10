@@ -68,6 +68,7 @@ CSS = b"""
 .gui-heading { font-weight: bold; margin-bottom: 8px; }
 .gui-number { font-family: monospace; font-size: 20px; font-weight: bold; }
 .gui-status { padding: 4px 0; }
+.gui-web-actions { padding: 4px 8px; border-radius: 8px; background: alpha(@theme_fg_color, 0.045); }
 .gui-workspace > separator { min-height: 10px; background: alpha(@theme_fg_color, 0.12); border-radius: 4px; }
 .gui-workspace > separator:hover, .gui-workspace > separator:focus { background: alpha(@theme_fg_color, 0.3); }
 .status-ok { color: #238636; }
@@ -150,7 +151,9 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._restore_dividers = False
         self._restore_geometry = None
         self.set_title(f"Entropy {role.title()}")
-        self.set_default_size(1100, 760)
+        # A sensible normal size when restored or if the compositor does
+        # not honor the startup maximize request.
+        self.set_default_size(960, 640)
         self.set_size_request(640, 480)
         self.connect("close-request", self._on_close)
 
@@ -186,6 +189,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8 if role == "server" else 12)
         body.add_css_class("gui-content")
         self.set_child(body)
+        self._build_web_actions(body)
         self.status_label = label("Inspecting local startup options…", "gui-status")
         self.status_label.set_lines(3)
         self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
@@ -278,14 +282,6 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.workspace_paned.set_resize_start_child(False)
         self.details_paned.set_resize_end_child(False)
         body.append(self.workspace_paned)
-        self.web_application_box = Gtk.Box(spacing=12)
-        self.web_application_note = label("Web interface · graphs, LAB and service status", "gui-subtitle")
-        self.web_application_note.set_hexpand(True)
-        self.web_application_box.append(self.web_application_note)
-        self.web_application_button = Gtk.Button(label="Open web application", sensitive=False)
-        self.web_application_button.connect("clicked", lambda _button: self.open_web_application())
-        self.web_application_box.append(self.web_application_button)
-        body.append(self.web_application_box)
         if role == "server":
             self._url_changed_handler = self.health_url_entry.connect("changed", self._health_url_edited)
         self._update_web_application()
@@ -360,6 +356,23 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self._restore_dividers = False
             self._restore_geometry = None
 
+    def _build_web_actions(self, body):
+        # Keep browser access outside the resizable workspace. Put the control
+        # before the flexible detail so a long host cannot hide its action.
+        self.web_application_box = Gtk.Box(spacing=12)
+        self.web_application_box.add_css_class("gui-web-actions")
+        self.web_application_button = Gtk.Button(label="Open web application", sensitive=False)
+        self.web_application_button.add_css_class("suggested-action")
+        self.web_application_button.connect("clicked", lambda _button: self.open_web_application())
+        self.web_application_box.append(self.web_application_button)
+        self.web_application_note = label("", "gui-subtitle")
+        self.web_application_note.set_hexpand(True)
+        self.web_application_note.set_wrap(False)
+        self.web_application_note.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+        self.web_application_note.set_width_chars(8)
+        self.web_application_box.append(self.web_application_note)
+        body.append(self.web_application_box)
+
     def _web_application_target(self):
         try:
             if self.role == "server":
@@ -374,9 +387,21 @@ class DesktopWindow(Gtk.ApplicationWindow):
             return ""
 
     def _update_web_application(self):
-        target = self._web_application_target()
+        target = "" if self._closing else self._web_application_target()
         self.web_application_button.set_sensitive(bool(target))
-        self.web_application_button.set_tooltip_text(target or "Select a complete server endpoint without embedded credentials. Nothing opens automatically.")
+        if self._closing:
+            note = "The window is closing."
+        elif target:
+            note = f"Opens {target} in your browser"
+        elif self.role == "server":
+            note = "Enter a complete server URL under Live server health."
+        else:
+            note = "Select a complete server endpoint in Options."
+        self.web_application_note.set_text(note)
+        self.web_application_note.set_tooltip_text(note)
+        self.web_application_button.set_tooltip_text(
+            target or note + " The URL cannot contain credentials."
+        )
 
     def open_web_application(self):
         target = self._web_application_target()
@@ -448,25 +473,27 @@ class DesktopWindow(Gtk.ApplicationWindow):
         heading.append(state)
         self.health_labels["state"] = state
         card.append(heading)
-        controls = Gtk.Box(spacing=8)
+        # Give the URL its own line. The monitor buttons remain an ordered,
+        # horizontal group and never compete with the entry for its width.
         self.health_url_entry = Gtk.Entry(hexpand=True)
         self.health_url_entry.set_placeholder_text("https://127.0.0.1:8443")
         self.health_url_entry.set_text(health_url or "")
         self.health_url_entry.set_tooltip_text("An existing server's base URL. Connect queries /live and /ready without changing its configuration.")
         self.health_url_entry.connect("activate", lambda _entry: self.connect_health())
-        controls.append(self.health_url_entry)
+        card.append(self.health_url_entry)
+        self.health_actions = Gtk.Box(spacing=8)
         self.health_connect_button = Gtk.Button(label="Connect")
         self.health_connect_button.connect("clicked", lambda _button: self.connect_health())
-        controls.append(self.health_connect_button)
+        self.health_actions.append(self.health_connect_button)
         self.health_find_button = Gtk.Button(label="Find local")
         self.health_find_button.set_tooltip_text("Look for local HTTPS on port 8443 using the supplied CA." if self.health_ca else
                                                 "Look for private HTTP on port 6061, then local HTTPS on port 8443 and HTTP on port 8080.")
         self.health_find_button.connect("clicked", lambda _button: self.find_local())
-        controls.append(self.health_find_button)
+        self.health_actions.append(self.health_find_button)
         self.health_disconnect_button = Gtk.Button(label="Disconnect", sensitive=False)
         self.health_disconnect_button.connect("clicked", lambda _button: self.disconnect_health())
-        controls.append(self.health_disconnect_button)
-        card.append(controls)
+        self.health_actions.append(self.health_disconnect_button)
+        card.append(self.health_actions)
         card.append(label("TLS verification uses the supplied CA file." if self.health_ca else "TLS verification uses system trust.", "gui-subtitle"))
         cert_setup = Gtk.Expander(label="Set up a self-signed certificate")
         cert_help = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -1237,6 +1264,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
 
     def _on_close(self, _window):
         self._closing = True
+        self._update_web_application()
         if self.health_session:
             self.health_session.stop()
         if self.metrics_session:
@@ -1280,9 +1308,15 @@ class DesktopApplication(Gtk.Application):
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        if self.window is None:
+        first_show = self.window is None
+        if first_show:
             self.window = DesktopWindow(self, self.role, self.binary, self.arguments, self.health_url, self.health_ca)
         self.window.present()
+        if first_show:
+            # Ask once on the mapped window. Before mapping, GTK can store
+            # the state as "maximized" even on an X11 display with no window
+            # manager to handle restoring it.
+            self.window.maximize()
 
     def stop_owned_resources(self):
         """Finish owned work even if a signal has already stopped the GTK loop."""

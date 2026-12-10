@@ -116,6 +116,12 @@ def resize_native_window(window, width, height):
     assert window.get_resizable(), "The GUI must permit user window resizing"
     window.unfullscreen()
     window.unmaximize()
+    if not WINDOWS and not DARWIN:
+        # A window manager restores asynchronously. A size set during that
+        # transition can be replaced by the original normal geometry.
+        from gi.repository import GLib
+        wait_for(GLib.MainContext.default(), lambda: not window.is_maximized() and not window.is_fullscreen(),
+                 "window manager restored the owned window")
     window.set_default_size(width, height)
     if DARWIN:
         # Changing GTK's default is not a reliable resize of a mapped AppKit
@@ -148,6 +154,30 @@ def resize_native_window(window, width, height):
         resize(native, selector, ContentSize(width, height))
         return "macos-owned-window-content-size"
     if not WINDOWS:
+        if window.get_display().__gtype__.name == "GdkX11Display":
+            # X11 WMs can also restore their saved size after GTK's request.
+            # Resize only the surface already owned by this GTK fixture.
+            import ctypes
+            import gi
+            import warnings
+            gi.require_version("GdkX11", "4.0")
+            from gi.repository import GdkX11
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                xid = GdkX11.X11Surface.get_xid(window.get_surface())
+            x11 = ctypes.CDLL("libX11.so.6")
+            x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+            x11.XOpenDisplay.restype = ctypes.c_void_p
+            x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+            x11.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_uint]
+            connection = x11.XOpenDisplay(window.get_display().get_name().encode())
+            assert connection and xid
+            try:
+                scale = window.get_scale_factor()
+                x11.XResizeWindow(connection, xid, width * scale, height * scale)
+            finally:
+                x11.XCloseDisplay(connection)
+            return "x11-owned-window-size"
         return "gtk-default-size"
 
     # Gtk's Win32 backend can constrain the initial default to the work area
@@ -268,7 +298,8 @@ def divider_layout(context, window):
     window.details_paned.set_position(round(window.details_paned.get_height() * .5))
     wait_for(context, lambda: window.middle_pane.get_height() > 32 and window.bottom_pane.get_height() > 32,
              window.role + " narrow middle and log bands")
-    for widget in (window.start_button, window.stop_button, window.status_label):
+    for widget in (window.start_button, window.stop_button, window.options_button,
+                   window.web_application_button, window.web_application_note, window.status_label):
         wait_for(context, lambda: widget.get_mapped() and widget.get_width() > 0 and widget.get_height() > 0,
                  window.role + " pinned Start/Stop/status")
         valid, bounds = widget.compute_bounds(window)
@@ -449,7 +480,15 @@ def web_application_controls(context, application_type, server_binary, client_bi
     results = {}
     cases = (("server", server_binary, ["-enable-https=false"], "https://[::1]:9443/custom/path?ignored=1"),
              ("client", client_binary, ["-mode=push", "-wsurl=wss://example.invalid:9443/stream?token=hidden#part"], None))
-    with mock.patch.object(desktop, "launch_web_application", return_value=True) as launch:
+    requested_maximize = []
+    native_maximize = desktop.DesktopWindow.maximize
+
+    def request_maximize(window):
+        requested_maximize.append((window.role, window.get_mapped()))
+        native_maximize(window)
+
+    with (mock.patch.object(desktop, "launch_web_application", return_value=True) as launch,
+          mock.patch.object(desktop.DesktopWindow, "maximize", new=request_maximize)):
         for role, binary, arguments, health_url in cases:
             app = application_type(role, str(binary), arguments, health_url=health_url)
             app.set_application_id("org.entropyservice.Desktop.TestWeb" + role.title())
@@ -462,6 +501,21 @@ def web_application_controls(context, application_type, server_binary, client_bi
                 assert window.web_application_button.get_sensitive()
                 expected = "https://[::1]:9443/" if role == "server" else "https://example.invalid:9443/"
                 assert window.web_application_button.get_tooltip_text() == expected
+                assert window.web_application_note.get_text() == f"Opens {expected} in your browser"
+                assert window.get_child().get_first_child() == window.web_application_box
+                assert window.web_application_box.get_first_child() == window.web_application_button
+                assert requested_maximize.count((role, True)) == 1, requested_maximize
+                start_maximized = window.is_maximized()  # WM-less Xvfb can decline the request.
+                resize_native_window(window, 640, 480)
+                wait_for(context, lambda: window.get_width() <= 700 and not window.is_maximized(),
+                         role + " restored narrow layout")
+                app.activate()
+                assert sum(which == role for which, _ in requested_maximize) == 1
+                assert window.get_resizable()
+                valid, bounds = window.web_application_button.compute_bounds(window)
+                assert valid and window.web_application_button.get_mapped()
+                assert bounds.get_x() >= 0 and bounds.get_x() + bounds.get_width() <= window.get_width()
+                launch.assert_not_called()
                 window.web_application_button.emit("clicked")
                 launch.assert_called_once_with(expected)
                 launch.reset_mock()
@@ -475,8 +529,28 @@ def web_application_controls(context, application_type, server_binary, client_bi
                     window.health_url_entry.set_text("https://operator:secret@example.invalid/")
                     assert not window.web_application_button.get_sensitive()
                     assert "secret" not in window.web_application_button.get_tooltip_text()
+                    assert "Live server health" in window.web_application_note.get_text()
+                    wait_for(context, lambda: window.health_actions.get_width() > 0,
+                             role + " grouped health buttons")
+                    assert window.health_url_entry.get_next_sibling() == window.health_actions
+                    for widget in (window.health_connect_button, window.health_find_button,
+                                   window.health_disconnect_button):
+                        valid, bounds = widget.compute_bounds(window.health_actions)
+                        assert valid and bounds.get_x() >= 0
+                        assert bounds.get_x() + bounds.get_width() <= window.health_actions.get_width() + 1
+                else:
+                    window.arguments = ["-mode=push", "-wsurl=wss://operator:secret@example.invalid/"]
+                    window._update_web_application()
+                    assert not window.web_application_button.get_sensitive()
+                    assert "Options" in window.web_application_note.get_text()
+                assert "secret" not in window.web_application_note.get_text()
+                window.open_web_application()
+                launch.assert_not_called()
                 assert window.session is None and window.health_session is None
-                results[role] = {"explicit_click_only": True, "origin_without_api_path_or_secrets": True}
+                results[role] = {"explicit_click_only": True, "origin_without_api_path_or_secrets": True,
+                                 "startup_maximize_requested": True, "initial_native_maximized": start_maximized,
+                                 "narrow_web_action_width": window.web_application_button.get_width(),
+                                 "unavailable_hint_visible": window.web_application_note.get_mapped()}
             finally:
                 close_window(context, window)
                 app.quit()
