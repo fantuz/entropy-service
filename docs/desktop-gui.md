@@ -6,6 +6,13 @@ commands and [Linux setup](#linux-setup) for installed DEB/RPM commands.
 The [Windows installer](windows-gui-installer.md) bundles its runtime. The
 command-line and web interfaces remain independently usable.
 
+Both windows ask the desktop to start maximized. Restore and resize them
+normally if you want a smaller window; an environment that cannot maximize
+uses an ordinary, resizable window. The main panes keep their native dividers
+so health, configuration, the waterfall or logs can stay visible together.
+On the server, the monitored URL has a full-width row above the grouped
+**Connect**, **Find local** and **Disconnect** buttons.
+
 Both windows provide an **Options** editor for common startup settings and
 **Start/Stop** for a process launched by that window. The server window also
 has **Connect/Disconnect** for observing an existing local or remote server.
@@ -18,16 +25,18 @@ It does not install or control an operating-system service.
 | Server | **Connect/Disconnect** | Start or stop monitoring the server at the selected URL. |
 | Client (`--view client`) | **Start/Stop**, at the top left | Run the selected client and display its statistics and waterfall. |
 | Both | **Options** | Choose a local executable and edit startup options while its owned process is stopped. |
-| Both | **Open web application** | Open the selected server's homepage in the default browser, with graphs, LAB tools and service status. |
+| Both | **Open web application** in the top action strip | Open the selected server's homepage in the default browser, with graphs, LAB tools and service status. |
 
 The web application is served by entropy-server; the desktop client does not
 host a separate website. The server window uses its selected health URL, while
 the client window uses its validated pull/push endpoint. WebSocket addresses map
 to HTTP or HTTPS, retaining the host and port and removing API paths, queries and
 fragments. Nothing opens automatically and the button neither starts a server nor
-changes browser certificate trust. Endpoints with embedded credentials are
-rejected; open their credential-free server homepage manually instead. The
-reference is hidden during the client's fullscreen waterfall.
+changes browser certificate trust. The strip shows the browser destination
+without API paths, queries or fragments. If there is no usable URL, the
+button is disabled and the hint points to **Live server health** (server) or
+**Options** (client). Endpoints with embedded credentials are rejected.
+The strip is hidden during the client's fullscreen waterfall.
 The server GUI's `--health-ca` applies only to health polling; the default
 browser uses its own certificate trust configuration.
 
@@ -397,8 +406,14 @@ keeps the CLI's TLS certificate and hostname verification. For Windows client
 trust, follow [client TLS guidance](client-tls.md); selecting a server's
 private key is not a client trust mechanism.
 
-For HTTPS serving, select the certificate and private key under **Listeners
-and TLS**. Validation checks option syntax. The server opens the files,
+A fresh desktop server launch without listener or TLS overrides uses HTTP on
+`127.0.0.1:8080` (this computer only) and leaves HTTPS off. Existing explicit
+launcher arguments, command-line defaults, and installed service settings are
+unchanged. For clients on other computers, use HTTPS instead of exposing HTTP.
+
+For HTTPS serving, turn on **Enable HTTPS** and select the certificate and
+private key under **Listeners and TLS**. Use a loopback HTTPS address such as
+`127.0.0.1:8443` for local access. Validation checks option syntax. The server opens the files,
 listeners and seed source at startup. For a first local identity, follow
 [Set up local HTTPS](#set-up-local-https).
 
