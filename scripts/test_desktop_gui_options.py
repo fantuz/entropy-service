@@ -10,6 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/desktop-gui"
 from entropy_gui.options import edited_arguments, fields_for, initial_arguments, initial_values
 
 
+LOCAL_LISTENERS = ["-http=127.0.0.1:8080", "-enable-https=false", "-https=127.0.0.1:8443"]
+
+
 class StartupOptionsTests(unittest.TestCase):
     @mock.patch("entropy_gui.options.sys.platform", "linux")
     def test_linux_server_seed_default_respects_existing_option_value_boundaries(self):
@@ -18,19 +21,38 @@ class StartupOptionsTests(unittest.TestCase):
                          ["-device=/dev/qrandom0", "--device", "quantis-usb:0"]):
             with self.subTest(explicit=explicit):
                 supplied = ["-debug", *explicit]
-                self.assertEqual(initial_arguments("server", supplied), supplied)
+                self.assertEqual(initial_arguments("server", supplied), LOCAL_LISTENERS + supplied)
         args = ["-lab-sources", "-device=registry-name.json"]
         selected = initial_arguments("server", args)
-        self.assertEqual(selected, ["-device=/dev/urandom", "-lab-sources", "-device=registry-name.json"])
+        self.assertEqual(selected, ["-device=/dev/urandom", *LOCAL_LISTENERS, *args])
         self.assertEqual(args, ["-lab-sources", "-device=registry-name.json"])
         self.assertEqual(edited_arguments("server", selected, {"device": "quantis-usb:0"}),
-                         [*args, "-device=quantis-usb:0"])
+                         [*LOCAL_LISTENERS, *args, "-device=quantis-usb:0"])
 
     def test_gui_seed_default_applies_only_to_linux_servers(self):
         for target in ("linux", "darwin", "win32"):
             with self.subTest(platform=target), mock.patch("entropy_gui.options.sys.platform", target):
-                self.assertEqual(initial_arguments("server", []), ["-device=/dev/urandom"] if target == "linux" else [])
+                seeded = initial_arguments("server", [])
+                self.assertEqual(seeded, (["-device=/dev/urandom"] if target == "linux" else []) + LOCAL_LISTENERS)
+                values = initial_values("server", seeded)
+                self.assertEqual(values["http"], "127.0.0.1:8080")
+                self.assertEqual(values["https"], "127.0.0.1:8443")
+                self.assertIs(values["enable-https"], False)
+                self.assertEqual(initial_arguments("server", seeded), seeded)
                 self.assertEqual(initial_arguments("client", ["-mode=pull"]), ["-mode=pull"])
+
+    def test_explicit_server_listeners_and_tls_are_never_replaced(self):
+        for argv in (
+            ["-http=0.0.0.0:8080"], ["--http", ""], ["-private-http=127.0.0.1:9000"],
+            ["--https", "192.0.2.1:8443"], ["-enable-https"], ["--enable-https=false"],
+            ["-cert-file", "test cert.pem"], ["--key-file=test key.pem"], LOCAL_LISTENERS[:2],
+        ):
+            with self.subTest(argv=argv), mock.patch("entropy_gui.options.sys.platform", "win32"):
+                self.assertEqual(initial_arguments("server", argv), argv)
+        with mock.patch("entropy_gui.options.sys.platform", "win32"):
+            settings = initial_arguments("server", ["-lab-sources", "-http=0.0.0.0:8080"])
+            self.assertEqual(settings, LOCAL_LISTENERS + ["-lab-sources", "-http=0.0.0.0:8080"])
+            self.assertIn("-enable-https=true", edited_arguments("server", settings, {"enable-https": True}))
 
     def test_binary_inventory_supplies_available_backends(self):
         for role, flag, advertised, expected in (

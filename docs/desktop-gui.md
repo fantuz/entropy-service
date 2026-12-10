@@ -406,8 +406,14 @@ keeps the CLI's TLS certificate and hostname verification. For Windows client
 trust, follow [client TLS guidance](client-tls.md); selecting a server's
 private key is not a client trust mechanism.
 
-For HTTPS serving, select the certificate and private key under **Listeners
-and TLS**. Validation checks option syntax. The server opens the files,
+A fresh desktop server launch without listener or TLS overrides uses HTTP on
+`127.0.0.1:8080` (this computer only) and leaves HTTPS off. Existing explicit
+launcher arguments, command-line defaults, and installed service settings are
+unchanged. For clients on other computers, use HTTPS instead of exposing HTTP.
+
+For HTTPS serving, turn on **Enable HTTPS** and select the certificate and
+private key under **Listeners and TLS**. Use a loopback HTTPS address such as
+`127.0.0.1:8443` for local access. Validation checks option syntax. The server opens the files,
 listeners and seed source at startup. For a first local identity, follow
 [Set up local HTTPS](#set-up-local-https).
 

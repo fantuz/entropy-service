@@ -55,7 +55,7 @@ _SERVER_FIELDS = (
     OptionField("require-device", "Require selected seed device", "Seed and DRBG", "bool"),
     OptionField("cpu-mix", "CPU mixing", "Seed and DRBG", "bool"),
     OptionField("rdrand-mix", "RDRAND mixing", "Seed and DRBG", "bool"),
-    OptionField("http", "HTTP listener", "Listeners and TLS", hint="For example 127.0.0.1:8080."),
+    OptionField("http", "HTTP listener", "Listeners and TLS", hint="Use 127.0.0.1:8080 for local-only HTTP. Use HTTPS for network clients."),
     OptionField("private-http", "Private operational HTTP listener", "Listeners and TLS",
                 hint="Defaults to 127.0.0.1:6061. Empty restores the legacy combined public/private route surface."),
     OptionField("enable-https", "Enable HTTPS", "Listeners and TLS", "bool"),
@@ -106,6 +106,8 @@ _SERVER_FIELDS = (
 
 _FIELDS = {"client": _CLIENT_FIELDS, "server": _SERVER_FIELDS}
 _LINUX_GUI_DEVICE = "/dev/urandom"
+_SERVER_LISTENER_FLAGS = frozenset(("http", "private-http", "https", "enable-https", "cert-file", "key-file"))
+_LOCAL_SERVER_LISTENERS = ("-http=127.0.0.1:8080", "-enable-https=false", "-https=127.0.0.1:8443")
 
 # All Go boolean flags, including ones not exposed in the editor. Their bare
 # form consumes no next argument. Unknown/advanced scalar flags are otherwise
@@ -197,10 +199,13 @@ def _spans(role, arguments):
 
 
 def initial_arguments(role, arguments):
-    """Use the Linux OS seed source for GUI launches unless one was supplied."""
+    """Seed actual GUI startup argv without overriding supplied listener settings."""
     arguments = list(arguments)
-    if role == "server" and sys.platform == "linux":
-        if not any(name == "device" for _, _, name, _ in _spans(role, arguments)):
+    if role == "server":
+        supplied = {name for _, _, name, _ in _spans(role, arguments)}
+        if not supplied.intersection(_SERVER_LISTENER_FLAGS):
+            arguments[:0] = _LOCAL_SERVER_LISTENERS
+        if sys.platform == "linux" and "device" not in supplied:
             arguments.insert(0, "-device=" + _LINUX_GUI_DEVICE)
     return arguments
 
