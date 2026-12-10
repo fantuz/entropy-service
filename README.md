@@ -58,8 +58,8 @@ Explore four live server responses in the [browser gallery](docs/browser-ui.md#e
 </p>
 
 Each native archive contains both `entropy-server` and `entropy-client`.
-From v2.9.3, it also contains the [desktop GUI launcher](docs/desktop-gui.md#portable-archives).
-[Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows setup](docs/windows.md) · [macOS Finder apps, Homebrew and CLI setup](docs/macos.md).
+From v2.9.3, it also contains the [desktop GUI launcher](docs/desktop-gui.md#portable-archives). On Windows, the separate [bundled GUI installer](docs/windows-gui-installer.md#install-and-use) includes its own Python/GTK runtime; the portable ZIP does not.
+[Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows installation choices](docs/windows.md#choose-a-windows-download) · [macOS Finder apps, Homebrew and CLI setup](docs/macos.md).
 The buttons track the latest stable release automatically.
 
 **From photons to bytes** describes the project's hardware-origin story: an ID Quantique Quantis PCI card inspired the first demonstration. The same architecture can also be seeded from the operating system CSPRNG. DRBG output is generated from seed material, **not a claim that each output byte is an independent hardware-entropy measurement**.
