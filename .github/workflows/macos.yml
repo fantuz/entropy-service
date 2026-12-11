@@ -24,7 +24,7 @@ jobs:
   macos:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ inputs.full && matrix.runner || 'ubuntu-24.04' }}
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.timeout_minutes }}
     outputs:
       amd64_artifact_id: ${{ steps.qualified.outputs.amd64_artifact_id }}
       arm64_artifact_id: ${{ steps.qualified.outputs.arm64_artifact_id }}
@@ -34,8 +34,12 @@ jobs:
         include:
           - runner: macos-15-intel
             arch: amd64
+            # Current GTK/PyGObject releases have no Intel macOS bottles and
+            # therefore build from source on the qualification runner.
+            timeout_minutes: 60
           - runner: macos-15
             arch: arm64
+            timeout_minutes: 35
     env:
       MACOS_ARCH: ${{ matrix.arch }}
     steps:
