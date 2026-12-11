@@ -92,7 +92,7 @@ support private files, stdout/SSH pipes, explicit Linux devices and exact byte l
 
 ## Quick start
 
-Use **Go 1.26.11 or newer**, Git and Make. Linux is the primary deployment target.
+Use **Go 1.26.12 or newer**, Git and Make. Linux is the primary deployment target.
 Hardware sources need appropriate OS support, binding and permissions; PCI
 kernel drivers and native USB transports have different requirements.
 

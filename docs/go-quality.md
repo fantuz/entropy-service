@@ -39,7 +39,7 @@ There is **one root `go.mod` and `go.sum`**. Both binaries are released
 together and share the same dependency graph; no nested module, workspace
 file or split module path is needed.
 
-`go 1.26.11` declares the minimum supported Go toolchain, including the
+`go 1.26.12` declares the minimum supported Go toolchain, including the
 project's security-patch baseline. Go's toolchain selection may download a
 suitable version when `GOTOOLCHAIN=auto`; installations that disable that
 behavior must provide a sufficiently recent Go themselves. An extra
@@ -47,26 +47,30 @@ behavior must provide a sufficiently recent Go themselves. An extra
 here. CI and release builds read the version from `go.mod`. Update the
 minimum deliberately and keep installation/contributor documentation in sync.
 
-The Go 1.26.11 minimum includes the standard-library fix for
-[GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859), an HTTP/1 server crash
-involving `MaxBytesReader` and concurrent response-header writes. The `v1.8.5`
-release validation rejected Go 1.26.10 for this advisory. Vulnerability scans
-use advisory data available at scan time, so a green PR scan does not guarantee
-that the same toolchain will pass a later release scan. Keep the release gate
-enabled. Once a toolchain/dependency fix is merged, create a new release tag
-containing that commit: retrying an old tag still validates its old `go.mod`.
+The Go 1.26.12 minimum includes standard-library fixes for
+[GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051),
+[GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049),
+[GO-2026-7039](https://pkg.go.dev/vuln/GO-2026-7039) and
+[GO-2026-7037](https://pkg.go.dev/vuln/GO-2026-7037), affecting HTTP authority
+handling, HTTPS proxies, multipart headers and media-type parsing. It retains
+the earlier [GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859) fix. Vulnerability
+scans use advisory data available at scan time, so a green PR scan does not
+guarantee that the same toolchain will pass a later release scan. Keep the
+release gate enabled. Once a toolchain/dependency fix is merged, create a new
+release tag containing that commit: retrying an old tag still validates its old
+`go.mod`.
 
-The November 2026 maintenance update moves `golang.org/x/crypto` from
-v0.48.0 to **v0.58.0** and its indirect `golang.org/x/sys` dependency from
-v0.41.0 to **v0.49.0**. Both new versions require Go 1.26.0, so they fit the
-existing minimum. Other direct dependencies remain at their current
-versions. The deterministic DRBG fixtures must continue to pass after the
-update; no construction, seed/reseed formula or API change is intended.
+The December 2026 security update moves `golang.org/x/crypto` to **v0.60.0**,
+`golang.org/x/net` to **v0.64.0** and `golang.org/x/sys` to **v0.50.0**. The
+`x/net` update contains the module-side fixes corresponding to the HTTP
+advisories above. Other direct dependencies remain at their current versions.
+The deterministic DRBG fixtures must continue to pass after the update; no
+construction, seed/reseed formula or API change is intended.
 
 For a dependency update:
 
 ```sh
-go get golang.org/x/crypto@v0.58.0
+go get golang.org/x/net@v0.64.0
 go mod tidy
 go mod tidy -diff
 go mod verify
