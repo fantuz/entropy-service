@@ -58,8 +58,42 @@ The focused comparisons for this audit also run independently of network speed.
 
 ```sh
 go test ./cmd/entropy-server -run '^$' -bench BenchmarkImagePNG -benchmem -count=5
-go test ./cmd/entropy-client/internal/client -run '^$' -bench BenchmarkFetchEntropySized -benchmem -count=5
+go test ./cmd/entropy-client/internal/client -run '^$' -bench 'BenchmarkFetchEntropySized(Leased)?$' -benchmem -count=5
 ```
+
+The leased cases exercise the headless HTTP acquisition loop's private response
+buffers at 64 KiB, 8 MiB and 32 MiB. Reuse is limited to plain responses whose
+fixed decoded length exactly matches the request. The pool keeps no more than
+three idle buffers and no more than 32 MiB in total; its `retained-max-B` metric
+reports that deterministic upper bound. Unknown, chunked, content-encoded,
+decompressed and mismatched responses retain their bounded legacy path. Partial,
+failed and cancelled responses are never delivered; any eligible private storage
+is returned to the same loop. This in-memory benchmark isolates allocation
+traffic and is not a network throughput result.
+
+On the v2.13.1 candidate, five two-second runs on the second AMD EPYC 9V74 VM
+(Linux 6.18.64, Go 1.26.11, `GOMAXPROCS=1`) produced the same allocation counts
+in every run:
+
+| In-memory response | Allocated bytes/op | Allocations/op | Maximum retained idle bytes |
+| --- | ---: | ---: | ---: |
+| Legacy 8 MiB | 8,438,744 | 13 | 0 |
+| Leased 8 MiB | 1,009 | 12 | 25,165,824 |
+| Legacy 32 MiB | 33,604,568 | 13 | 0 |
+| Leased 32 MiB | 1,009 | 12 | 33,554,432 |
+
+The retained column is the configured pool ceiling, not additional allocation
+per response or measured process RSS. The mock transport excludes sockets, TLS,
+server generation and consumer processing; use the mixed audit for end-to-end
+resource measurements.
+
+The [v2.13.1 HTTP PULL study](benchmark-results/http-pull-reuse-2026-12-11/README.md)
+adds alternating control/candidate runs over HTTP and verified HTTPS, sampled
+client CPU/RSS/GC data, and a checksum-pinned independent receiver against
+v2.12.1, v2.13.0 and the candidate server. Its compact
+[summary CSV](benchmark-results/http-pull-reuse-2026-12-11/summary.csv) contains
+only accepted complete-response runs; the study documents the short-loopback
+and single-CPU-family limits explicitly.
 
 On Linux amd64 with Go 1.26.11, an AMD EPYC 9V74 VM and `GOMAXPROCS=1`, the 1024 × 1024 RGB handler completed loopback GETs in about 10 ms
 with PNG compression disabled, compared with 157–158 ms using default PNG

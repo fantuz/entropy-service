@@ -4,6 +4,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 
 | Document | Contents |
 | --- | --- |
+| [v2.13.1 release notes](releases/v2.13.1.md) | Bounded headless HTTP PULL reuse, ARMEB qualification tooling and post-v2.13.0 desktop/interface refinements. |
 | [v2.13.0 release notes](releases/v2.13.0.md) | Private operational listeners, opt-in LAB routes, trusted hosts, connection ceilings and complete local Prometheus dashboards. |
 | [v2.12.1 release notes](releases/v2.12.1.md) | Five-version headless WebSocket comparison, JSON stream capacity, reseed latency, downloads and Homebrew upgrades. |
 | [LAB across Linux, Windows and macOS](lab-platforms.md) | Always-available browser-local LAB pages, opt-in server routes, registry types, browser/device/FFmpeg requirements and the GUI pprof startup control. |
@@ -46,6 +47,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 | [Hardware drivers and source layers](hardware-drivers.md) | Legacy card evidence, bounded Linux overlay, Windows package audit and native USB/ChaosKey source layers. |
 | [Hardware command examples](hardware-examples.md) | Linux/Windows Quantis and ChaosKey probes, strict startup, TLS and separate cooked/raw captures. |
 | [Hardware qualification records](hardware-qualification.md) | Build/simulation/physical evidence matrix, physical-result template, throughput boundaries and cancellation measurements. |
+| [ARMEB/OpenWrt qualification](armeb-openwrt-qualification.md) | Big-endian compilation/emulation boundaries, 32 MiB physical acceptance gates, evidence schema and strict validator. |
 | [Experimental Quantis USB](quantis-usb.md) | Native WinUSB and Linux usbfs seeding, model/driver prerequisites, deadlines and physical-test limits. |
 | [Experimental ChaosKey USB](chaoskey.md) | Cooked seeding, explicit raw diagnostic capture, Linux/Windows access, sample interpretation and qualification limits. |
 | [Client experiments](client-experiments.md) | Configurable Shannon assessment, timed/headless runs, JSONL schema and reproducible experiments. |
@@ -67,7 +69,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 | [Operational monitoring](monitoring.md) | Loaded TLS expiry, Prometheus alerts and external HTTPS probes. |
 | [Operations](operations.md) | Memory and concurrency budgets, readiness, shutdown behavior, profiling and diagnostics. |
 | [Endurance and fault tests](endurance-tests.md) | Repeatable mixed HTTP/TLS/WS, source faults, cancellation, resource evidence and longer Linux/Windows CI runs. |
-| [Benchmarks](benchmarks.md) | Measured encoding cost and HTTP throughput, original `wrk` output and reproducibility guidance. |
+| [Benchmarks](benchmarks.md) | Encoding cost, HTTP throughput, bounded PULL-buffer reuse, retained-memory limits and reproducibility guidance. |
 | [Root reseeding review](root-reseeding.md) | Seed input-size hardening, failure semantics, state-transition diagram and tests. |
 | [Reseed failure policy](reseed-failure-policy.md) | Default fail-closed serving, explicit continue mode, recovery, reasoning, migration and blocked-read boundaries. |
 | [Statistical tests](statistical-tests.md) | `rngtest`, Dieharder and their limitations. |

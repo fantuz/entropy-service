@@ -482,6 +482,11 @@ func contextEnded(ctx context.Context) bool {
 }
 
 func pullFramesWithPacing(ctx context.Context, cfg *config.Config, endpoint string, out chan<- client.StreamFrame, pacing *acquisitionPacing) error {
+	var reader client.PullFrameReader
+	if cfg.Headless {
+		reader = client.NewBufferedPullFrameReader(cfg.Slice)
+	}
+
 	ticker := time.NewTicker(cfg.Refresh)
 	defer ticker.Stop()
 
@@ -506,7 +511,7 @@ func pullFramesWithPacing(ctx context.Context, cfg *config.Config, endpoint stri
 		started := time.Now()
 		previousStart = started
 		requestCtx, cancel := context.WithTimeout(ctx, cfg.PullRequestTimeout())
-		data, err := client.FetchEntropy(requestCtx, endpoint, cfg.Slice)
+		frame, err := reader.Fetch(requestCtx, endpoint, cfg.Slice)
 		wait := time.Since(started)
 
 		cancel()
@@ -515,9 +520,14 @@ func pullFramesWithPacing(ctx context.Context, cfg *config.Config, endpoint stri
 			return fmt.Errorf("fetch entropy: %w", err)
 		}
 
+		frame.ReceiveWait = wait
+		frame.CycleRuntime = time.Since(cycleStarted)
+
 		select {
-		case out <- client.StreamFrame{Data: data, ReceiveWait: wait, CycleRuntime: time.Since(cycleStarted)}:
+		case out <- frame:
 		case <-ctx.Done():
+			frame.Release()
+
 			return ctx.Err()
 		}
 	}

@@ -47,6 +47,18 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_ci_*.py'
       - name: Test mixed workload report validation
         run: python3 -m unittest discover -s scripts -p 'test_benchmark_mixed.py'
+      - name: Validate ARMEB qualification schema and evidence boundaries
+        run: |
+          python3 scripts/validate_armeb_qualification.py --template docs/hardware-validation/armeb-openwrt-record.template.json
+          python3 -m unittest discover -s scripts -p 'test_validate_armeb_qualification.py'
+          records=0
+          if [[ -d docs/hardware-validation/armeb ]]; then
+            while IFS= read -r -d '' record; do
+              python3 scripts/validate_armeb_qualification.py "$record"
+              records=$((records + 1))
+            done < <(find docs/hardware-validation/armeb -type f -name record.json -print0 | sort -z)
+          fi
+          printf 'Validated %d committed ARMEB qualification record(s).\n' "$records"
       - name: Lint every GitHub workflow with pinned actionlint
         run: |
           curl --fail --location --silent --show-error --retry 2   https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz   -o "$RUNNER_TEMP/actionlint.tar.gz"

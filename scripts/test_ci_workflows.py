@@ -297,3 +297,12 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("install-deps", install["run"])
         self.assertIn("playwright install ${{ matrix.browser }}", install["run"])
         self.assertNotIn("cache-hit", install["if"])
+
+    def test_armeb_records_are_discovered_deterministically(self):
+        steps = workflow("ci-docs")["jobs"]["docs"]["steps"]
+        command = next(step["run"] for step in steps
+                       if step.get("name") == "Validate ARMEB qualification schema and evidence boundaries")
+        self.assertIn("find docs/hardware-validation/armeb -type f -name record.json -print0", command)
+        self.assertIn("sort -z", command)
+        self.assertIn('validate_armeb_qualification.py "$record"', command)
+        self.assertIn("if [[ -d docs/hardware-validation/armeb ]]", command)

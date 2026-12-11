@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -207,5 +208,50 @@ func TestConfiguredPullTimeoutAndCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("larger request budget delayed cancellation")
+	}
+}
+
+func TestHeadlessPullCancellationUnblocksBlockedSend(t *testing.T) {
+	const size = 64 << 10
+
+	served := make(chan struct{}, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "65536")
+		_, _ = w.Write(bytes.Repeat([]byte{7}, size))
+
+		select {
+		case served <- struct{}{}:
+		default:
+		}
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{Headless: true, Refresh: time.Millisecond, Slice: size, RequestTimeout: time.Second}
+
+	frames := make(chan client.StreamFrame, 1)
+	frames <- client.StreamFrame{Data: []byte{1}}
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := make(chan error, 1)
+
+	go func() { done <- pullFramesWithPacing(ctx, cfg, server.URL, frames, nil) }()
+
+	select {
+	case <-served:
+	case <-time.After(time.Second):
+		t.Fatal("pull request did not complete")
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("blocked send returned %v, want cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("blocked frame send ignored cancellation")
 	}
 }

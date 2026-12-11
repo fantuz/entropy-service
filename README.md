@@ -150,7 +150,7 @@ docker pull ghcr.io/fantuz/entropy-client:latest
 
 Browse the [server container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-service)
 and [client container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-client)
-versions. Pin `:v2.13.0` or an image digest for controlled deployments. The `:edge`
+versions. Pin `:v2.13.1` or an image digest for controlled deployments. The `:edge`
 tag follows validated development builds. The container guide includes the one-time
 existing-release publication, readiness probes, SBOMs and maintenance policy.
 
@@ -537,7 +537,7 @@ Available features are documented above. The following are follow-up work or ide
 
 - Expand browser regression coverage (especially real network disconnections and mobile rendering).
 - Verify release-derived metadata and package/service smoke checks on every release.
-- Add source-specific cancellation of blocking hardware reads; the freshness gate already stops stale serving independently of a blocked read.
+- Collect physical-device evidence for source deadlines, cancellation and broken-driver behavior. Supported adapters already apply `-source-timeout`, discard partial/late seed material and fail closed; see [source I/O deadlines](docs/source-io.md).
 - Continue word-endpoint profiling and assess buffer reuse only where allocation measurements justify it. Word dictionaries are now embedded with pinned provenance; see [word languages](docs/word-languages.md).
 - Improve deployment hardening: service identity/device permissions, authentication/access control, explicit optional origin allowlists for cross-host browser clients, and hardware-specific startup checks.
 - Evaluate integrations separately: FUSE/CUSE byte devices and an OpenSSL provider need distinct designs. FUSE alone does not implement `openssl rand -engine entropyctl`. HSM/blockchain integrations, GPU generation and production/demo build profiles are not implemented.

@@ -3,7 +3,6 @@ package client
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -133,8 +132,8 @@ func BenchmarkFetchEntropySized(b *testing.B) {
 
 	b.Cleanup(func() { entropyHTTPClient = original })
 
-	for _, size := range []int64{8 << 20, maxEntropyBytes} {
-		b.Run(fmt.Sprintf("%dMiB", size>>20), func(b *testing.B) {
+	for _, size := range []int64{64 << 10, 8 << 20, maxEntropyBytes} {
+		b.Run(strconv.FormatInt(size>>10, 10)+"KiB", func(b *testing.B) {
 			body := &sizeTestBody{}
 			entropyHTTPClient = &http.Client{Transport: sizeTestTransport{length: size, body: body}}
 			b.SetBytes(size)

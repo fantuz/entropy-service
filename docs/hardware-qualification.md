@@ -21,6 +21,7 @@ revisions. Changes to code, firmware, driver or host require new evidence.
 | ChaosKey cooked USB (`1d50:60c6`), Linux / Windows x64 (`chaoskey-usb:N`) | [PR #73 Linux and Windows builds][usb-ci] | Cooked protocol/descriptor tests; shared native fixtures with the ChaosKey endpoint profile | Not tested |
 | ChaosKey Linux kernel node (`/dev/chaoskeyN`) | Upstream source review; no driver build or physical reader result recorded here | No qualified character-driver simulation; reviewed stock drivers lack the required poll/deadline contract | Not tested; no deadline bypass |
 | Quantis PCIe chip / XDMA | Inventory support; no seed adapter qualified by these records | Not tested | Not tested |
+| ARMEB/OpenWrt service on a 32 MiB host | Standard Go has no `linux/armeb` target; ordinary ARMv7 releases are little-endian and do not qualify | No candidate runtime record submitted | Not tested — [procedure and schema](armeb-openwrt-qualification.md), [issue #165](https://github.com/fantuz/entropy-service/issues/165) |
 
 [driver-ci]: https://github.com/fantuz/entropy-service/actions/runs/43246271901
 [application-ci]: https://github.com/fantuz/entropy-service/actions/runs/43246272360
