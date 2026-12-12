@@ -103,8 +103,8 @@ jobs:
             brew install --formula --force-bottle homebrew/core/gtk4 homebrew/core/pygobject3
             test "$(brew list --versions gtk4)" = 'gtk4 4.22.4'
             test "$(brew list --versions pygobject3)" = 'pygobject3 3.56.3'
-            brew info --json=v2 --installed gtk4 pygobject3 | jq -e \
-              'all(.formulae[]; any(.installed[]; .poured_from_bottle == true))'
+            brew info --json=v2 --formula gtk4 pygobject3 | jq -e \
+              '(.formulae | length == 2) and all(.formulae[]; any(.installed[]; .poured_from_bottle == true))'
             printf 'homebrew-core %s\n' "$INTEL_HOMEBREW_CORE_SHA" > macos-runtime.txt
           else
             brew install gtk4 pygobject3

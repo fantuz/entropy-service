@@ -254,8 +254,10 @@ class WorkflowContracts(unittest.TestCase):
             "fe7694cb7e11b373bd8f20f7268a9123a87f46b2534b2a1693aa63fbefd65008",
             "--force-bottle",
             "poured_from_bottle",
+            "--formula gtk4 pygobject3",
         ):
             self.assertIn(required, bindings["run"])
+        self.assertNotIn("--installed", bindings["run"])
 
         formula = next(step for step in job["steps"]
                        if step.get("name") == "Install and exercise the pinned Homebrew formula on Intel")

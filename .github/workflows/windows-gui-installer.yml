@@ -71,6 +71,9 @@ jobs:
           python -m unittest discover -s scripts -p 'test_build_windows_gui_bundle.py'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m unittest discover -s scripts -p 'test_windows_gui_installer_runtime.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s scripts -p 'test_windows_gui_upgrade_state.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test the real upgrade wizard and Start Menu handoff before bundling
         run: python scripts/test_windows_gui_upgrade.py --compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' --artifacts gui-installer-evidence/upgrade
       - name: Setup Go
