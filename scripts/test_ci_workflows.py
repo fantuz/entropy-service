@@ -228,6 +228,43 @@ class WorkflowContracts(unittest.TestCase):
         download = next(s["with"] for s in publishing if s.get("with", {}).get("path") == "bin/macos-gui")
         self.assertEqual("${{ steps.macos-artifacts.outputs.ids }}", download["artifact-ids"])
 
+    def test_macos_intel_gui_uses_an_immutable_bottled_runtime(self):
+        job = workflow("macos")["jobs"]["macos"]
+        matrix = {entry["arch"]: entry for entry in job["strategy"]["matrix"]["include"]}
+        self.assertEqual("45", matrix["amd64"]["timeout_minutes"])
+        self.assertEqual("35", matrix["arm64"]["timeout_minutes"])
+        self.assertEqual("1", job["env"]["HOMEBREW_NO_AUTO_UPDATE"])
+        self.assertEqual("4851c1f19466880a685aafb3241e4b20328a0c72",
+                         job["env"]["INTEL_HOMEBREW_CORE_SHA"])
+
+        pin = next(step for step in job["steps"] if step.get("id") == "intel-bottles")
+        self.assertNotIn("continue-on-error", pin)
+        self.assertIn("matrix.arch == 'amd64'", pin["if"])
+        self.assertIn("steps.archives.outcome == 'success'", pin["if"])
+        for required in ("HOMEBREW_NO_INSTALL_FROM_API=1", "fetch --no-tags --depth=1",
+                         "checkout --detach", "rev-parse HEAD"):
+            self.assertIn(required, pin["run"])
+
+        bindings = next(step for step in job["steps"] if step.get("id") == "bindings")
+        self.assertIn("steps.intel-bottles.outcome == 'success'", bindings["if"])
+        for required in (
+            "4.22.4",
+            "3.56.3",
+            "feac21bdf3f9625e7ee42e7e2398ad4c07a37c0b3d976aab6365ad4c0d5aaf17",
+            "fe7694cb7e11b373bd8f20f7268a9123a87f46b2534b2a1693aa63fbefd65008",
+            "--force-bottle",
+            "poured_from_bottle",
+        ):
+            self.assertIn(required, bindings["run"])
+
+        formula = next(step for step in job["steps"]
+                       if step.get("name") == "Install and exercise the pinned Homebrew formula on Intel")
+        self.assertIn("steps.bindings.outcome == 'success'", formula["if"])
+        for name in ("Test GUI models and process lifecycle with Homebrew Python",
+                     "Build and test the relocated Finder apps"):
+            step = next(step for step in job["steps"] if step.get("name") == name)
+            self.assertIn("steps.bindings.outcome == 'success'", step["if"])
+
     def test_windows_installer_qualifications_share_one_verified_executable(self):
         jobs = workflow("windows-gui-installer")["jobs"]
         build = jobs["build"]

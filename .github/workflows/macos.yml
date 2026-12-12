@@ -34,14 +34,16 @@ jobs:
         include:
           - runner: macos-15-intel
             arch: amd64
-            # Current GTK/PyGObject releases have no Intel macOS bottles and
-            # therefore build from source on the qualification runner.
-            timeout_minutes: 120
+            # Freeze the last verified Intel bottle graph. Current Homebrew
+            # no longer publishes Intel bottles for these GUI dependencies.
+            timeout_minutes: 45
           - runner: macos-15
             arch: arm64
             timeout_minutes: 35
     env:
       MACOS_ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      INTEL_HOMEBREW_CORE_SHA: 4851c1f19466880a685aafb3241e4b20328a0c72
     steps:
       - name: Checkout matching source
         id: checkout
@@ -71,12 +73,44 @@ jobs:
         id: archives
         if: (inputs.full)
         run: python3 scripts/test_macos.py --prepare macos-downloads --source-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/Entropy portable binaries"
+      - name: Pin the Intel Homebrew bottle graph
+        id: intel-bottles
+        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && matrix.arch == 'amd64'
+        shell: bash
+        env:
+          CORE_SHA: ${{ env.INTEL_HOMEBREW_CORE_SHA }}
+        run: |
+          set -euo pipefail
+          export HOMEBREW_NO_INSTALL_FROM_API=1
+          echo 'HOMEBREW_NO_INSTALL_FROM_API=1' >> "$GITHUB_ENV"
+          brew tap --force homebrew/core
+          core=$(brew --repository homebrew/core)
+          git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"
+          git -C "$core" checkout --detach "$CORE_SHA"
+          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
+          git -C "$core" show -s --format='%H %cI %s'
       - name: Install Homebrew GTK bindings
         id: bindings
-        if: (inputs.full) && !cancelled() && steps.archives.outcome == 'success'
+        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && (matrix.arch != 'amd64' || steps.intel-bottles.outcome == 'success')
         run: |
-          brew install gtk4 pygobject3
-          brew list --versions > macos-runtime.txt
+          if [[ "$MACOS_ARCH" == amd64 ]]; then
+            core=$(brew --repository homebrew/core)
+            test "$(git -C "$core" rev-parse HEAD)" = "$INTEL_HOMEBREW_CORE_SHA"
+            brew info --json=v2 homebrew/core/gtk4 | jq -e \
+              '.formulae[0].versions.stable == "4.22.4" and .formulae[0].bottle.stable.files.sonoma.sha256 == "feac21bdf3f9625e7ee42e7e2398ad4c07a37c0b3d976aab6365ad4c0d5aaf17"'
+            brew info --json=v2 homebrew/core/pygobject3 | jq -e \
+              '.formulae[0].versions.stable == "3.56.3" and .formulae[0].bottle.stable.files.sonoma.sha256 == "fe7694cb7e11b373bd8f20f7268a9123a87f46b2534b2a1693aa63fbefd65008"'
+            brew install --formula --force-bottle homebrew/core/gtk4 homebrew/core/pygobject3
+            test "$(brew list --versions gtk4)" = 'gtk4 4.22.4'
+            test "$(brew list --versions pygobject3)" = 'pygobject3 3.56.3'
+            brew info --json=v2 --installed gtk4 pygobject3 | jq -e \
+              'all(.formulae[]; any(.installed[]; .poured_from_bottle == true))'
+            printf 'homebrew-core %s\n' "$INTEL_HOMEBREW_CORE_SHA" > macos-runtime.txt
+          else
+            brew install gtk4 pygobject3
+            printf 'homebrew-core api-current\n' > macos-runtime.txt
+          fi
+          brew list --versions >> macos-runtime.txt
       - name: Test GUI models and process lifecycle with Homebrew Python
         if: (inputs.full) && !cancelled() && steps.archives.outcome == 'success' && steps.bindings.outcome == 'success'
         run: |
@@ -94,7 +128,7 @@ jobs:
             --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA"
           python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
       - name: Install and exercise the pinned Homebrew formula on Intel
-        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && matrix.arch == 'amd64'
+        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && steps.bindings.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
       - name: Test native Go code with race detector
         if: (inputs.full)

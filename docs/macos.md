@@ -136,6 +136,14 @@ session, run `entropy-server-gui --help` and `entropy-client-gui --help` to
 check that each launcher can load GTK. To pick up a later formula version, use `brew update` followed by
 `brew upgrade entropy-service`.
 
+Current Homebrew no longer publishes Intel macOS bottles for GTK and
+PyGObject, so an Intel `brew install` may attempt a large unsupported source
+build. The downloadable Intel CLI archive has no Homebrew dependency. Project
+CI qualifies the Intel GUI against the last checksum-verified Sonoma bottle
+graph from an immutable homebrew-core revision; this tests the application but
+does not imply that current Homebrew supports Intel. Apple Silicon CI continues
+to use the current Homebrew dependency graph.
+
 ## Homebrew GUI
 
 The GUI uses the same GTK 4 interface and Go utilities as Linux/Windows. It can
