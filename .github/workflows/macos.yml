@@ -81,11 +81,25 @@ jobs:
           CORE_SHA: ${{ env.INTEL_HOMEBREW_CORE_SHA }}
         run: |
           set -euo pipefail
+          retry_network() {
+            local attempt delay
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [[ "$attempt" == 3 ]]; then
+                return 1
+              fi
+              delay=$((attempt * 5))
+              printf 'Network operation failed; retry %d/3 in %ds\n' "$((attempt + 1))" "$delay" >&2
+              sleep "$delay"
+            done
+          }
           export HOMEBREW_NO_INSTALL_FROM_API=1
           echo 'HOMEBREW_NO_INSTALL_FROM_API=1' >> "$GITHUB_ENV"
-          brew tap --force homebrew/core
+          retry_network brew tap --force homebrew/core
           core=$(brew --repository homebrew/core)
-          git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"
+          retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"
           git -C "$core" checkout --detach "$CORE_SHA"
           test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
           git -C "$core" show -s --format='%H %cI %s'
