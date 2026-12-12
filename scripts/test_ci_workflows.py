@@ -241,9 +241,20 @@ class WorkflowContracts(unittest.TestCase):
         self.assertNotIn("continue-on-error", pin)
         self.assertIn("matrix.arch == 'amd64'", pin["if"])
         self.assertIn("steps.archives.outcome == 'success'", pin["if"])
-        for required in ("HOMEBREW_NO_INSTALL_FROM_API=1", "fetch --no-tags --depth=1",
-                         "checkout --detach", "rev-parse HEAD"):
+        for required in (
+            "HOMEBREW_NO_INSTALL_FROM_API=1",
+            "for attempt in 1 2 3",
+            "delay=$((attempt * 5))",
+            'if [[ "$attempt" == 3 ]]',
+            "return 1",
+            "retry_network brew tap --force homebrew/core",
+            'retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"',
+            "checkout --detach",
+            "rev-parse HEAD",
+        ):
             self.assertIn(required, pin["run"])
+        self.assertLess(pin["run"].index("retry_network git"),
+                        pin["run"].index("checkout --detach"))
 
         bindings = next(step for step in job["steps"] if step.get("id") == "bindings")
         self.assertIn("steps.intel-bottles.outcome == 'success'", bindings["if"])
