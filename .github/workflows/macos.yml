@@ -36,7 +36,7 @@ jobs:
             arch: amd64
             # Current GTK/PyGObject releases have no Intel macOS bottles and
             # therefore build from source on the qualification runner.
-            timeout_minutes: 90
+            timeout_minutes: 120
           - runner: macos-15
             arch: arm64
             timeout_minutes: 35
