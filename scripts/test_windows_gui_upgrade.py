@@ -129,7 +129,10 @@ class Wizard:
         assert self.user.PostMessageW(handle, 0x00F5, 0, 0)  # BM_CLICK, including radio buttons.
 
     def advance(self, predicate, *, observe=None, timeout=30):
+        install_queued = False
+
         def step():
+            nonlocal install_queued
             if observe:
                 observe()
             if predicate():
@@ -137,9 +140,17 @@ class Wizard:
             accept = self.button("I accept the agreement")
             if accept:
                 self.click(accept)
-            button = self.button("Next") or self.button("Install")
-            if button:
-                self.click(button)
+            next_button = self.button("Next")
+            if next_button:
+                self.click(next_button)
+            elif not install_queued:
+                install = self.button("Install")
+                if install:
+                    # Inno reuses this HWND for Finish. A slow install can
+                    # otherwise accumulate posted clicks which close the final
+                    # page before the harness observes it.
+                    self.click(install)
+                    install_queued = True
             return False
         try:
             wait_for(step, "requested installer page", timeout=timeout)

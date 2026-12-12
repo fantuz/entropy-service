@@ -33,8 +33,8 @@ the utility directly for graceful shutdown.
 docker pull ghcr.io/fantuz/entropy-service:latest
 docker pull ghcr.io/fantuz/entropy-client:latest
 # Select an explicit application release for controlled deployments.
-docker pull ghcr.io/fantuz/entropy-service:v2.13.0
-docker pull ghcr.io/fantuz/entropy-client:v2.13.0
+docker pull ghcr.io/fantuz/entropy-service:v2.13.1
+docker pull ghcr.io/fantuz/entropy-client:v2.13.1
 ```
 
 Both package pages list available tags:
@@ -63,7 +63,7 @@ advance the server channel. Final server/client channel writes remain separate
 registry operations; rerun a failed publication to reconcile a partially
 completed pair. No rollback or cross-repository atomicity is implied.
 
-For an existing release such as **v2.13.0**, send the repository's
+For an existing release such as **v2.13.1**, send the repository's
 `container-backfill` dispatch event with the release tag. Repository dispatches
 always load the workflow from the default branch, so the request cannot select
 different build or publication code. The workflow requires an already-published
@@ -78,7 +78,7 @@ access.
 ```sh
 gh api --method POST repos/fantuz/entropy-service/dispatches \
   -f event_type=container-backfill \
-  -f 'client_payload[release_tag]=v2.13.0'
+  -f 'client_payload[release_tag]=v2.13.1'
 gh run list --workflow container-backfill.yml
 ```
 
@@ -211,7 +211,7 @@ docker compose run --rm entropy-client
 docker compose down
 ```
 
-Set `ENTROPY_TAG=v2.13.0` after that version's images have been published, or
+Set `ENTROPY_TAG=v2.13.1` after that version's images have been published, or
 `ENTROPY_HTTP_PORT=8081` to select a different host port. Named service DNS works
 inside the Docker network; the host desktop GUI uses the published loopback URL.
 
@@ -434,7 +434,7 @@ with ORAS, for example:
 
 ```sh
 oras discover --artifact-type application/spdx+json \
-  ghcr.io/fantuz/entropy-service:v2.13.0-linux-amd64
+  ghcr.io/fantuz/entropy-service:v2.13.1-linux-amd64
 ```
 
 Use the reported SBOM artifact digest with `oras pull` to download its JSON file.

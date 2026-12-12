@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "record_kind": "armeb_openwrt_service_qualification",
+  "record_status": "template",
+  "evidence_level": "template",
+  "record_id": null,
+  "stage": null,
+  "observation": {
+    "started_at_utc": null,
+    "ended_at_utc": null,
+    "operator_alias": null
+  },
+  "target": {
+    "physical_hardware": null,
+    "device_model": null,
+    "openwrt_release": null,
+    "kernel_release": null,
+    "architecture": "armeb",
+    "endianness": "big",
+    "mem_total_kib": null,
+    "pretest_mem_available_kib": null,
+    "loader": null,
+    "libraries": [],
+    "notes": null
+  },
+  "software": {
+    "application_ref": null,
+    "binary_sha256": null,
+    "binary_size_bytes": null,
+    "toolchain": null,
+    "target_triplet": null,
+    "build_flags": [],
+    "service_flags": [],
+    "compilation_result": "not_tested",
+    "notes": null
+  },
+  "emulation": {
+    "result": "not_tested",
+    "emulator": null,
+    "rootfs_sha256": null,
+    "notes": null
+  },
+  "runtime": {
+    "result": "not_tested",
+    "ready_observed": null,
+    "actual_loader": null,
+    "actual_libraries": [],
+    "notes": null
+  },
+  "tls_query": {
+    "result": "not_tested",
+    "external_load_host": null,
+    "url": null,
+    "certificate_verified": null,
+    "hostname_verified": null,
+    "requested_bytes": null,
+    "received_bytes": null,
+    "notes": null
+  },
+  "acceptance": {
+    "idle": {
+      "result": "not_tested",
+      "rss_mib": null
+    },
+    "single_tls_query": {
+      "result": "not_tested",
+      "rss_after_mib": null,
+      "peak_rss_mib": null
+    },
+    "concurrent_queries": {
+      "result": "not_tested",
+      "requested": 8,
+      "peak_overlapping": null,
+      "successful": null,
+      "rejected": null,
+      "serialized": null,
+      "peak_rss_mib": null
+    },
+    "system_memory": {
+      "result": "not_tested",
+      "sample_count": null,
+      "sample_interval_seconds": 1,
+      "minimum_mem_available_kib": null
+    },
+    "endurance": {
+      "result": "not_tested",
+      "duration_seconds": 3600,
+      "fixed_workload": null,
+      "completed_queries": null,
+      "query_errors": null,
+      "oom_events": null,
+      "service_restarts": null,
+      "sustained_rss_growth": null
+    }
+  },
+  "image": {
+    "parent_usb_root_record_id": null,
+    "parent_usb_root_record_path": null,
+    "parent_usb_root_record_sha256": null,
+    "service_only": null,
+    "rescue_image_unchanged": null,
+    "image_sha256": null,
+    "manifest_sha256": null
+  },
+  "evidence": [],
+  "limitations": []
+}

@@ -45,6 +45,26 @@ OBSERVE = """(() => {
 })();"""
 
 
+def wait_devtools_port(endpoint, process, timeout=15, pause=.025):
+    """Wait for Chromium's transiently incomplete endpoint file to become usable."""
+    deadline = time.monotonic() + timeout
+    while True:
+        assert process.poll() is None, "Chromium exited before its local test endpoint was ready"
+        try:
+            lines = endpoint.read_text().splitlines()
+        except FileNotFoundError:
+            lines = []
+        if lines:
+            try:
+                port = int(lines[0])
+            except ValueError:
+                port = 0
+            if 0 < port <= 65535:
+                return port
+        assert time.monotonic() < deadline, "Chromium test endpoint startup timed out"
+        time.sleep(pause)
+
+
 @contextmanager
 def browser_context(playwright, engine, artifacts, firefox_binary):
     if engine == "firefox":
@@ -71,12 +91,7 @@ def browser_context(playwright, engine, artifacts, firefox_binary):
             browser = None
             try:
                 endpoint = Path(profile) / "DevToolsActivePort"
-                deadline = time.monotonic() + 15
-                while not endpoint.is_file():
-                    assert process.poll() is None, "Chromium exited before its local test endpoint was ready"
-                    assert time.monotonic() < deadline, "Chromium test endpoint startup timed out"
-                    time.sleep(.025)
-                port = int(endpoint.read_text().splitlines()[0])
+                port = wait_devtools_port(endpoint, process)
                 browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", no_defaults=True)
                 # no_defaults applies to the native default context. Creating a
                 # separate automation context would re-enable focus emulation.

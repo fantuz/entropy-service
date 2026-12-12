@@ -157,6 +157,9 @@ jobs:
           DEBUG: pw:browser
         run: /tmp/entropy-browser-tests/bin/python scripts/test_installed_ui_locales_browser.py --browser ${{ matrix.browser }} --artifacts browser-artifacts/installed-ui-locales
         if: needs.plan.outputs.mode == 'full'
+      - name: Test Chromium endpoint readiness
+        run: /tmp/entropy-browser-tests/bin/python -m unittest discover -s scripts -p 'test_page_lifecycle_startup.py'
+        if: needs.plan.outputs.mode == 'full' && matrix.browser == 'chromium'
       - name: Test compressed static assets and versioned catalog cache reuse
         env:
           DEBUG: pw:browser
