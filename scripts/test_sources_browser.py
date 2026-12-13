@@ -418,6 +418,23 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         })();""")
         page=context.new_page();errors=[];page.on("pageerror",lambda error:errors.append(str(error)))
         page.goto(base+"/api-sources.html")
+        page.locator('a[href="/api-randomness.html"]').click()
+        page.locator('[data-source="counter"]').click()
+        expect(page.locator(".metrics b").first).to_have_text("8.0000")
+        page.locator("#bit").select_option("0")
+        expect(page.locator("#high")).to_have_text("1")
+        page.locator("#fft").click()
+        expect(page.locator("#plotTitle")).to_have_text("dB · cycles/byte")
+        page.locator("#size").select_option("1024")
+        page.locator("#file").set_input_files({"name":"slices.bin","mimeType":"application/octet-stream",
+                                               "buffer":bytes(1024)+b"tail"})
+        page.locator("#next").click()
+        expect(page.locator("#nbytes")).to_have_text("4 bytes")
+        with page.expect_download() as compact_download:
+            page.locator("#save").click()
+        assert Path(compact_download.value.path()).read_bytes()==b"tail"
+        assert page.evaluate("labMediaRequests.length") == 0
+        page.locator('nav a[href="/api-sources.html"]').click()
         page.locator("#lab-kind").select_option("counter")
         page.locator("#lab-bytes").fill("4096")
         page.locator("#lab-once").click()

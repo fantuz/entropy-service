@@ -20,6 +20,56 @@ autocorrelation, byte-pair transitions, local entropy/bit balance and spectral
 history. Microphone/line-in provides explicit PCM metadata for audio waveform,
 levels and Hz spectrum, with a display-only 50/60 Hz notch comparison.
 
+## Compact Randomness lab
+
+Open **Randomness lab (English)** from the home page or Source Lab. The compact
+view at `/api-randomness.html` works with the default server settings. It runs
+the [GitHub Pages lab](https://fantuz.github.io/entropy-service/) locally.
+The service adds its appearance toggle and a return link to Source Lab.
+
+Choose **Counter** with the comparison enabled. Its 0–255 cycle has a flat
+histogram and scores eight Shannon bits per byte for a complete cycle. The
+byte trace still shows a repeating ramp. Try bit 0 on the byte map, then
+compare the spectrum and adjacent correlation with Web Crypto. These
+diagnostics cannot establish unpredictability.
+
+The lab reads 1, 4, 16 or 64 KiB at a time. **File** pages through local
+slices, including the final partial window. **Media** asks for permission
+only after you choose a device. It needs HTTPS or localhost. Choose one
+sample or continuous capture, then select a preview to inspect that device.
+**Stop**, switching sources or hiding the page releases the devices. The
+download button saves only the selected window as raw bytes.
+
+| Input | Compact lab | Source Lab |
+| --- | --- | --- |
+| Audio | Unsigned 8-bit mono PCM at the displayed sample rate | PCM16LE with channel selection |
+| Camera | Square grayscale crop, one byte per pixel | RGB8 or RGBA8 prefix |
+| File | Previous and next slices, no whole-file size check | Sequential slices of files up to 32 MiB |
+
+The formats change the byte distribution. Compare readings from the same
+format. For serial devices, network cameras, transforms, larger sample
+windows and detailed audio diagnostics, follow **Source Lab**.
+
+### Export the standalone Pages version
+
+Edit the embedded `api-randomness.html`, `randomness-lab.css`,
+`randomness-lab.js` and `randomness-capture.js` under `cmd/entropy-server/web/`.
+The exporter inlines the styles, script and worklet, removes service-only
+controls and restores the portfolio link. From the repository root, choose
+an output path outside the source directory.
+
+```sh
+node scripts/test-lab-samples.mjs
+node scripts/export-randomness-lab.mjs ../randomness-preview.html
+```
+
+The export writes only the named file. Use it as `index.html` on the
+`gh-pages` branch when publishing. The test compares the generated
+HTML with the SHA-256 digest of the published `gh-pages` file at `a5a954fd`.
+For an intentional Pages change, review the exported diff and update the
+digest and release reference in the test together. Keep the public and
+embedded sampling code in these same source files.
+
 ## Browser sources
 
 | Source | Bytes shown | Access and interpretation |

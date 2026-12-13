@@ -1,4 +1,6 @@
 {
+  "Randomness lab (English)": "乱数ラボ（英語）",
+  "Compare bytes against a reference using bit planes, a histogram and a spectrum.": "ビットプレーン、ヒストグラム、スペクトルを使ってバイト列を参照データと比較します。",
   "Camera + microphone": "カメラ＋マイク",
   "Inspect": "分析対象",
   "Camera disconnected": "カメラが切断されました",

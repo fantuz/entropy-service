@@ -1,7 +1,34 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
+import {standaloneHTML} from "./export-randomness-lab.mjs";
 const root=new URL("../cmd/entropy-server/web/",import.meta.url);
+
+// Exact public index.html at gh-pages a5a954fd, without a second copy.
+assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
+    "dc5f9a0f35b831fe52e6abef16810f7ebf06cca817c098ab48733859d948edab",
+    "Check the compact lab export against the intended Pages release");
+
+// Exercise the server worklet independently of the single-file export.
+const windows=[];
+let Capture;
+vm.runInNewContext(readFileSync(new URL("randomness-capture.js",root),"utf8"),{
+    AudioWorkletProcessor:class {port={postMessage:bytes=>windows.push(Array.from(bytes))}},
+    registerProcessor(name,processor){assert.equal(name,"capture");Capture=processor;},
+    sampleRate:40
+});
+const capture=new Capture({processorOptions:{size:4}});
+capture.process([[[-1,0]]]);
+assert.equal(windows.length,0);
+capture.process([[[1,0.5]]]);
+assert.deepEqual(windows,[[0,128,255,191]]);
+capture.process([[[-1,-1,-1,-1]]]);
+assert.equal(windows.length,1,"only one audio window may be in flight");
+capture.port.onmessage();
+capture.process([[[1]]]);
+assert.deepEqual(windows[1],[0,0,0,255],"the next accepted window is the latest four samples");
+
 const context=vm.createContext({Uint8Array,URL,location:{href:"https://example.test/api-sources.html",protocol:"https:"}});
 vm.runInContext(readFileSync(new URL("lab-samples.js",root),"utf8"),context);
 const lab=context.EntropyLabSamples;
