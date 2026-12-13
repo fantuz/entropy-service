@@ -42,32 +42,40 @@ function fft(data){
   return db;
 }
 
-// Pearson correlation of the two overlapping windows, with no wraparound.
-// Work on deviations from their own means. Never rescale the sample itself.
-function adjacentCorrelation(bytes,sum){
+// Pearson correlation of neighboring bytes, without wrapping the last to the
+// first. The two marginals omit opposite endpoints from the byte histogram.
+function adjacentCorrelation(bytes,hist,deltas){
   const pairs=bytes.length-1;
   if(pairs<2)return null;
-  const leftMean=(sum-bytes[pairs])/pairs, rightMean=(sum-bytes[0])/pairs;
-  let xx=0, yy=0, xy=0;
-  for(let i=0;i<pairs;i++){
-    const dx=bytes[i]-leftMean, dy=bytes[i+1]-rightMean;
-    xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
+  let x=0,y=0,xx=0,yy=0,differenceSquares=0;
+  for(let value=0;value<256;value++){
+    const left=hist[value]-Number(value===bytes[pairs]);
+    const right=hist[value]-Number(value===bytes[0]);
+    x+=value*left;y+=value*right;
+    xx+=value*value*left;yy+=value*value*right;
+    differenceSquares+=value*value*deltas[value];
   }
-  return xx&&yy?xy/Math.sqrt(xx*yy):null;
+  // Sum (a-b)^2 = sum a^2 + sum b^2 - 2 sum ab. All the sums are exact
+  // integers for windows up to 64 KiB, even for nearly constant samples.
+  const xy=(xx+yy-differenceSquares)/2;
+  const denom=Math.sqrt((pairs*xx-x*x)*(pairs*yy-y*y));
+  return denom?(pairs*xy-x*y)/denom:null;
 }
 
 function inspect(bytes){
-  const hist=new Uint32Array(256), n=bytes.length;
-  let entropy=0, ones=0, distinct=0, sum=0;
-  for(const byte of bytes)hist[byte]++;
+  const hist=new Uint32Array(256), deltas=new Uint32Array(256), n=bytes.length;
+  let entropy=0, ones=0, distinct=0;
+  for(let i=0;i<n;i++){
+    hist[bytes[i]]++;
+    if(i)deltas[Math.abs(bytes[i]-bytes[i-1])]++;
+  }
   for(let i=0;i<256;i++){
     if(!hist[i])continue;
-    sum+=i*hist[i];
     const p=hist[i]/n;
     entropy-=p*Math.log2(p);distinct++;
     for(let v=i;v;v&=v-1) ones+=hist[i];
   }
-  const corr=adjacentCorrelation(bytes,sum);
+  const corr=adjacentCorrelation(bytes,hist,deltas);
   const metrics=[entropy.toFixed(4),corr===null?'—':corr.toFixed(4),(100*ones/(8*n)).toFixed(2)+'%',String(distinct)];
   return {bytes,hist,metrics,db:fft(bytes)};
 }

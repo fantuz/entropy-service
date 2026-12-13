@@ -426,7 +426,8 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         page.locator("#fft").click()
         expect(page.locator("#plotTitle")).to_have_text("dB · cycles/byte")
         for sample, correlation in ((b"abcd", "1.0000"), (b"abab", "-1.0000"),
-                                    (b"aaaa", "—"), (b"ab", "—")):
+                                    (bytes([5,6,0,1]), "0.2097"), (b"aaaa", "—"),
+                                    (b"aaab", "—"), (b"ab", "—")):
             page.locator("#file").set_input_files({"name":"pairs.bin","mimeType":"application/octet-stream",
                                                    "buffer":sample})
             expect(page.locator(".metrics b").nth(1)).to_have_text(correlation)
