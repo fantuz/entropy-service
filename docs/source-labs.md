@@ -30,6 +30,7 @@ levels and Hz spectrum, with a display-only 50/60 Hz notch comparison.
 | Hex pattern | Repeating 1–512-byte pattern | Whitespace-separated complete hex byte pairs, e.g. `00 ff 3a`. |
 | Local file | Successive local slices up to 8 MiB | No upload; maximum file size 32 MiB. Stops at EOF. Use the file lab for detailed seeking. |
 | Camera | RGB8 or RGBA8 row-major prefix at 160×120, 320×240 or 640×480 | Explicit permission, HTTPS/localhost; browser-processed/resampled frames. RGBA includes alpha. Actual camera dimensions/rate appear in metadata. |
+| Camera + microphone | Camera pixels and PCM16LE sampled separately on the same timer | One local device session. **Inspect** selects which input feeds the analysis workspace and downloads. |
 | Microphone; Line-in / external audio | PCM16LE prefix from an explicitly selected channel or mono mix | Permission, HTTPS/localhost and Web Audio. Input, channel, sample rate and signal level are shown. Windows can overlap; browser/driver processing can apply. |
 | Serial | Prefix of each Web Serial read at the chosen baud | Supported browsers only, secure context and explicit port chooser. The lab reads bytes and does not send device commands. |
 | Network camera | Decoded RGB8 prefix from a registered RTSP or ONVIF camera | Server-side FFmpeg; session-only username/password. ONVIF Media1 obtains the RTSP stream URI. |
@@ -43,6 +44,28 @@ monitoring uses a muted output path, without playing captured audio. Upstream
 WebSocket connection setup is canceled on Stop, browser disconnect or server
 shutdown, including a peer that accepts TCP/TLS but never completes its HTTP
 upgrade; established streams retain their configured deadlines and size limits.
+
+### Compare a camera and microphone
+
+On the **Source Lab** page, choose **Camera + microphone**, select an audio
+input and press **Start**. Allow both devices when prompted. The two signals
+share a sampling cadence, without any guarantee of hardware synchronization.
+The optional camera preview stays off until selected. Audio monitoring is muted.
+
+**Inspect** switches the input for the detailed plots, meters, record and
+download controls while keeping both devices open. Switching resets the
+analysis window history, counters and previous-sample XOR baseline. **Sample
+once** captures a pair and releases both devices, with the selected input
+available for analysis. If a browser cannot grant both devices, select an
+individual source instead.
+
+Local camera, microphone and line-in modes show 60 seconds of Shannon entropy
+on a fixed 0–8 bits/byte scale. The small charts use the complete sampled
+prefix of original bytes before transformations or window selection. They
+retain at most ten numeric readings per second per input in page memory.
+Pause freezes the charts while the devices continue sampling. Stop, changing
+sources or hiding the tab releases the devices. These comparisons describe
+byte distributions and do not estimate the security of an entropy source.
 
 ### Line-in and USB audio inputs
 

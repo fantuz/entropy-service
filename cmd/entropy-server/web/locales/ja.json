@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "カメラ＋マイク",
+  "Inspect": "分析対象",
+  "Camera disconnected": "カメラが切断されました",
+  "Waiting for camera frames": "カメラの映像を待っています",
+  "Check camera and microphone access or select one input.": "カメラとマイクへのアクセスを確認するか、入力を1つ選択してください。",
   "(compatibility metrics; scrape only one route).": "（互換用メトリクス。スクレイプするルートは1つだけにしてください）。",
   "), plus": "）、および",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*生成バイト数には、内部のDRBGシード導出も含まれます。ネットワークの転送量を示すカウンターではありません。間隔は0.05～60秒で指定してください。次の確認は前回の確認が完了してから始まります。HTTPリクエスト総数には、このダッシュボードのポーリングも含まれます。生存確認への応答があっても、再シードが正常とは限りません。",

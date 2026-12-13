@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "الكاميرا والميكروفون",
+  "Inspect": "فحص",
+  "Camera disconnected": "انقطع اتصال الكاميرا",
+  "Waiting for camera frames": "في انتظار صور الكاميرا",
+  "Check camera and microphone access or select one input.": "تحقق من صلاحية الوصول إلى الكاميرا والميكروفون أو اختر مدخلًا واحدًا.",
   "(compatibility metrics; scrape only one route).": "(مقاييس التوافق؛ اجمع المقاييس من مسار واحد فقط).",
   "), plus": ")، بالإضافة إلى",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*يشمل عدد البايتات المُولَّدة الاشتقاق الداخلي لبذرة DRBG؛ وهو ليس عدادًا لمعدل نقل الشبكة. اختر فاصلًا من 0.05 إلى 60 ثانية؛ يبدأ الفحص التالي بعد انتهاء الفحص السابق. تشمل إجماليات طلبات HTTP عمليات الاستقصاء من لوحة المعلومات هذه. لا تعني استجابة فحص التشغيل أن إعادة البذر سليمة.",

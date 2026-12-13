@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "Caméra + microphone",
+  "Inspect": "Examiner",
+  "Camera disconnected": "Caméra déconnectée",
+  "Waiting for camera frames": "En attente des images de la caméra",
+  "Check camera and microphone access or select one input.": "Vérifiez l’accès à la caméra et au microphone ou sélectionnez une seule entrée.",
   "(compatibility metrics; scrape only one route).": "(métriques de compatibilité ; ne collectez qu’une seule route).",
   "), plus": "), ainsi que",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*Le nombre d’octets générés inclut la dérivation interne des graines du DRBG ; ce n’est pas un compteur de débit réseau. Choisissez un intervalle de 0.05 à 60 secondes ; le contrôle suivant commence après la fin du précédent. Le total des requêtes HTTP inclut les interrogations de ce tableau de bord. Une réponse de disponibilité du processus ne garantit pas le bon fonctionnement du réensemencement.",
