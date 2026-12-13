@@ -141,6 +141,50 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 .charthead h2{font-size:14px}.primary svg{display:none}
 .metrics span, .metrics p{font-size:12px}
 }
+.mediaModes{display:flex;gap:6px;margin:16px 0}
+.mediaModes label{display:flex;align-items:center;gap:6px;padding:9px 10px;flex:1;background:#0d1317;border-radius:7px;font-size:14px;cursor:pointer}
+.mediaModes input{margin:0;accent-color:var(--green)}
+dialog .actions button{flex:auto}
+dialog #cancel{background:none;border-color:transparent;color:#c6d7dd}
+#progress:empty{display:none}
+#devices{margin-top:15px;background:#10191e;border:1px solid #365456;border-radius:12px;overflow:hidden}
+.livebar,.deviceGrid,.device,.reading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.livebar{padding:12px 18px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.livebar .state{display:inline-flex;align-items:center;gap:8px;color:var(--sub);font-weight:650}
+.state:before{content:"";width:8px;height:8px;background:currentColor;border-radius:50%}
+#devices[data-live=true] .state{color:var(--green)}
+#devices[data-live=true] .state:before{box-shadow:0 0 0 4px #62ebc321}
+#elapsed{color:var(--text);font:14px var(--mono);margin-right:auto}
+#stop{background:#462c2b;color:#ffb2a5;border-color:#a55342;font-weight:600;height:36px}
+#stop:hover{background:#633733}
+#stop:before{content:"";background:currentColor;width:10px;height:10px;border-radius:1px}
+#rate{height:33px;font-size:13px}
+.deviceGrid{padding:14px 18px;gap:16px}
+.device{height:auto;min-height:78px;flex:1;min-width:205px;justify-content:start;text-align:left;padding:9px 12px;flex-wrap:nowrap;white-space:normal}
+.device[aria-pressed=true]{background:#142d2d;border:1px solid #429b89}
+.device[aria-pressed=true] strong{color:var(--green)}
+.device:disabled{opacity:1;background:none;border:none;padding:0;min-width:168px}
+.device canvas{display:block;width:60px;height:60px;border-radius:4px;background:#071016}
+.device small{display:block;color:var(--sub);font-size:12px;line-height:1.45}
+.device strong{font-size:15px;font-weight:600}
+.trend{flex:1.35;min-width:210px}
+.reading{justify-content:space-between;gap:4px;color:var(--sub);font-size:12px}
+#trend{width:100%;height:46px;display:block;margin-top:5px}
+#range{font:12px var(--mono);color:var(--green)}
+#captureInfo{padding:0 18px 12px;margin:0;color:#c0ced4;font-size:13px}
+@media(max-width:600px){
+.deviceGrid,.livebar{padding:12px;gap:10px}
+.deviceGrid .device{min-width:120px;flex-direction:column;align-items:flex-start;padding:8px;gap:6px}
+.deviceGrid .device:disabled{flex-direction:row;align-items:center}
+.device:disabled{flex-wrap:nowrap;padding:0}
+.deviceGrid .trend{min-width:100%}
+#captureInfo{padding:0 12px 12px}
+.device canvas{width:50px;height:50px}
+.device small{font-size:11px}
+#stop{order:1}
+dialog{padding:18px}
+.mediaModes label{padding:9px 5px;font-size:13px}
+}
 </style>
 </head>
 <body>
@@ -153,7 +197,7 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 </header>
 <main>
 <div class="title">
-  <div><h1>Randomness lab</h1><p>Compare random bytes with a repeating sequence or inspect a file of your own.</p></div>
+  <div><h1>Randomness lab</h1><p>Compare byte sources, inspect a file or watch live camera and microphone samples.</p></div>
   <span class="note"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg>All analysis stays in your browser</span>
 </div>
 <div class="controls">
@@ -182,15 +226,36 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
   <button id="prev">Previous</button><button id="next">Next</button><span id="filename"></span>
 </div>
 <dialog id="media" aria-labelledby="mediaTitle">
-  <h2 id="mediaTitle">Sample a device</h2>
+  <h2 id="mediaTitle">Sample your surroundings</h2>
+  <div class="mediaModes">
+    <label><input type="radio" name="mode" id="live" checked>Continuous</label>
+    <label><input type="radio" name="mode" id="single">One sample</label>
+  </div>
   <p id="captureText"></p>
-  <p>Choose one input to request permission. Capture starts on approval and stops automatically. Samples stay on this device.</p>
+  <p>Choose an input to request access. Samples stay in this tab. Continuous capture stops when you press Stop, switch sources or hide the page.</p>
+  <p class="micro">Only the latest sample from each device and a short history of entropy readings are kept. Download saves the selected sample.</p>
   <p id="progress" role="status"></p>
   <div class="actions">
-    <button id="mic">Microphone</button><button id="camera">Camera</button><button id="cancel">Cancel</button>
+    <button id="mic">Microphone</button><button id="camera">Camera</button><button id="both">Both</button><button id="cancel">Cancel</button>
   </div>
 </dialog>
-<p id="captureInfo" hidden></p>
+<section id="devices" aria-label="Media samples" hidden>
+  <div class="livebar">
+    <span class="state" id="state" role="status">Snapshot</span><time id="elapsed"></time>
+    <select id="rate" aria-label="Maximum plot refresh rate"><option value="1000">1 update/s</option><option value="500">2 updates/s</option><option value="200" selected>5 updates/s</option><option value="100">10 updates/s</option></select>
+    <button id="stop">Stop capture</button>
+    <button id="again" hidden>Sample again</button>
+  </div>
+  <div class="deviceGrid">
+    <button class="device" id="audioView" aria-pressed="false"><canvas id="sound" width="120" height="120" aria-hidden="true"></canvas><span><strong>Microphone</strong><small id="audioFormat"></small><small id="level"></small></span></button>
+    <button class="device" id="videoView" aria-pressed="false"><canvas id="picture" width="120" height="120" aria-hidden="true"></canvas><span><strong>Camera</strong><small id="videoFormat"></small><small id="frames"></small></span></button>
+    <div class="trend">
+      <div class="reading"><span>Entropy · last 60 s</span><span id="range"></span></div>
+      <canvas id="trend" role="img" aria-label="Recent Shannon entropy, zero to eight bits per byte"></canvas>
+    </div>
+  </div>
+  <p id="captureInfo"></p>
+</section>
 <p role="alert" id="msg"></p>
 <div class="instrument">
   <div class="bar">
@@ -233,7 +298,8 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
   <p>A counter repeats every value from 0 to 255 in order. Each value occurs equally often over a full cycle, so the histogram is flat and the sample’s Shannon entropy reaches 8 bits per byte. Every next value is still predictable. The trace, byte map and correlation reveal that structure.</p>
   <p>Web Crypto uses your browser’s <code>crypto.getRandomValues</code>. Its histogram fluctuates. Larger samples tend to approach 8 bits per byte. These plots cannot establish cryptographic security or measure physical entropy.</p>
   <p>The map shows one pixel per byte in row order. Select a bit to isolate one binary plane. A partial last row stays blank. The trace covers up to 512 bytes. The histogram counts occurrences of each byte. Adjacent correlation compares successive values using Pearson’s coefficient, which is undefined for constant inputs or fewer than three bytes.</p>
-  <p>The spectrum shows peak amplitude in each frequency band, in dB relative to a full-scale sine. It uses a mean-removed Hann-windowed FFT on the longest power-of-two prefix of the sample, with a display floor of −100 dB. Frequencies run from 0 to 0.5 cycles per byte.</p>
+  <p>The spectrum shows peak amplitude in each frequency band, in dB relative to a full-scale sine. It uses a mean-removed Hann-windowed FFT on the longest power-of-two prefix of the sample, with a display floor of −100 dB. Frequencies run from 0 to 0.5 cycles per byte. Microphone spectra use kHz instead.</p>
+  <p>Media mode displays the latest window from each device. Continuous microphone samples use unsigned 8-bit mono PCM. Successive windows can overlap or skip samples as the refresh rate changes. Camera samples are centered grayscale crops. When both devices run, they update independently. Select either preview to inspect it. The comparison sample stays fixed until you choose New reference.</p>
 </details>
 </main>
 <footer>
@@ -346,7 +412,7 @@ function graph(canvas,type){
       if(top>1||i!==2)ctx.fillText(val,l-7,y+4);
     }
     ctx.textAlign='center';
-    if(n>=5||i===0||(n>1&&i===4))ctx.fillText(freq?String(i/8):Math.round(i*(n-1)/4),x,h-4);
+    if(n>=5||i===0||(n>1&&i===4))ctx.fillText(freq?(source==='media'&&selected==='audio'?String(+(session.hz*i/8000).toFixed(2)):String(i/8)):Math.round(i*(n-1)/4),x,h-4);
   }
   series.forEach((s,j)=>{
     const color=j?'#ffc274':'#62ebc3';
@@ -370,6 +436,8 @@ function graph(canvas,type){
 
 function draw(){
   if(!current)return;
+  $('plotTitle').textContent=spectrum?(source==='media'&&selected==='audio'?'dB · kHz':'dB · cycles/byte'):'Frequency';
+  trend();
   graph($('trace'),'trace');
   graph($('distribution'),spectrum?'fft':'hist');
 }
@@ -377,7 +445,8 @@ function render(){
   const ref=source==='crypto'?'Counter':'Web Crypto', compare=$('compare').checked;
   $('sourceLabel').textContent=names[source];
   $('refLabel').textContent=ref;$('refLabel').hidden=!compare;
-  $('nbytes').textContent=format(current.bytes.length)+' bytes';
+  const bytesLabel=format(current.bytes.length)+' bytes';
+  if($('nbytes').textContent!==bytesLabel)$('nbytes').textContent=bytesLabel;
   $('traceLabel').textContent='First '+Math.min(512,current.bytes.length)+' bytes';
   document.querySelectorAll('.metrics div').forEach((div,i)=>{
     div.querySelector('b').textContent=current.metrics[i];
@@ -390,7 +459,12 @@ function controls(){
   for(const btn of $('sources').children)btn.setAttribute('aria-pressed',btn.dataset.source===source);
   $('patternBox').hidden=source!=='pattern';
   $('fileBox').hidden=source!=='file';
-  $('captureInfo').hidden=source!=='media';
+  $('devices').hidden=source!=='media';
+  if(source!=='media'){
+    session=null;$('size').disabled=false;
+    $('save').title='Download sample as binary';
+    for(const id of ['sound','picture','trend'])$(id).getContext('2d').clearRect(0,0,$(id).width,$(id).height);
+  }
   $('runLabel').textContent=source==='crypto'?'New sample':'New reference';
   $('run').disabled=source!=='crypto'&&!$('compare').checked;
   if(source==='file'){
@@ -400,6 +474,7 @@ function controls(){
   }
 }
 async function sample(kind=source,file=localFile,start=0){
+  finishCapture();
   const token=++revision,n=Number($('size').value);
   $('msg').textContent='';
   try{
@@ -421,27 +496,42 @@ async function sample(kind=source,file=localFile,start=0){
     if(token===revision)$('msg').textContent=err.message;
   }
 }
-// A pending permission request can resolve after the dialog closes. Always stop
-// its tracks, even if another capture has already started.
-let active=null;
+// The device session owns all tracks. A stopped session retains only the latest
+// displayed windows and scalar readings, never a recording of the stream.
+let active=null, session=null, selected='audio';
 const stopTracks=stream=>stream?.getTracks().forEach(t=>t.stop());
-function finishCapture(){
-  if(!active)return;
+const mediaKeys=['audio','video'];
+function pendingUI(wait){
+  for(const id of ['mic','camera','both','live','single'])$(id).disabled=wait;
+}
+function finishCapture(message=''){
   const job=active;
+  if(!job)return;
   active=null;
-  clearTimeout(job.timer);
-  stopTracks(job.stream);
-  if(job.video){job.video.pause();job.video.srcObject=null}
+  clearTimeout(job.audioTimer);clearTimeout(job.timeout);clearInterval(job.watch);
+  if(job.video){
+    job.video.cancelVideoFrameCallback?.(job.frameId);
+    clearTimeout(job.frameTimer);
+    job.video.pause();job.video.srcObject=null;
+  }
   if(job.worklet){job.worklet.port.onmessage=null;job.worklet.disconnect()}
+  job.input?.disconnect();
+  stopTracks(job.stream);
   if(job.audio)job.audio.close().catch(()=>{});
-  $('mic').disabled=$('camera').disabled=false;
+  pendingUI(false);
+  if(session===job){
+    job.audio=job.video=job.stream=job.worklet=job.input=null;
+    deviceControls();
+    if(message)$('msg').textContent=message;
+  }else if(message)$('progress').textContent=message;
 }
 function showMedia(){
+  finishCapture();
   if(!navigator.mediaDevices?.getUserMedia){
-    $('msg').textContent='Media input requires an HTTPS page and an available browser device.';return;
+    $('msg').textContent='Media input requires HTTPS, browser support and an available device.';return;
   }
   const n=Number($('size').value), w=Math.sqrt(n);
-  $('captureText').textContent='Record '+format(n)+' mono samples (about '+(n/48000).toFixed(2)+' s at 48 kHz) or capture one centered '+w+' × '+w+' grayscale frame.';
+  $('captureText').textContent='Each window contains '+format(n)+' mono audio samples (about '+(n/48000).toFixed(2)+' s at 48 kHz) or a centered '+w+' × '+w+' grayscale image.';
   $('progress').textContent='';
   $('media').showModal();
 }
@@ -453,77 +543,234 @@ function cancelCapture(){
 $('media').oncancel=$('cancel').onclick=cancelCapture;
 window.addEventListener('pagehide',cancelCapture);
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)cancelCapture()});
-async function capture(mic){
+$('stop').onclick=()=>finishCapture();
+$('again').onclick=showMedia;
+function deviceControls(){
+  const live=!!active&&active===session;
+  $('devices').dataset.live=live;
+  $('stop').hidden=$('rate').hidden=!live;
+  $('again').hidden=live;
+  $('size').disabled=live;
+  $('size').title=live?'Stop capture to change the window size':'';
+  if(!session)return;
+  $('state').textContent=live?'Live':session.live?'Stopped':'Snapshot';
+  $('elapsed').hidden=!session.live;
+  for(const key of mediaKeys){
+    const el=$(key+'View');
+    el.hidden=!session.keys.includes(key);
+    el.disabled=session.keys.length===1;
+    el.setAttribute('aria-pressed',key===selected);
+  }
+  const details=selected==='audio'?'8-bit mono PCM · '+format(session.hz)+' Hz':'Grayscale · centered crop';
+  $('captureInfo').textContent=details+(session.keys.length===2?' · Select a device to inspect its window.':'')+(live?' · Stop to freeze the latest sample.':' · Devices off.');
+  $('save').title='Download the current '+(selected==='audio'?'microphone':'camera')+' window as binary';
+}
+function putPreview(key,data){
+  const canvas=$(key==='audio'?'sound':'picture'),ctx=canvas.getContext('2d'),a=data.latest.bytes;
+  if(key==='video'){
+    const w=Math.sqrt(a.length);
+    if(canvas.width!==w)canvas.width=canvas.height=w;
+    const im=ctx.createImageData(w,w);
+    for(let j=0;j<a.length;j++){
+      im.data[4*j]=im.data[4*j+1]=im.data[4*j+2]=a[j];im.data[4*j+3]=255;
+    }
+    ctx.putImageData(im,0,0);
+    $('frames').textContent=format(data.count)+(data.count===1?' frame':' frames');
+  }else{
+    ctx.clearRect(0,0,120,120);ctx.fillStyle='#62ebc3';
+    let sum=0;
+    for(let x=0;x<120;x++){
+      let min=255,max=0;
+      for(let i=Math.floor(x*a.length/120);i<Math.floor((x+1)*a.length/120);i++){
+        const v=a[i];min=Math.min(min,v);max=Math.max(max,v);sum+=((v-128)/128)**2;
+      }
+      ctx.fillRect(x,60-(max-128)*.44,1,Math.max(1,(max-min)*.44));
+    }
+    $('level').textContent=(sum?Math.round(10*Math.log10(sum/a.length)):'−∞')+' dBFS RMS';
+  }
+}
+function trend(){
+  if(!session||source!=='media')return;
+  const list=session.data[selected].history;
+  const c=$('trend'),w=c.clientWidth,h=c.clientHeight,scale=Math.min(2,devicePixelRatio||1);
+  if(c.width!==Math.round(w*scale)||c.height!==Math.round(h*scale)){c.width=Math.round(w*scale);c.height=Math.round(h*scale)}
+  const g=c.getContext('2d');
+  g.setTransform(scale,0,0,scale,0,0);g.clearRect(0,0,w,h);
+  g.fillStyle='#33454b';
+  for(let i=0;i<=4;i++)g.fillRect(0,2+(h-5)*i/4,w,1);
+  let min=8,max=0,x,y;const last=list.at(-1)[0];
+  g.strokeStyle=g.fillStyle='#62ebc3';g.lineWidth=1.7;g.beginPath();
+  for(const [t,e] of list){
+    x=w-3-(last-t)/60000*(w-6);y=2+(8-e)/8*(h-5);
+    min=Math.min(min,e);max=Math.max(max,e);g.lineTo(x,y);
+  }
+  g.stroke();g.beginPath();g.arc(x,y,2.4,0,Math.PI*2);g.fill();
+  $('range').textContent=(min===max?'':min.toFixed(2)+' – ')+max.toFixed(2)+' bits/B';
+}
+function selectDevice(key){
+  if(!session?.data[key])return;
+  selected=key;
+  current=session.data[key].latest;
+  names.media=key==='audio'?'Microphone':'Camera';
+  deviceControls();render();
+}
+for(const k of mediaKeys)$(k+'View').onclick=()=>selectDevice(k);
+function receive(job,key,bytes){
+  if(job!==active)return;
+  const now=performance.now(),data=job.data[key];
+  if(!job.live&&data.latest)return;
+  if(data.latest&&now-data.time<Number($('rate').value)-5)return;
+  data.time=now;data.latest=inspect(bytes);data.count++;
+  data.history.push([now,Number(data.latest.metrics[0])]);
+  while(data.history[0][0]<now-60000)data.history.shift();
+  if(job!==session){
+    if(!job.keys.every(k=>job.data[k].latest))return;
+    clearTimeout(job.timeout);
+    source='media';localFile=null;session=job;
+    reference=inspect(cryptoBytes(job.n));current=data.latest;
+    $('audioFormat').textContent=(job.hz/1000)+' kHz · mono';
+    $('videoFormat').textContent=job.w+' × '+job.w+' px';
+    for(const k of mediaKeys){
+      if(job.keys.includes(k))putPreview(k,job.data[k]);
+      else{
+        const c=$(k==='audio'?'sound':'picture');
+        c.getContext('2d').clearRect(0,0,c.width,c.height);
+      }
+    }
+    $('progress').textContent='';
+    $('media').close();controls();selectDevice(job.keys[0]);
+    if(!job.live){finishCapture();return}
+  }else{
+    putPreview(key,data);
+    if(key===selected){current=data.latest;render()}
+  }
+  const secs=Math.floor((now-job.start)/1000);
+  $('elapsed').textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
+}
+function readCamera(job,stream){
+  const video=job.video=document.createElement('video'),w=job.w;
+  video.muted=true;video.playsInline=true;video.srcObject=stream;
+  const frame=document.createElement('canvas');frame.width=frame.height=w;
+  const ctx=frame.getContext('2d',{willReadFrequently:true});
+  function tick(){
+    if(active!==job)return;
+    try{
+      const side=Math.min(video.videoWidth,video.videoHeight);
+      if(side>0&&video.readyState>=2&&performance.now()-job.data.video.time>=Number($('rate').value)-5){
+        ctx.drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,w,w);
+        const rgb=ctx.getImageData(0,0,w,w).data,bytes=new Uint8Array(job.n);
+        for(let i=0;i<job.n;i++)bytes[i]=Math.round((77*rgb[4*i]+150*rgb[4*i+1]+29*rgb[4*i+2])/256);
+        receive(job,'video',bytes);
+      }
+      if(active!==job||(!job.live&&job.data.video.latest))return;
+      if(video.requestVideoFrameCallback)job.frameId=video.requestVideoFrameCallback(tick);
+      else job.frameTimer=setTimeout(tick,50);
+    }catch(err){finishCapture('Camera stopped. '+err.message)}
+  }
+  return video.play().then(tick);
+}
+// Keep a rolling mono window on the audio thread. Only one window may be in
+// transit at once, so slow drawing cannot queue a recording in the main thread.
+async function readAudio(job,stream){
+  const ac=job.audio;
+  job.hz=ac.sampleRate;
+  job.input=ac.createMediaStreamSource(stream);
+  function fallback(){
+    if(job.n>32768)throw Error('Choose 16 KiB or smaller for this browser.');
+    const analyser=ac.createAnalyser();analyser.fftSize=job.n;
+    job.input.connect(analyser);
+    function next(){
+      if(active!==job)return;
+      const bytes=new Uint8Array(job.n);analyser.getByteTimeDomainData(bytes);
+      receive(job,'audio',bytes);
+      if(job===active&&job.live)job.audioTimer=setTimeout(next,Number($('rate').value));
+    }
+    job.audioTimer=setTimeout(next,1000*job.n/job.hz+100);
+    return;
+  }
+  if(!ac.audioWorklet||!window.AudioWorkletNode)return fallback();
+  const code=`class Capture extends AudioWorkletProcessor {
+    constructor(){
+      super();
+      this.ring=new Uint8Array(${job.n});
+      this.cursor=0;this.count=0;this.due=this.ring.length;
+      this.port.onmessage=()=>{this.pending=false};
+    }
+    process(inputs){
+      const src=inputs[0][0];
+      if(!src)return true;
+      const ring=this.ring;
+      for(let i=0;i<src.length;i++){
+        ring[this.cursor]=Math.min(255,Math.max(0,Math.round((src[i]+1)*127.5)));
+        this.cursor=(this.cursor+1)&(ring.length-1);
+      }
+      this.count+=src.length;
+      if(this.count>=this.due&&!this.pending){
+        const windowBytes=new Uint8Array(ring.length);
+        windowBytes.set(ring.subarray(this.cursor));windowBytes.set(ring.subarray(0,this.cursor),ring.length-this.cursor);
+        this.pending=true;this.port.postMessage(windowBytes,[windowBytes.buffer]);
+        this.due=this.count+Math.ceil(sampleRate/10);
+      }
+      return true;
+    }
+  }
+  registerProcessor('capture',Capture)`;
+  try{await ac.audioWorklet.addModule('data:text/javascript;charset=utf-8,'+encodeURIComponent(code))}
+  catch{if(active===job)return fallback();return}
+  if(active!==job)return;
+  const worker=job.worklet=new AudioWorkletNode(ac,'capture',{channelCount:1,channelCountMode:'explicit'});
+  worker.onprocessorerror=()=>{if(active===job)finishCapture('The audio processor stopped. Please start a new session.')};
+  worker.port.onmessage=e=>{
+    if(active!==job)return;
+    try{
+      receive(job,'audio',e.data);
+      if(active===job&&job.live)worker.port.postMessage(1);
+    }catch(err){finishCapture('Microphone stopped. '+err.message)}
+  };
+  // The processor produces silence. No microphone samples go to the speakers.
+  job.input.connect(worker).connect(ac.destination);
+}
+async function capture(kind){
   if(active)return;
-  const n=Number($('size').value), job=active={};
+  const n=Number($('size').value),keys=kind==='both'?mediaKeys:[kind],data={};
+  for(const k of keys)data[k]={time:-Infinity,count:0,history:[]};
+  const job=active={keys,data,n,w:Math.sqrt(n),live:$('live').checked};
   ++revision;
   $('msg').textContent='';
   $('progress').textContent='Waiting for device permission…';
-  $('mic').disabled=$('camera').disabled=true;
+  pendingUI(true);
   try{
-    if(mic){
-      job.audio=new AudioContext();
+    const audio=keys.includes('audio'),video=keys.includes('video');
+    if(audio){
+      job.audio=new (window.AudioContext||window.webkitAudioContext)();
       job.audio.resume().catch(()=>{});
     }
-    const stream=await navigator.mediaDevices.getUserMedia(mic?{audio:{channelCount:1}}:{video:true});
+    const stream=await navigator.mediaDevices.getUserMedia({
+      audio:audio?{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,
+      video:video?{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}}:false
+    });
     if(job!==active){stopTracks(stream);return}
     job.stream=stream;
-    $('progress').textContent=mic?'Recording a mono sample…':'Reading a camera frame…';
-    job.timer=setTimeout(()=>{
-      if(active===job){finishCapture();$('progress').textContent='Capture timed out. Please check the input device.'}
-    },9000);
-    let bytes,description;
-    if(mic){
-      const code=`class Capture extends AudioWorkletProcessor {
-        constructor(){super();this.data=new Uint8Array(${n});this.cursor=0}
-        process(inputs){
-          const channel=inputs[0][0];
-          if(channel)for(const value of channel){
-            this.data[this.cursor++]=Math.min(255,Math.max(0,Math.round((value+1)*127.5)));
-            if(this.cursor===this.data.length){this.port.postMessage(this.data);return false}
-          }
-          return true;
-        }
-      }
-      registerProcessor('capture',Capture)`;
-      await job.audio.audioWorklet.addModule('data:text/javascript;charset=utf-8,'+encodeURIComponent(code));
-      if(active!==job)return;
-      job.worklet=new AudioWorkletNode(job.audio,'capture');
-      description='Microphone · unsigned 8-bit mono PCM · '+format(job.audio.sampleRate)+' Hz';
-      bytes=await new Promise(resolve=>{
-        job.worklet.port.onmessage=e=>resolve(e.data);
-        job.audio.createMediaStreamSource(stream).connect(job.worklet).connect(job.audio.destination);
-      });
-    }else{
-      const v=job.video=document.createElement('video');
-      v.muted=true;v.playsInline=true;v.srcObject=stream;
-      await v.play();
-      if(active!==job)return;
-      const frame=document.createElement('canvas'), w=frame.width=frame.height=Math.sqrt(n);
-      const ctx=frame.getContext('2d'), side=Math.min(v.videoWidth,v.videoHeight);
-      ctx.drawImage(v,(v.videoWidth-side)/2,(v.videoHeight-side)/2,side,side,0,0,w,w);
-      const rgb=ctx.getImageData(0,0,w,w).data;
-      bytes=new Uint8Array(n).map((_,i)=>Math.round((77*rgb[4*i]+150*rgb[4*i+1]+29*rgb[4*i+2])/256));
-      description='Camera · center crop · '+w+' × '+w+' grayscale pixels';
-    }
-    if(active!==job)return;
-    finishCapture();
-    source='media';localFile=null;
-    names.media=mic?'Microphone':'Camera';
-    current=inspect(bytes);reference=inspect(cryptoBytes(n));
-    $('captureInfo').textContent=description+' · Choose Media to sample again.';
-    $('media').close();controls();render();
+    if(document.hidden){cancelCapture();return}
+    job.start=performance.now();
+    for(const t of stream.getTracks())t.onended=()=>{if(job===active)finishCapture('Capture stopped because a device disconnected.')};
+    $('progress').textContent='Reading the first sample…';
+    job.timeout=setTimeout(()=>{if(active===job)finishCapture('No sample received. Check your devices or try one input at a time.')},10000);
+    job.watch=setInterval(()=>{
+      if(job===active&&session===job&&keys.some(k=>performance.now()-data[k].time>5000))finishCapture('Capture stopped because an input stopped sending data.');
+    },1000);
+    await Promise.all([audio&&readAudio(job,stream),video&&readCamera(job,stream)]);
   }catch(err){
     if(active!==job)return;
-    finishCapture();
-    $('progress').textContent='Could not sample this device. '+err.message;
+    finishCapture('Could not access this input. '+(err.name==='NotAllowedError'?'Check browser permissions.':err.message)+(kind==='both'?' Try one device at a time.':''));
   }
 }
-$('mic').onclick=()=>capture(true);
-$('camera').onclick=()=>capture(false);
+$('mic').onclick=()=>capture('audio');
+$('camera').onclick=()=>capture('video');
+$('both').onclick=()=>capture('both');
 $('sources').onclick=e=>{
   const kind=e.target.closest('button')?.dataset.source;
-  if(kind==='file')$('file').click();
+  if(kind==='file'){finishCapture();$('file').click()}
   else if(kind==='media')showMedia();
   else if(kind)sample(kind);
 };
@@ -554,14 +801,13 @@ for(const mode of ['hist','fft'])$(mode).onclick=()=>{
   spectrum=mode==='fft';
   $('hist').setAttribute('aria-pressed',!spectrum);
   $('fft').setAttribute('aria-pressed',spectrum);
-  $('plotTitle').textContent=spectrum?'dB · cycles/byte':'Frequency';
   $('distribution').setAttribute('aria-label',spectrum?'Amplitude in decibels by cycles per byte':'Frequency of each byte value');
   draw();
 };
 $('save').onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([current.bytes],{type:'application/octet-stream'}));
-  link.download='entropy-'+source+'-'+current.bytes.length+'.bin';link.click();
+  link.download='entropy-'+(source==='media'?names.media.toLowerCase():source)+'-'+current.bytes.length+'.bin';link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
 new ResizeObserver(draw).observe(document.querySelector('.workspace'));
