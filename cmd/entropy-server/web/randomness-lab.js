@@ -42,25 +42,32 @@ function fft(data){
   return db;
 }
 
-function inspect(bytes){
-  const hist=new Uint32Array(256), n=bytes.length, m=n-1;
-  let entropy=0, ones=0, distinct=0, x=0, y=0, xx=0, yy=0, xy=0;
-  for(let i=0;i<n;i++){
-    const a=bytes[i];
-    hist[a]++;
-    if(i<m){
-      const b=bytes[i+1];
-      x+=a;y+=b;xx+=a*a;yy+=b*b;xy+=a*b;
-    }
+// Pearson correlation of the two overlapping windows, with no wraparound.
+// Work on deviations from their own means. Never rescale the sample itself.
+function adjacentCorrelation(bytes,sum){
+  const pairs=bytes.length-1;
+  if(pairs<2)return null;
+  const leftMean=(sum-bytes[pairs])/pairs, rightMean=(sum-bytes[0])/pairs;
+  let xx=0, yy=0, xy=0;
+  for(let i=0;i<pairs;i++){
+    const dx=bytes[i]-leftMean, dy=bytes[i+1]-rightMean;
+    xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;
   }
+  return xx&&yy?xy/Math.sqrt(xx*yy):null;
+}
+
+function inspect(bytes){
+  const hist=new Uint32Array(256), n=bytes.length;
+  let entropy=0, ones=0, distinct=0, sum=0;
+  for(const byte of bytes)hist[byte]++;
   for(let i=0;i<256;i++){
     if(!hist[i])continue;
+    sum+=i*hist[i];
     const p=hist[i]/n;
     entropy-=p*Math.log2(p);distinct++;
     for(let v=i;v;v&=v-1) ones+=hist[i];
   }
-  const denom=Math.sqrt((m*xx-x*x)*(m*yy-y*y));
-  const corr=denom?(m*xy-x*y)/denom:null;
+  const corr=adjacentCorrelation(bytes,sum);
   const metrics=[entropy.toFixed(4),corr===null?'—':corr.toFixed(4),(100*ones/(8*n)).toFixed(2)+'%',String(distinct)];
   return {bytes,hist,metrics,db:fft(bytes)};
 }

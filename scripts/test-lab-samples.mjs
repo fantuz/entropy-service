@@ -5,9 +5,9 @@ import vm from "node:vm";
 import {standaloneHTML} from "./export-randomness-lab.mjs";
 const root=new URL("../cmd/entropy-server/web/",import.meta.url);
 
-// Exact public index.html at gh-pages a5a954fd, without a second copy.
+// Pin the reviewed standalone release without keeping a second HTML copy.
 assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
-    "dc5f9a0f35b831fe52e6abef16810f7ebf06cca817c098ab48733859d948edab",
+    "8cfff61667d6da47c0ddd5f9fc2c5877059c2ed8664b870d19533d8ab7ffb22e",
     "Check the compact lab export against the intended Pages release");
 
 // Exercise the server worklet independently of the single-file export.

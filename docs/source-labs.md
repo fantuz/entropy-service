@@ -65,10 +65,10 @@ node scripts/export-randomness-lab.mjs ../randomness-preview.html
 
 The export writes only the named file. Use it as `index.html` on the
 `gh-pages` branch when publishing. The test compares the generated
-HTML with the SHA-256 digest of the published `gh-pages` file at `a5a954fd`.
+HTML with the SHA-256 digest of the reviewed standalone build.
 For an intentional Pages change, review the exported diff and update the
-digest and release reference in the test together. Keep the public and
-embedded sampling code in these same source files.
+digest in the test. Keep the public and embedded sampling code in these
+same source files.
 
 ## Browser sources
 

@@ -425,6 +425,11 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         expect(page.locator("#high")).to_have_text("1")
         page.locator("#fft").click()
         expect(page.locator("#plotTitle")).to_have_text("dB · cycles/byte")
+        for sample, correlation in ((b"abcd", "1.0000"), (b"abab", "-1.0000"),
+                                    (b"aaaa", "—"), (b"ab", "—")):
+            page.locator("#file").set_input_files({"name":"pairs.bin","mimeType":"application/octet-stream",
+                                                   "buffer":sample})
+            expect(page.locator(".metrics b").nth(1)).to_have_text(correlation)
         page.locator("#size").select_option("1024")
         page.locator("#file").set_input_files({"name":"slices.bin","mimeType":"application/octet-stream",
                                                "buffer":bytes(1024)+b"tail"})
