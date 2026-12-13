@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "Kamera + mikrofon",
+  "Inspect": "Zkoumat",
+  "Camera disconnected": "Kamera byla odpojena",
+  "Waiting for camera frames": "Čekání na snímky z kamery",
+  "Check camera and microphone access or select one input.": "Zkontrolujte přístup ke kameře a mikrofonu nebo vyberte pouze jeden vstup.",
   "(compatibility metrics; scrape only one route).": "(metriky pro kompatibilitu; načítejte pouze jednu cestu).",
   "), plus": "), dále",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*Počet vygenerovaných bajtů zahrnuje interní odvozování počátečního stavu DRBG; nejde o počítadlo síťové propustnosti. Zvolte interval od 0.05 do 60 sekund; další kontrola začne po dokončení předchozí. Celkový počet HTTP požadavků zahrnuje pravidelné dotazy tohoto panelu. Odpověď kontroly běhu neznamená, že obnova počátečního stavu funguje správně.",

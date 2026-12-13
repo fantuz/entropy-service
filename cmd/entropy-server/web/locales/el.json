@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "Κάμερα + μικρόφωνο",
+  "Inspect": "Ανάλυση",
+  "Camera disconnected": "Η κάμερα αποσυνδέθηκε",
+  "Waiting for camera frames": "Αναμονή για εικόνες από την κάμερα",
+  "Check camera and microphone access or select one input.": "Ελέγξτε την πρόσβαση στην κάμερα και στο μικρόφωνο ή επιλέξτε μία μόνο είσοδο.",
   "(compatibility metrics; scrape only one route).": "(μετρικές συμβατότητας· συλλέγετε μόνο μία διαδρομή).",
   "), plus": "), καθώς και",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*Ο αριθμός παραγόμενων byte περιλαμβάνει την εσωτερική παραγωγή αρχικής κατάστασης του DRBG· δεν μετρά τη ρυθμαπόδοση του δικτύου. Επιλέξτε διάστημα από 0,05 έως 60 δευτερόλεπτα· ο επόμενος έλεγχος ξεκινά μόλις ολοκληρωθεί ο προηγούμενος. Τα σύνολα αιτημάτων HTTP περιλαμβάνουν τις περιοδικές ανανεώσεις αυτού του πίνακα. Μια απόκριση λειτουργίας δεν σημαίνει ότι η ανατροφοδότηση εντροπίας λειτουργεί σωστά.",

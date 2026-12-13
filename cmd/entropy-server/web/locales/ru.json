@@ -1,4 +1,9 @@
 {
+  "Camera + microphone": "Камера + микрофон",
+  "Inspect": "Анализировать",
+  "Camera disconnected": "Камера отключена",
+  "Waiting for camera frames": "Ожидание кадров с камеры",
+  "Check camera and microphone access or select one input.": "Проверьте доступ к камере и микрофону или выберите один вход.",
   "(compatibility metrics; scrape only one route).": "(метрики совместимости; собирайте данные только с одного маршрута).",
   "), plus": "), а также",
   "*Generated-byte count includes internal DRBG seed derivation; it is not a network-throughput counter. Choose an interval from 0.05 to 60 seconds; the next check starts after the previous check finishes. HTTP request totals include this dashboard’s polling. A liveness response does not imply that reseeding is healthy.": "*Счётчик сгенерированных байтов включает внутреннее получение начального состояния DRBG; это не счётчик сетевой пропускной способности. Выберите интервал от 0.05 до 60 секунд; следующая проверка начинается после завершения предыдущей. Общее число HTTP-запросов включает опросы этой панели. Ответ проверки работоспособности не означает, что обновление начального состояния выполняется успешно.",

@@ -53,6 +53,38 @@
         return devices.filter(device=>device.kind==="audioinput"&&device.deviceId&&device.deviceId!=="default")
             .map(device=>({id:device.deviceId,label:device.label}));
     }
+    function cameraConstraints(resolution) {
+        const [width,height]=resolution.split("x").map(Number);
+        return {width:{ideal:width},height:{ideal:height}};
+    }
+    function detachCamera(video,stream) {
+        if(stream && video.srcObject===stream){video.pause();video.srcObject=null;video.hidden=true;}
+    }
+    async function cameraReader(options,stream,video,previewEnabled,signal,error) {
+        const [width,height]=options.resolution.split("x").map(Number);
+        const track=stream.getVideoTracks()[0];
+        if(!track||track.readyState==="ended")throw new Error("Camera disconnected");
+        track.addEventListener("ended",()=>{
+            if(!signal.aborted&&video.srcObject===stream)error(new Error("Camera disconnected"));
+        },{once:true});
+        video.muted=true;video.srcObject=stream;video.hidden=!previewEnabled();
+        await video.play();
+        if(signal.aborted)throw aborted();
+        const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+        const ctx=canvas.getContext("2d",{willReadFrequently:true});
+        const channels=options.format==="rgba"?4:3;
+        const settings=track.getSettings();
+        const encoding=`${channels===4?"RGBA8":"RGB8"} ${width}×${height} row-major prefix · camera ${settings.width||"?"}×${settings.height||"?"} @ ${settings.frameRate||"?"} fps`;
+        return ()=>{
+            if(video.readyState<2||track.muted)return null;
+            ctx.drawImage(video,0,0,width,height);
+            const rgba=ctx.getImageData(0,0,width,height).data;
+            const bytes=new Uint8Array(Math.min(options.size,width*height*channels));
+            if(channels===4)bytes.set(rgba.subarray(0,bytes.length));
+            else for(let i=0;i<bytes.length;i++)bytes[i]=rgba[Math.floor(i/3)*4+i%3];
+            return {bytes,encoding};
+        };
+    }
     async function start(options,{signal,emit,ready,end,error,video,previewEnabled=()=>false,previewCanvas,info=()=>{}}) {
         const {kind,size,refresh}=options;
         // Keep the rendered first argument for existing adapter consumers, and
@@ -130,31 +162,22 @@
         }
         if(kind==="camera") {
             if(!navigator.mediaDevices?.getUserMedia)throw new Error("Camera access needs a supported browser and HTTPS or localhost");
-            const [width,height]=options.resolution.split("x").map(Number);
-            const stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:width},height:{ideal:height}},audio:false});
+            const stream=await navigator.mediaDevices.getUserMedia({video:cameraConstraints(options.resolution),audio:false});
             let cancelTimer=()=>{};
-            const close=()=>{cancelTimer();stream.getTracks().forEach(track=>track.stop());if(video.srcObject===stream){video.pause();video.srcObject=null;video.hidden=true;}};
+            const close=()=>{cancelTimer();stream.getTracks().forEach(track=>track.stop());detachCamera(video,stream);};
             guard(signal,close);
             try {
-                video.srcObject=stream;video.hidden=!previewEnabled();await video.play();
-                if(signal.aborted)throw aborted();
-                const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
-                const context=canvas.getContext("2d",{willReadFrequently:true});
-                const channels=options.format==="rgba"?4:3;
-                const settings=stream.getVideoTracks()[0].getSettings();ready();
+                const pixels=await cameraReader(options,stream,video,previewEnabled,signal,error);
+                ready();
                 cancelTimer=periodic(signal,refresh,()=>{
-                    if(video.readyState<2)return;
-                    context.drawImage(video,0,0,width,height);
-                    const rgba=context.getImageData(0,0,width,height).data;
-                    const bytes=new Uint8Array(Math.min(size,width*height*channels));
-                    if(channels===4)bytes.set(rgba.subarray(0,bytes.length));
-                    else for(let i=0;i<bytes.length;i++)bytes[i]=rgba[Math.floor(i/3)*4+i%3];
-                    emit(bytes,`${channels===4?"RGBA8":"RGB8"} ${width}×${height} row-major prefix · camera ${settings.width||"?"}×${settings.height||"?"} @ ${settings.frameRate||"?"} fps`);
+                    const sample=pixels();
+                    if(sample)emit(sample.bytes,sample.encoding);
                 },error);
                 return close;
             }catch(failure){close();throw failure;}
         }
-        if(kind==="microphone"||kind==="linein") {
+        if(kind==="microphone"||kind==="linein"||kind==="media") {
+            const dual=kind==="media";
             if(kind==="linein"&&!options.audioDeviceId)throw new Error("Choose an explicit line-in or external audio input; refresh inputs after allowing microphone permission in your browser");
             const channel=options.audioChannel||"left";
             if(!["left","right","mix"].includes(channel))throw new Error("Choose a valid audio channel");
@@ -165,6 +188,7 @@
             let stream,closed=false,cancelTimer=()=>{};
             const close=()=>{
                 cancelTimer();stream?.getTracks().forEach(track=>track.stop());
+                if(dual)detachCamera(video,stream);
                 if(!closed){closed=true;void context.close().catch(()=>{});}
             };
             guard(signal,close);
@@ -173,7 +197,7 @@
                 if(signal.aborted)throw aborted();
                 const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}};
                 if(options.audioDeviceId)audio.deviceId={exact:options.audioDeviceId};
-                stream=await navigator.mediaDevices.getUserMedia({audio,video:false});
+                stream=await navigator.mediaDevices.getUserMedia({audio,video:dual?cameraConstraints(options.resolution):false});
                 if(signal.aborted)throw aborted();
                 const track=stream.getAudioTracks()[0];
                 if(!track||track.readyState==="ended")throw new Error("Audio input disconnected; choose an available input and Start again");
@@ -182,6 +206,9 @@
                 },{once:true});
                 const settings=track.getSettings?.()||{};
                 if(channel==="right"&&settings.channelCount===1)throw new Error("This input is mono; choose First / left channel");
+                // A single permission request owns both devices. Never interleave
+                // camera bytes and PCM, even if their buffer sizes happen to match.
+                const pixels=dual?await cameraReader(options,stream,video,previewEnabled,signal,problem=>{close();error(problem);}):null;
                 const source=context.createMediaStreamSource(stream),analyser=context.createAnalyser(),mute=context.createGain();
                 analyser.fftSize=Math.max(32,2**Math.floor(Math.log2(Math.min(32768,Math.max(32,size/2)))));
                 // Explicit channels avoid cancellation when stereo inputs have
@@ -199,6 +226,8 @@
                     // Analyser buffers start as zero. In particular, Sample once
                     // must not stop before a full window has reached the graph.
                     if(context.currentTime<warmUntil)return;
+                    const image=pixels?.();
+                    if(dual&&!image){report("Waiting for camera frames");return;}
                     analyser.getFloatTimeDomainData(samples);
                     const length=Math.min(size,samples.length*2),bytes=new Uint8Array(Math.ceil(length/2)*2),view=new DataView(bytes.buffer);
                     let peak=0,squares=0,nonzero=false;
@@ -213,11 +242,12 @@
                         "Audio input: {name} · {channel} · peak {peak} dBFS · RMS {rms} dBFS · Signal is below PCM16 resolution; check input levels.";
                     report(message,{name,channel:channelName,peak:level(peak),rms:level(Math.sqrt(squares/(bytes.length/2)))});
                     emit(bytes.subarray(0,length),`PCM16LE mono · ${context.sampleRate} samples/s · ${name} · ${channelName} · latest audio window (may overlap)`,
-                        {format:"pcm16le",sampleRate:context.sampleRate,channels:1});
+                        {format:"pcm16le",sampleRate:context.sampleRate,channels:1},image);
                 },error);
                 return close;
             }catch(failure){
                 close();
+                if(dual&&failure.name!=="AbortError")throw new Error("Check camera and microphone access or select one input.");
                 if(failure.name==="NotAllowedError")throw new Error("Audio permission denied; allow audio input for this site in your browser, then Start again");
                 if(["NotFoundError","OverconstrainedError"].includes(failure.name))throw new Error("Selected audio input is unavailable; refresh inputs and choose another device or System default");
                 if(failure.name==="NotReadableError")throw new Error("Audio input could not be opened; check whether it is disconnected or in use by another application");

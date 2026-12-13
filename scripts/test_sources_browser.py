@@ -494,7 +494,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         expect(page.locator("#lab-download")).to_be_enabled()
         wait_meters(page,**{"lab-input-bytes":8388608})
         page.locator("#lab-bytes").fill("4096")
-        for kind in ["crypto","pattern","camera","microphone","serial"]:
+        for kind in ["crypto","pattern","camera","microphone","media","serial"]:
             print(f"{engine}: capture {kind}",flush=True)
             page.locator("#lab-kind").select_option(kind);page.locator("#lab-once").click()
             try:
@@ -503,12 +503,28 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
                 print("Capture state:",page.locator("#lab-status").inner_text(),page.evaluate("({requests:labMediaRequests,tracks:labTracks.map(t=>({kind:t.kind,state:t.readyState}))})"),flush=True)
                 page.screenshot(path=str(artifacts/f"{kind}-failure.png"))
                 raise
-            if kind in ["camera","microphone"]:
+            if kind in ["camera","microphone","media"]:
                 page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
                 expect(page.locator("#lab-video")).to_be_hidden()
             if kind=="serial":
                 page.wait_for_function("serialClosed>0")
                 expect(page.locator("#lab-input-bytes")).to_have_text("4")
+        # A shared grant serves both inputs. Switching analysis must not open
+        # either device again, or confuse PCM metadata and camera bytes.
+        page.locator("#lab-kind").select_option("media")
+        captures=page.evaluate("labMediaRequests.length")
+        page.locator("#lab-start").click()
+        expect(page.locator("#lab-source-info")).to_contain_text("PCM16LE mono",timeout=15000)
+        page.wait_for_function("""['audio','camera'].every(id =>
+            document.getElementById(id+'-history').getAttribute('d')?.includes(' L'))""")
+        assert page.evaluate("labMediaRequests.at(-1).audio && !!labMediaRequests.at(-1).video")
+        page.locator("#lab-monitor").select_option("camera")
+        expect(page.locator("#lab-source-info")).to_contain_text("RGB8")
+        expect(page.locator("#lab-download")).to_be_enabled()
+        assert page.evaluate("labMediaRequests.length")==captures+1
+        page.locator("#lab-stop").click()
+        page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
+        expect(page.locator("#lab-video")).to_be_hidden()
         # Discovery never captures; a removed exact input cannot fall back to
         # the microphone. Device names and actual PCM capture use fake media.
         captures=page.evaluate("labMediaRequests.length")

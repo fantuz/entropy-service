@@ -60,7 +60,24 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         }catch(_){if(!disposed&&request===audioRequest){audioNotice="Could not list audio inputs. Check this site's audio permission or use System default.";updateAudioHelp();}}
         finally{if(!disposed&&request===audioRequest)$("lab-audio-refresh").disabled=false;}
     }
-    const audioDevicesChanged=()=>{if(["microphone","linein"].includes($("lab-kind").value))void refreshAudioInputs();};
+    const audioKind=kind=>["microphone","linein","media"].includes(kind);
+    const audioDevicesChanged=()=>{if(audioKind($("lab-kind").value))void refreshAudioInputs();};
+    const trends={audio:new helpers.MediaTrend(),camera:new helpers.MediaTrend()};
+    function clearTrends(){
+        if(!$("lab-trends"))return;
+        for(const [id,trend] of Object.entries(trends)){
+            trend.points.length=0;
+            $(id+"-reading").textContent="—";
+            $(id+"-history").removeAttribute("d");
+        }
+    }
+    function trendSample(id,bytes,now) {
+        const trend=trends[id],bits=trend.add(bytes,now);
+        if(bits===undefined)return;
+        $(id+"-reading").textContent=bits.toFixed(4);
+        const points=trend.points.map(p=>`${(499-(now-p.time)*498/60000).toFixed(1)},${(59-p.bits*58/8).toFixed(2)}`);
+        $(id+"-history").setAttribute("d","M"+points.join(" L")+" h.1");
+    }
     $("lab-audio-refresh")?.addEventListener("click",()=>void refreshAudioInputs());
     if($("lab-audio-device"))navigator.mediaDevices?.addEventListener?.("devicechange",audioDevicesChanged);
     function status(state,text,values={}){$("lab-status").dataset.state=state;setText($("lab-status"),text,values);}
@@ -74,6 +91,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const have=workspace.sample?.sourceId===generation;
         $("lab-record").disabled=$("lab-download").disabled=!have;
         $("lab-export").disabled=!records.length;
+        if($("lab-monitor"))$("lab-monitor").disabled=$("lab-kind").value!=="media"||paused||finishing||running&&once;
     }
     const meterClock=window.EntropyDisplayClock.create(()=>{
         const data=meter.snapshot(performance.now());
@@ -124,10 +142,19 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             {totalBytes:sample.bytes.length,offset,sourceId:generation,frame:sample.frame,time:sample.time,captureTime:sample.captureTime,
                 sourceName:options.label,representation:options.transform,encoding:sample.encoding,audioMetadata:sample.audioMetadata});
     }
-    function capture(bytes,encoding,token,audioMetadata){
+    function capture(bytes,encoding,token,audioMetadata,image){
         if(token!==generation||!controller||controller.signal.aborted)return;
-        if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>Math.min(helpers.MAX_BYTES,catalog.max_bytes)){stop("error","Source sample exceeds the configured lab byte limit (at most 8 MiB)");return;}
-        const now=performance.now();meter.add(bytes.length,now);frame++;
+        const valid=data=>data instanceof Uint8Array&&data.length>0&&data.length<=Math.min(helpers.MAX_BYTES,catalog.max_bytes);
+        if(!valid(bytes)||(options.kind==="media"&&!valid(image?.bytes))){stop("error","Source sample exceeds the configured lab byte limit (at most 8 MiB)");return;}
+        const now=performance.now();
+        if(!paused){
+            if(audioKind(options.kind))trendSample("audio",bytes,now);
+            if(options.kind==="camera"||image)trendSample("camera",image?.bytes??bytes,now);
+        }
+        if(image&&options.monitor==="camera"){
+            bytes=image.bytes;encoding=image.encoding;audioMetadata=undefined;
+        }
+        meter.add(bytes.length,now);frame++;
         const output=helpers.transform(bytes,options.transform,previous);
         previous=options.transform==="xor"?bytes.slice():null;
         setText($("lab-source-info"),"{source} · {encoding} · representation: {representation}",{source:options.label,encoding,representation:options.transform});
@@ -145,7 +172,11 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const result={kind:selected,selection:selected,size,refresh,maxBytes:Math.min(helpers.MAX_BYTES,catalog.max_bytes),cadenceApplied:!["websocket","serial"].includes(selected),transform:$("lab-transform").value,label:$("lab-kind").selectedOptions[0].textContent,
             value:Number($("lab-constant")?.value||0),pattern:selected==="pattern"?helpers.pattern($("lab-pattern").value):Uint8Array.of(0,255),
             file:$("lab-file")?.files[0],resolution:$("lab-resolution")?.value||"320x240",format:$("lab-format")?.value||"rgb",baud:Number($("lab-baud")?.value||115200)};
-        if(["microphone","linein"].includes(selected)){
+        if(selected==="media"){
+            result.monitor=$("lab-monitor").value;
+            result.label=$("lab-monitor").selectedOptions[0].textContent;
+        }
+        if(audioKind(selected)){
             const input=$("lab-audio-device");
             if(input.selectedOptions[0]?.dataset.unavailable)throw new Error("Selected audio input is unavailable; refresh inputs and choose another device or System default");
             result.audioDeviceId=input.value;result.audioChannel=$("lab-audio-channel").value;
@@ -186,6 +217,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         let requested;try{requested=readOptions();}catch(error){status("error",error.message);return;}
         if(!requested)return;
         stopTransport();generation++;options=requested;once=single;finishing=false;paused=false;running=true;
+        clearTrends();
         setText($("lab-transport-info"),"");
         if($("lab-body-preview"))$("lab-body-preview").textContent="";
         lastInput=null;previous=null;frame=0;analysedBytes=0;analysedFrames=0;lastAccepted=-Infinity;lastSubmittedFrame=0;
@@ -196,8 +228,8 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             const close=await window.EntropyLabAdapters.start(options,{signal,video:$("lab-video"),
                 info(message,key=message,values={}){if(token===generation&&!signal.aborted)setText($("lab-transport-info"),key,values);},
                 previewEnabled:()=>$("lab-show-preview").checked,previewCanvas:$("lab-network-preview"),
-                ready(){if(token===generation&&!signal.aborted){meter.reset(performance.now());status("waiting","Source ready · awaiting sample");if(["microphone","linein"].includes(options.kind))void refreshAudioInputs();}},
-                emit:(bytes,encoding,audioMetadata)=>capture(bytes,encoding,token,audioMetadata),
+                ready(){if(token===generation&&!signal.aborted){meter.reset(performance.now());status("waiting","Source ready · awaiting sample");if(audioKind(options.kind))void refreshAudioInputs();}},
+                emit:(bytes,encoding,audioMetadata,image)=>capture(bytes,encoding,token,audioMetadata,image),
                 end:message=>{if(token===generation&&!signal.aborted)finish(message);},
                 error:error=>{if(token===generation&&!signal.aborted)stop("error",error.message);}
             });
@@ -207,7 +239,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     function sourceFields(refreshDevices=true){
         const kind=$("lab-kind").value;
         if(document.body.dataset.lab==="sources")$("lab-catalog-info").hidden=kind!=="rtsp";
-        if(refreshDevices&&["microphone","linein"].includes(kind))void refreshAudioInputs();
+        if(refreshDevices&&audioKind(kind))void refreshAudioInputs();
         const serverHTTP=kind==="http"&&$("lab-http-route")?.value==="registered";
         if($("lab-registered")){
             const select=$("lab-registered"),selected=select.value;
@@ -233,7 +265,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             setText($("lab-url-label"),schema.label);$("lab-url").placeholder=browserExample(sourceKind);
         }
         if($("lab-file"))$("lab-file").required=kind==="file";
-        $("lab-preview-card").hidden=!["camera","rtsp"].includes(kind);
+        $("lab-preview-card").hidden=!["camera","media","rtsp"].includes(kind);
         const source=catalog.sources.find(value=>value.id===$("lab-registered")?.value);
         if($("lab-route-help")){
             let hint="";
@@ -250,6 +282,18 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         $("lab-bytes").max=limit;if(Number($("lab-bytes").value)>limit)$("lab-bytes").value=limit;
     }
     $("lab-config").addEventListener("submit",event=>{event.preventDefault();void start(false);});
+    $("lab-config").addEventListener("change",clearTrends);
+    $("lab-monitor")?.addEventListener("change",()=>{
+        // Changing the inspected input never changes the device grant. Start
+        // a new worker epoch and XOR baseline so neither can mix input types.
+        if(!running||options?.kind!=="media"||paused||once)return;
+        options.monitor=$("lab-monitor").value;
+        options.label=$("lab-monitor").selectedOptions[0].textContent;
+        lastInput=previous=null;lastAccepted=-Infinity;lastSubmittedFrame=0;
+        analysedFrames=analysedBytes=frame=0;meter.reset(performance.now());
+        workspace.clear();setText($("lab-source-info"),"");
+        status("waiting","Source ready · awaiting sample");updateMeters();buttons();
+    });
     $("lab-show-preview").addEventListener("change",()=>{
         if($("lab-kind").value==="rtsp"&&running)stop("disconnected","Preview changed · Start to apply");
         $("lab-video").hidden=!$("lab-show-preview").checked||!$("lab-video").srcObject;
@@ -263,7 +307,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     function download(blob,name){
         const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
-    $("lab-download").addEventListener("click",()=>{const sample=workspace.sample;if(sample?.sourceId===generation)download(new Blob([sample.buffer.slice(0)],{type:"application/octet-stream"}),`entropy-lab-${options.kind}-${options.transform}.bin`);});
+    $("lab-download").addEventListener("click",()=>{const sample=workspace.sample;if(sample?.sourceId===generation)download(new Blob([sample.buffer.slice(0)],{type:"application/octet-stream"}),`entropy-lab-${options.monitor??options.kind}-${options.transform}.bin`);});
     function renderRecords(){
         const body=$("lab-measurements").tBodies[0];body.replaceChildren();
         const labels=["Source","Representation","Window bytes","Shannon bits/B","Session sampled MB/s"];
@@ -287,7 +331,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const sample=workspace.sample;if(sample?.sourceId!==generation)return;
         const recordedAt=new Date().toISOString(),now=performance.now();
         records.push({timestamp:recordedAt,recordedAt,capturedAt:new Date(sample.time).toISOString(),sampleAgeMs:Math.max(0,now-sample.captureTime),source:sample.sourceName,encoding:sample.encoding,representation:sample.representation,
-            sourceKind:options.selection,transportKind:options.kind,registeredSource:options.registeredId||null,upstreamKind:options.registeredKind||null,settings:{sampleBytes:options.size,cadenceMs:options.refresh,cadenceApplied:options.cadenceApplied},window:{offset:sample.offset,bytes:sample.analyzedBytes,frame:sample.frame},
+            sourceKind:options.monitor??options.selection,transportKind:options.kind,registeredSource:options.registeredId||null,upstreamKind:options.registeredKind||null,settings:{sampleBytes:options.size,cadenceMs:options.refresh,cadenceApplied:options.cadenceApplied},window:{offset:sample.offset,bytes:sample.analyzedBytes,frame:sample.frame},
             statistics:{entropy:sample.entropy,mean:sample.mean,stddev:sample.stddev,ones:sample.ones,zeros:sample.zeros,bitOnes:Array.from(sample.bitOnes)},
             meter:{...meter.snapshot(now),scope:"source-session",measuredAt:recordedAt},frozen:workspace.frozen});
         if(records.length>50)records.shift();renderRecords();
