@@ -21,7 +21,7 @@ func TestEmbeddedWebShowcase(t *testing.T) {
 		"/entropy-display-worker.js", "/worker.js", "/analysis-math.js", "/analysis-plots.js", "/analysis-workspace.js", "/lab-samples.js", "/lab-adapters.js", "/lab-registration.js", "/source-lab.js", "/stream-analysis.js", "/stream-entropy-alert.js", "/file-upload.js", "/status-dashboard.js", "/status-kpis.js", "/status-metrics.js", "/gallery.js",
 		"/structure-math.js", "/structure-plots.js", "/audio-analysis.js", "/audio-plots.js", "/diagnostic-workspace.js",
 		"/graph-palette.js", "/i18n.js",
-		"/api-randomness.html", "/randomness-lab.css", "/randomness-lab.js", "/randomness-capture.js",
+		"/api-randomness.html", "/randomness-lab.css", "/randomness-lab.js", "/randomness-capture.js", "/lab-comparison.js",
 		"/locales/en.json", "/locales/fr.json", "/locales/de.json", "/locales/es.json", "/locales/cs.json",
 		"/locales/ru.json", "/locales/pl.json", "/locales/el.json", "/locales/it.json",
 		"/api-bytes.html", "/api-colors.html", "/api-words.html",

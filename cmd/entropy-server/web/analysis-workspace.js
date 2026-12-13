@@ -9,7 +9,8 @@
         else element.textContent = tr(message, params);
     }
     window.EntropyWorkspace = function createWorkspace({kind, describe, onAnalyzed = () => {},
-        onRender = () => {}, onError, onSelectionChange, onSampleNeeded = () => false}) {
+        onRender = () => {}, onError, onSelectionChange, onSampleNeeded = () => false,
+        isFile = () => kind === "file"}) {
         const $ = id => document.getElementById(id);
         const analysis = window.EntropyAnalysis, plots = window.EntropyPlots;
         const history = new analysis.WaterfallHistory(), average = new analysis.PowerAverage();
@@ -18,7 +19,8 @@
         let epoch = 0, paused = kind === "file", last = null, displayFFT = null, traceGeometry = null;
         let markers = [], cursor = 0;
         let fftScale = {min: 0, max: .5, floor: -60, ceiling: 50};
-        const diagnostics = window.EntropyDiagnostics({kind, requestAnalysis: reanalyze, redraw});
+        const diagnostics = window.EntropyDiagnostics({kind, isFile, requestAnalysis: reanalyze, redraw});
+        const comparison = window.EntropyLabComparison?.({redraw, text});
         function fftOptions() {
             return {size: $("fft-size").value === "auto" ? "auto" : Number($("fft-size").value),
                 window: $("fft-window").value, removeMean: $("fft-demean").checked};
@@ -38,7 +40,7 @@
                 scheduled = false;
                 if (suspended || destroyed) return;
                 if (pending && pending.epoch === epoch && (kind === "file" || !paused || pending.reanalysis)) {
-                    if (kind === "file" && last?.offset !== pending.offset) clearMarkers();
+                    if (isFile() && last?.offset !== pending.offset) clearMarkers();
                     last = pending;
                     diagnostics.accept(last);
                     const bytes = new Uint8Array(last.buffer);
@@ -48,7 +50,7 @@
                             average.reset();
                             displayFFT = {...last.fft, averages: 1};
                         } else {
-                            const key = `${kind === "file" ? "file" : last.offset}:${last.analyzedBytes}:${JSON.stringify(last.fftOptions)}`;
+                            const key = `${isFile() ? "file" : last.offset}:${last.analyzedBytes}:${JSON.stringify(last.fftOptions)}`;
                             displayFFT = average.add(last.fft, Number($("fft-average").value), key);
                         }
                     } else { average.reset(); displayFFT = null; }
@@ -71,7 +73,7 @@
             $("trace-start-value").textContent = Number($("trace-start").value).toLocaleString();
             $("trace-cursor").max = length - 1;
             cursor = Math.min(cursor, length - 1);
-            return {span, start: Number($("trace-start").value), offset: last?.offset || 0, style: $("trace-style").value, source: kind};
+            return {span, start: Number($("trace-start").value), offset: last?.offset || 0, style: $("trace-style").value, source: isFile() ? "file" : kind};
         }
         function readCursor() {
             if (!last) return;
@@ -91,6 +93,7 @@
         }
         function draw() {
             const trace = traceSettings();
+            const reference = comparison?.draw(last);
             if (!last) {
                 window.EntropyShannonAlert.update(null);
                 text($("byte-statistics"), "Mean / standard deviation / range: —");
@@ -98,7 +101,7 @@
                 text($("trace-reading"), "Byte: —");
                 text($("trace-info"), "Awaiting selected bytes.");
                 text($("fftvalue"), "Awaiting FFT input.");
-                text($("waterfall-info"), kind === "file" ? "0 / 240 file windows" : "0 / 240 selected frames");
+                text($("waterfall-info"), isFile() ? "0 / 240 file windows" : "0 / 240 selected frames");
                 $("bit-rates").dataset.state = "waiting";
                 for (let bit = 0; bit < 8; bit++) $("rate-" + bit).textContent = "—";
                 for (const id of ["histogram", "wave", "fft", "mosaic", "pie"]) plots.empty($(id), "Awaiting selected bytes");
@@ -118,13 +121,13 @@
                 $("bit-" + bit).value = rate;
                 $("rate-" + bit).textContent = rate.toFixed(3) + "%";
             }
-            const clipped = plots.histogram($("histogram"), last, {unit: $("histogram-unit").value, scale: $("histogram-scale").value});
+            const clipped = plots.histogram($("histogram"), last, {unit: $("histogram-unit").value, scale: $("histogram-scale").value}, reference);
             text($("histogram-info"), "Uniform reference: 0.390625% ({count} counts). {clipping}", {count: (bytes.length / 256).toFixed(2), clipping: clipped ? tr("{count} clipped bars.", {count: clipped}) : tr("No clipped bars.")});
-            traceGeometry = plots.trace($("wave"), bytes, trace);
+            traceGeometry = plots.trace($("wave"), bytes, trace, reference);
             text($("trace-info"), "Offsets {start}–{end} · {style} · dashed centre: 127.5", {start: last.offset + traceGeometry.start, end: last.offset + traceGeometry.end - 1, style: traceGeometry.envelope ? tr("min/max envelope per display column") : tr("{style} · individual bytes", {style: tr(trace.style)})});
             readCursor(); drawMarkers();
-            plots.spectrum($("fft"), displayFFT, fftScale);
-            if (displayFFT) text($("fftvalue"), kind === "file" ? "{size} points · Δf {binWidth} cycles/byte · {window} · {averages} window(s) · input mean {mean}" :
+            plots.spectrum($("fft"), displayFFT, fftScale, reference);
+            if (displayFFT) text($("fftvalue"), isFile() ? "{size} points · Δf {binWidth} cycles/byte · {window} · {averages} window(s) · input mean {mean}" :
                 "{size} points · Δf {binWidth} cycles/byte · {window} · {averages} frame(s) · input mean {mean}", {
                     size: displayFFT.size.toLocaleString(), binWidth: displayFFT.binWidth.toPrecision(4), window: displayFFT.window,
                     averages: displayFFT.averages, mean: displayFFT.mean.toFixed(3)});
@@ -134,8 +137,8 @@
             const requestedBytes = $("waterfall-bytes").value;
             const view = plots.waterfall($("mosaic"), history.rows, {mode, bit: Number($("waterfall-bit").value),
                 rowBytes: requestedBytes === "auto" ? "auto" : Number(requestedBytes),
-                historyRows: Number($("waterfall-rows").value), offset: last.offset, source: kind});
-            text($("waterfall-info"), kind === "file" ? "{rows} / {capacity} file windows · showing latest {shown} · {bytes} bytes/row · newest at top · {mode}" :
+                historyRows: Number($("waterfall-rows").value), offset: last.offset, source: trace.source});
+            text($("waterfall-info"), isFile() ? "{rows} / {capacity} file windows · showing latest {shown} · {bytes} bytes/row · newest at top · {mode}" :
                 "{rows} / {capacity} selected frames · showing latest {shown} · {bytes} bytes/row · newest at top · {mode}", {
                     rows: history.rows.length, capacity: history.capacity, shown: view?.shownRows || 0, bytes: view?.rowBytes || 0,
                     mode: mode === "rgb" ? tr("RGB triplets") : mode === "vivid" ? tr("hue 0–255: red → green → blue → red") : mode === "gray" ? tr("0 = black, 255 = white") : tr("bit {bit}: 0 = black, 1 = white", {bit: $("waterfall-bit").value})});
@@ -223,6 +226,7 @@
         }
         function clear(message = "Awaiting selected bytes.") {
             invalidate(); needsReanalysis = false; history.clear(); diagnostics.clear(); last = null; displayFFT = null; traceGeometry = null;
+            comparison?.clearCurrent();
             clearMarkers();
             text($("sample-info"), message);
             redraw();
@@ -255,6 +259,7 @@
             },
             destroy() {
                 api.suspend(); destroyed = true;
+                comparison?.destroy();
                 window.removeEventListener("entropythemechange", redraw);
                 window.removeEventListener("entropygraphpalettechange", redraw);
                 window.removeEventListener("entropylanguagechange", redraw);

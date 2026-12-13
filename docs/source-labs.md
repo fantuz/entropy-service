@@ -43,8 +43,15 @@ download button saves only the selected window as raw bytes.
 | Input | Compact lab | Source Lab |
 | --- | --- | --- |
 | Audio | Unsigned 8-bit mono PCM at the displayed sample rate | PCM16LE with channel selection |
-| Camera | Square grayscale crop, one byte per pixel | RGB8 or RGBA8 prefix |
-| File | Previous and next slices, no whole-file size check | Sequential slices of files up to 32 MiB |
+| Camera | Centered square crop in grayscale, RGB8 or RGBA8 | RGB8 or RGBA8 prefix at a selected resolution |
+| File | Previous and next slices | Previous, next, jump to page or continuous playback |
+
+In **Media**, choose **Camera format** before starting **Camera** or
+**Both**. Grayscale is the default. RGB8 stores red, green and blue bytes
+in that order. A 1 KiB window contains 341 full RGB pixels and the red
+byte of the next pixel. The download includes that byte and the preview
+shows only complete pixels. RGBA8 adds an alpha byte, usually 255, which
+can create a histogram peak and reduce measured entropy.
 
 The formats change the byte distribution. Compare readings from the same
 format. For serial devices, network cameras, transforms, larger sample
@@ -78,7 +85,7 @@ same source files.
 | Counter | Continuing 0…255 sequence | Deterministic control: flat byte histogram and Shannon eight do not establish unpredictability. |
 | Constant | User-selected value 0…255 | Tests bias, extreme bit proportions and histogram clipping. |
 | Hex pattern | Repeating 1–512-byte pattern | Whitespace-separated complete hex byte pairs, e.g. `00 ff 3a`. |
-| Local file | Successive local slices up to 8 MiB | No upload; maximum file size 32 MiB. Stops at EOF. Use the file lab for detailed seeking. |
+| Local file | Local pages up to 8 MiB each | The browser reads slices on demand. No upload or whole-file size check. |
 | Camera | RGB8 or RGBA8 row-major prefix at 160×120, 320×240 or 640×480 | Explicit permission, HTTPS/localhost; browser-processed/resampled frames. RGBA includes alpha. Actual camera dimensions/rate appear in metadata. |
 | Camera + microphone | Camera pixels and PCM16LE sampled separately on the same timer | One local device session. **Inspect** selects which input feeds the analysis workspace and downloads. |
 | Microphone; Line-in / external audio | PCM16LE prefix from an explicitly selected channel or mono mix | Permission, HTTPS/localhost and Web Audio. Input, channel, sample rate and signal level are shown. Windows can overlap; browser/driver processing can apply. |
@@ -94,6 +101,39 @@ monitoring uses a muted output path, without playing captured audio. Upstream
 WebSocket connection setup is canceled on Stop, browser disconnect or server
 shutdown, including a peer that accepts TCP/TLS but never completes its HTTP
 upgrade; established streams retain their configured deadlines and size limits.
+
+### Compare windows in Source Lab
+
+Choose **Counter 0…255** and **Sample once**, then **Pin current window**.
+Switch to another source or file page. The pinned window stays fixed while
+new samples arrive. The trace, histogram and spectrum use long dashes for
+the reference. The trace aligns the starts of the two windows. Use histogram
+percentages to compare windows of different lengths. The spectrum needs
+enough bytes for an FFT in each window.
+
+You can also choose **Web Crypto** or **Counter 0…255** as the reference.
+The lab generates one window at the current analysis length. **New reference**
+replaces the Web Crypto sample. **Off** discards the reference.
+
+Use **Bit plane** to inspect bit 0 (least significant) through bit 7 (most
+significant) in both maps. White represents a set bit. The caption gives
+the percentage of ones. This display setting leaves the analyzed bytes,
+measurements and downloads unchanged. The scrolling waterfall has its own
+bit selector.
+
+### Page through a local file in Source Lab
+
+Choose **Local file** and set **Sample bytes** to the page size. Use
+**Previous page**, **Next page** or enter a page number starting at 1 and
+press Enter. **Start** reads successive pages at the selected cadence. It
+stops at the end of the file. Press **Start** again to replay from page 1.
+
+The analysis offset is relative to the selected page. The window cap
+(up to 1 MiB) limits what is analyzed and downloaded. The plot and download
+name use absolute file offsets, with the end offset excluded. A short final
+page works with original bytes or the LSB transform. XOR needs two equal
+pages and uses the preceding page as its baseline. Starting XOR on page 1
+therefore gives the first result on page 2.
 
 ### Compare a camera and microphone
 

@@ -100,14 +100,33 @@
             },error);
         }
         if(kind==="file") {
-            if(!options.file?.size||options.file.size>32*1024*1024)throw new Error("Choose a nonempty local file up to 32 MiB");
-            let offset=0;ready();
-            return periodic(signal,refresh,async()=>{
-                const start=offset;
-                const bytes=new Uint8Array(await options.file.slice(start,Math.min(options.file.size,start+size)).arrayBuffer());
+            const {file,fileOffset=0}=options;
+            if(!Number.isSafeInteger(file?.size)||file.size<=0)throw new Error("Choose a nonempty local file");
+            if(!Number.isSafeInteger(size)||size<1||size>Math.min(helpers.MAX_BYTES,options.maxBytes??helpers.MAX_BYTES))
+                throw new Error("Source sample exceeds the configured lab byte limit (at most 8 MiB)");
+            if(!Number.isSafeInteger(fileOffset)||fileOffset<0||fileOffset>=file.size||fileOffset%size)
+                throw new Error("Start byte must be within the represented sample");
+            // A seek into an XOR stream starts with its immediately preceding
+            // page, never a sample retained from an earlier seek or file.
+            const xor=options.transform==="xor";
+            let offset=xor&&fileOffset>0?fileOffset-size:fileOffset;
+            let prime=xor&&(fileOffset>0||options.single);
+            async function readPage(){
+                const start=offset,limit=Math.min(file.size,start+size);
+                let buffer;
+                try{buffer=await file.slice(start,limit).arrayBuffer();}
+                catch(_){throw new Error("The file could not be read. Choose it again.");}
+                // A new seek can replace this source while the read is pending.
                 if(signal.aborted)return;
-                offset+=bytes.length;emit(bytes,`Local file bytes [${start}, ${offset}) · ${options.file.name}`);
-                if(offset>=options.file.size)end("File reached EOF");
+                if(buffer.byteLength!==limit-start)throw new Error("The file could not be read. Choose it again.");
+                offset=limit;
+                emit(new Uint8Array(buffer),t("Local file bytes [{start}, {end}) · {name}",{start,end:limit,name:file.name}),undefined,undefined,start);
+                if(!signal.aborted&&offset===file.size)end("File reached EOF");
+            }
+            ready();
+            return periodic(signal,refresh,async()=>{
+                await readPage();
+                if(prime&&!signal.aborted&&offset<file.size){prime=false;await readPage();}
             },error);
         }
         if(kind==="http") {

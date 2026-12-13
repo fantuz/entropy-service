@@ -7,7 +7,7 @@
     function updatePalette() {
         const style = getComputedStyle(document.documentElement);
         const value = name => (style.getPropertyValue(name) || "").trim();
-        color = {grid: value("--border"), text: value("--muted"), green: value("--plot-primary") || value("--green"),
+        color = {grid: value("--border"), text: value("--muted"), surface: value("--surface"), green: value("--plot-primary") || value("--green"),
             cyan: value("--plot-secondary") || value("--cyan"), warn: value("--plot-reference") || value("--warn"),
             zero: value("--plot-zero"), one: value("--plot-one"), outline: value("--plot-outline") || value("--text")};
     }
@@ -49,11 +49,26 @@
         ctx.fillStyle = color.text; ctx.textAlign = "center";
         ctx.fillText(tr(message), width / 2, height / 2, Math.max(1, width - 12));
     }
-    function histogram(canvas, data, {unit = "percent", scale = "detail"} = {}) {
+    function strokeReference(ctx) {
+        ctx.save();
+        ctx.setLineDash([8, 5]);
+        ctx.lineJoin = "round";
+        // Outline the dashes against filled bars and coincident monochrome traces.
+        ctx.strokeStyle = color.surface; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.strokeStyle = color.outline; ctx.lineWidth = 1.75; ctx.stroke();
+        ctx.restore();
+    }
+    function histogram(canvas, data, {unit = "percent", scale = "detail"} = {}, reference) {
         const total = data.analyzedBytes;
         const percent = unit === "percent", factor = percent ? 100 / total : 1;
-        const maximum = scale === "full" ? total : scale === "detail" ? total / 100 : Math.max(...data.histogram, total / 256) * 1.1;
-        const p = axes(canvas, {xmin: 0, xmax: 255, ymin: 0, ymax: maximum * factor,
+        const otherTotal = reference?.bytes?.length, other = otherTotal && reference.histogram;
+        const otherFactor = other && percent ? 100 / otherTotal : 1;
+        // Share one scale in display units, normalizing each distribution independently.
+        function limit(bins, length) {
+            return scale === "full" ? length : scale === "detail" ? length / 100 : Math.max(...bins, length / 256) * 1.1;
+        }
+        const maximum = Math.max(limit(data.histogram, total) * factor, other ? limit(other, otherTotal) * otherFactor : 0);
+        const p = axes(canvas, {xmin: 0, xmax: 255, ymin: 0, ymax: maximum,
             xlabel: "Byte value (0–255)", ylabel: percent ? "Frequency (%)" : "Count",
             yformat: value => percent ? value.toFixed(value < 2 ? 2 : 0) : String(Math.round(value))});
         const {ctx, left, right, bottom, top} = p;
@@ -61,18 +76,27 @@
         ctx.fillStyle = color.cyan;
         let clipped = 0;
         for (let i = 0; i < 256; i++) {
-            const value = data.histogram[i];
-            const y = p.y(Math.min(value, maximum) * factor);
+            const value = data.histogram[i] * factor;
+            const y = p.y(Math.min(value, maximum));
             ctx.fillRect(left + i * barWidth, y, Math.max(.4, barWidth - .15), bottom - y);
             if (value > maximum) { clipped++; ctx.fillStyle = color.warn; ctx.fillRect(left + i * barWidth, top, Math.max(1, barWidth), 4); ctx.fillStyle = color.cyan; }
         }
         ctx.strokeStyle = color.warn; ctx.setLineDash([4, 3]);
         ctx.beginPath(); ctx.moveTo(left, p.y(total / 256 * factor)); ctx.lineTo(right, p.y(total / 256 * factor)); ctx.stroke(); ctx.setLineDash([]);
+        if (other) {
+            ctx.beginPath();
+            for (let i = 0; i < 256; i++) {
+                const x = left + (i + .5) * barWidth, y = p.y(Math.min(other[i] * otherFactor, maximum));
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            strokeReference(ctx);
+        }
         return clipped;
     }
-    function trace(canvas, bytes, {start = 0, span = 1024, offset = 0, style = "line", source = "stream"} = {}) {
+    function trace(canvas, bytes, {start = 0, span = 1024, offset = 0, style = "line", source = "stream"} = {}, reference) {
         start = Math.max(0, Math.min(start, bytes.length - 1));
         const end = Math.min(bytes.length, start + span), sample = bytes.subarray(start, end);
+        const other = reference?.bytes?.subarray(start, end);
         const p = axes(canvas, {xmin: offset + start, xmax: offset + Math.max(start + 1, end - 1),
             ymin: 0, ymax: 255, xlabel: source === "file" ? "Byte offset in file" : "Byte offset in frame", ylabel: "Byte value"});
         const {ctx, left, right} = p;
@@ -81,39 +105,60 @@
         ctx.strokeStyle = color.green; ctx.fillStyle = color.green; ctx.lineWidth = 1.2;
         if (sample.length > right - left) {
             const columns = EntropyAnalysis.envelope(sample, right - left);
+            const columnX = i => left + (i + .5) / columns.length * (right - left);
             ctx.beginPath();
             columns.forEach((column, i) => {
-                const x = left + (i + .5) / columns.length * (right - left);
+                const x = columnX(i);
                 ctx.moveTo(x, p.y(column.min)); ctx.lineTo(x, p.y(column.max) - .5);
             });
             ctx.stroke();
+            if (other?.length) {
+                // Follow both envelope edges. Reuse the live column boundaries so a
+                // shorter sample stops in its actual column, even midway through it.
+                const bounds = [];
+                for (const {start, end} of columns) {
+                    if (start >= other.length) break;
+                    let min = 255, max = 0;
+                    for (let i = start; i < Math.min(end, other.length); i++) {
+                        min = Math.min(min, other[i]); max = Math.max(max, other[i]);
+                    }
+                    bounds.push({min, max});
+                }
+                ctx.beginPath();
+                for (const edge of ["min", "max"]) {
+                    ctx.moveTo(columnX(0), p.y(bounds[0][edge]));
+                    for (let i = 1; i < bounds.length; i++) ctx.lineTo(columnX(i), p.y(bounds[i][edge]));
+                    if (bounds.length === 1) ctx.lineTo(columnX(0) + 2, p.y(bounds[0][edge]));
+                }
+                strokeReference(ctx);
+            }
         } else {
-            ctx.beginPath();
-            sample.forEach((value, i) => {
-                const x = p.x(offset + start + i), y = p.y(value);
-                if (style === "dots") ctx.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
-                else if (i === 0) ctx.moveTo(x, y);
-                else { if (style === "steps") ctx.lineTo(x, p.y(sample[i - 1])); ctx.lineTo(x, y); }
-            });
+            function path(values, dots) {
+                ctx.beginPath();
+                values.forEach((value, i) => {
+                    const x = p.x(offset + start + i), y = p.y(value);
+                    if (dots) ctx.fillRect(x - 1.6, y - 1.6, 3.2, 3.2);
+                    else if (i === 0) ctx.moveTo(x, y);
+                    else { if (style === "steps") ctx.lineTo(x, p.y(values[i - 1])); ctx.lineTo(x, y); }
+                });
+            }
+            path(sample, style === "dots");
             if (sample.length === 1) ctx.fillRect(p.x(offset + start) - 2, p.y(sample[0]) - 2, 4, 4);
             ctx.stroke();
+            if (other?.length) {
+                path(other, false);
+                if (other.length === 1) ctx.lineTo(left + 4, p.y(other[0]));
+                strokeReference(ctx);
+            }
         }
         return {...p, start, end, envelope: sample.length > right - left};
     }
-    function spectrum(canvas, fft, {min = 0, max = .5, floor = -60, ceiling = 50} = {}) {
-        if (!fft) { empty(canvas, "Not enough bytes for this FFT size"); return; }
-        const p = axes(canvas, {xmin: min, xmax: max, ymin: floor, ymax: ceiling,
-            xlabel: "Frequency (cycles/byte)", ylabel: "PSD (dB re FS²/(cycles/byte))", xformat: n => n.toFixed(3)});
-        const {ctx, left, right, top, bottom} = p;
+    function spectrumPath(p, fft, min, max, floor) {
+        const {ctx, left, right, bottom} = p;
         const first = Math.ceil(min * fft.size), last = Math.floor(max * fft.size);
-        if (first > last) {
-            ctx.fillStyle = color.text; ctx.textAlign = "center";
-            ctx.fillText(tr("No FFT bin in this range"), (left + right) / 2, (top + bottom) / 2, Math.max(1, right - left));
-            return;
-        }
+        if (first > last) return false;
         const columns = Math.max(1, Math.min(last - first + 1, Math.floor(right - left)));
-        ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
-        ctx.strokeStyle = color.green; ctx.lineWidth = 1.2; ctx.beginPath();
+        ctx.beginPath();
         for (let column = 0; column < columns; column++) {
             const start = first + Math.floor(column * (last - first + 1) / columns);
             const end = first + Math.floor((column + 1) * (last - first + 1) / columns);
@@ -124,7 +169,26 @@
             if (column === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
             if (columns === 1) { ctx.moveTo(x, bottom); ctx.lineTo(x, y); }
         }
-        ctx.stroke(); ctx.restore();
+        return true;
+    }
+    function spectrum(canvas, fft, {min = 0, max = .5, floor = -60, ceiling = 50} = {}, reference) {
+        if (!fft) { empty(canvas, "Not enough bytes for this FFT size"); return; }
+        const p = axes(canvas, {xmin: min, xmax: max, ymin: floor, ymax: ceiling,
+            xlabel: "Frequency (cycles/byte)", ylabel: "PSD (dB re FS²/(cycles/byte))", xformat: n => n.toFixed(3)});
+        const {ctx, left, right, top, bottom} = p;
+        ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+        if (!spectrumPath(p, fft, min, max, floor)) {
+            ctx.restore();
+            ctx.fillStyle = color.text; ctx.textAlign = "center";
+            ctx.fillText(tr("No FFT bin in this range"), (left + right) / 2, (top + bottom) / 2, Math.max(1, right - left));
+            return;
+        }
+        ctx.strokeStyle = color.green; ctx.lineWidth = 1.2; ctx.stroke();
+        // Auto FFT sizes may differ. Map each set of bins into the same frequency range.
+        const other = reference?.fft;
+        if (other && other.window === fft.window && other.removeMean === fft.removeMean &&
+            spectrumPath(p, other, min, max, floor)) strokeReference(ctx);
+        ctx.restore();
     }
     function balance(canvas, zeros, ones) {
         const {ctx, width, height} = prepare(canvas), total = zeros + ones;

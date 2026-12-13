@@ -168,7 +168,7 @@ function controls(){
   $('devices').hidden=source!=='media';
   if(source!=='media'){
     session=null;$('size').disabled=false;
-    $('save').title='Download sample as binary';
+    downloadLabel('Download sample as binary');
     for(const id of ['sound','picture','trend'])$(id).getContext('2d').clearRect(0,0,$(id).width,$(id).height);
   }
   $('runLabel').textContent=source==='crypto'?'New sample':'New reference';
@@ -207,8 +207,55 @@ async function sample(kind=source,file=localFile,start=0){
 let active=null, session=null, selected='audio';
 const stopTracks=stream=>stream?.getTracks().forEach(t=>t.stop());
 const mediaKeys=['audio','video'];
+
+// A window is always n bytes, independent of the pixel format. Take a
+// row-major prefix of the smallest centered square that can supply it.
+function cameraWindow(n,mode){
+  const channels={gray:1,rgb:3,rgba:4}[mode];
+  const label={gray:'Grayscale',rgb:'RGB8',rgba:'RGBA8'}[mode];
+  const side=Math.ceil(Math.sqrt(n/channels)),pixels=Math.floor(n/channels);
+  const tail='RGBA'.slice(0,n%channels);
+  const crop=side+' × '+side;
+  const details=mode==='gray'?'One brightness byte per pixel.':
+    mode==='rgba'?'R, G, B, A per pixel. Alpha is usually 255 and affects entropy.':
+    format(pixels)+' complete RGB pixels'+(tail?' + next '+tail:'')+'. Only complete pixels appear in the preview.';
+  return {n,channels,label,side,pixels,crop,
+    description:label+' · '+crop+' centered crop · '+format(n)+' bytes. '+details};
+}
+function cameraBytes(rgba,spec){
+  const bytes=new Uint8Array(spec.n);
+  if(spec.channels===4)bytes.set(rgba.subarray(0,bytes.length));
+  else if(spec.channels===3){
+    for(let i=0;i<bytes.length;i++)bytes[i]=rgba[Math.floor(i/3)*4+i%3];
+  }else{
+    for(let i=0;i<bytes.length;i++)bytes[i]=Math.round((77*rgba[4*i]+150*rgba[4*i+1]+29*rgba[4*i+2])/256);
+  }
+  return bytes;
+}
+function cameraPreview(ctx,bytes,spec){
+  // ImageData starts transparent. Incomplete and unsampled pixels stay blank.
+  const image=ctx.createImageData(spec.side,spec.side);
+  for(let i=0;i<spec.pixels;i++){
+    const src=i*spec.channels,dst=i*4;
+    image.data[dst]=bytes[src];
+    image.data[dst+1]=spec.channels===1?bytes[src]:bytes[src+1];
+    image.data[dst+2]=spec.channels===1?bytes[src]:bytes[src+2];
+    image.data[dst+3]=spec.channels===4?bytes[src+3]:255;
+  }
+  ctx.putImageData(image,0,0);
+}
+function downloadLabel(label){
+  $('save').title=label;
+  $('save').setAttribute('aria-label',label);
+}
+function describeMedia(){
+  const n=Number($('size').value);
+  $('cameraHint').textContent=cameraWindow(n,$('cameraFormat').value).description;
+  $('captureText').textContent='Microphone · '+format(n)+' mono samples (about '+(n/48000).toFixed(2)+' s at 48 kHz).';
+}
+$('cameraFormat').onchange=describeMedia;
 function pendingUI(wait){
-  for(const id of ['mic','camera','both','live','single'])$(id).disabled=wait;
+  for(const id of ['mic','camera','both','live','single','cameraFormat'])$(id).disabled=wait;
 }
 function finishCapture(message=''){
   const job=active;
@@ -236,8 +283,7 @@ function showMedia(){
   if(!navigator.mediaDevices?.getUserMedia){
     $('msg').textContent='Media input requires HTTPS, browser support and an available device.';return;
   }
-  const n=Number($('size').value), w=Math.sqrt(n);
-  $('captureText').textContent='Each window contains '+format(n)+' mono audio samples (about '+(n/48000).toFixed(2)+' s at 48 kHz) or a centered '+w+' × '+w+' grayscale image.';
+  describeMedia();
   $('progress').textContent='';
   $('media').showModal();
 }
@@ -267,20 +313,16 @@ function deviceControls(){
     el.disabled=session.keys.length===1;
     el.setAttribute('aria-pressed',key===selected);
   }
-  const details=selected==='audio'?'8-bit mono PCM · '+format(session.hz)+' Hz':'Grayscale · centered crop';
-  $('captureInfo').textContent=details+(session.keys.length===2?' · Select a device to inspect its window.':'')+(live?' · Stop to freeze the latest sample.':' · Devices off.');
-  $('save').title='Download the current '+(selected==='audio'?'microphone':'camera')+' window as binary';
+  const details=selected==='audio'?'8-bit mono PCM · '+format(session.hz)+' Hz.':session.camera.description;
+  $('captureInfo').textContent=details+(session.keys.length===2?' Select a device to inspect its window.':'')+(live?' Stop to freeze the latest sample.':' Devices off.');
+  downloadLabel('Download the current '+(selected==='audio'?'microphone':session.camera.label+' camera')+' window as binary');
 }
 function putPreview(key,data){
   const canvas=$(key==='audio'?'sound':'picture'),ctx=canvas.getContext('2d'),a=data.latest.bytes;
   if(key==='video'){
-    const w=Math.sqrt(a.length);
-    if(canvas.width!==w)canvas.width=canvas.height=w;
-    const im=ctx.createImageData(w,w);
-    for(let j=0;j<a.length;j++){
-      im.data[4*j]=im.data[4*j+1]=im.data[4*j+2]=a[j];im.data[4*j+3]=255;
-    }
-    ctx.putImageData(im,0,0);
+    const {side}=session.camera;
+    if(canvas.width!==side)canvas.width=canvas.height=side;
+    cameraPreview(ctx,a,session.camera);
     $('frames').textContent=format(data.count)+(data.count===1?' frame':' frames');
   }else{
     ctx.clearRect(0,0,120,120);ctx.fillStyle='#62ebc3';
@@ -334,8 +376,8 @@ function receive(job,key,bytes){
     clearTimeout(job.timeout);
     source='media';localFile=null;session=job;
     reference=inspect(cryptoBytes(job.n));current=data.latest;
-    $('audioFormat').textContent=(job.hz/1000)+' kHz · mono';
-    $('videoFormat').textContent=job.w+' × '+job.w+' px';
+    $('audioFormat').textContent=job.hz?(job.hz/1000)+' kHz · mono':'';
+    $('videoFormat').textContent=job.camera?job.camera.label+' · '+job.camera.crop+' crop':'';
     for(const k of mediaKeys){
       if(job.keys.includes(k))putPreview(k,job.data[k]);
       else{
@@ -354,7 +396,7 @@ function receive(job,key,bytes){
   $('elapsed').textContent=String(Math.floor(secs/60)).padStart(2,'0')+':'+String(secs%60).padStart(2,'0');
 }
 function readCamera(job,stream){
-  const video=job.video=document.createElement('video'),w=job.w;
+  const video=job.video=document.createElement('video'),w=job.camera.side;
   video.muted=true;video.playsInline=true;video.srcObject=stream;
   const frame=document.createElement('canvas');frame.width=frame.height=w;
   const ctx=frame.getContext('2d',{willReadFrequently:true});
@@ -364,9 +406,7 @@ function readCamera(job,stream){
       const side=Math.min(video.videoWidth,video.videoHeight);
       if(side>0&&video.readyState>=2&&performance.now()-job.data.video.time>=Number($('rate').value)-5){
         ctx.drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,w,w);
-        const rgb=ctx.getImageData(0,0,w,w).data,bytes=new Uint8Array(job.n);
-        for(let i=0;i<job.n;i++)bytes[i]=Math.round((77*rgb[4*i]+150*rgb[4*i+1]+29*rgb[4*i+2])/256);
-        receive(job,'video',bytes);
+        receive(job,'video',cameraBytes(ctx.getImageData(0,0,w,w).data,job.camera));
       }
       if(active!==job||(!job.live&&job.data.video.latest))return;
       if(video.requestVideoFrameCallback)job.frameId=video.requestVideoFrameCallback(tick);
@@ -414,7 +454,8 @@ async function capture(kind){
   if(active)return;
   const n=Number($('size').value),keys=kind==='both'?mediaKeys:[kind],data={};
   for(const k of keys)data[k]={time:-Infinity,count:0,history:[]};
-  const job=active={keys,data,n,w:Math.sqrt(n),live:$('live').checked};
+  const camera=keys.includes('video')?cameraWindow(n,$('cameraFormat').value):null;
+  const job=active={keys,data,n,camera,live:$('live').checked};
   ++revision;
   $('msg').textContent='';
   $('progress').textContent='Waiting for device permission…';
@@ -487,7 +528,12 @@ for(const mode of ['hist','fft'])$(mode).onclick=()=>{
 $('save').onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([current.bytes],{type:'application/octet-stream'}));
-  link.download='entropy-'+(source==='media'?names.media.toLowerCase():source)+'-'+current.bytes.length+'.bin';link.click();
+  let name=source==='media'?names.media.toLowerCase():source;
+  if(source==='media'&&selected==='video'){
+    const {label,side}=session.camera;
+    name+='-'+label.toLowerCase()+'-'+side+'x'+side;
+  }
+  link.download='entropy-'+name+'-'+current.bytes.length+'.bin';link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 };
 new ResizeObserver(draw).observe(document.querySelector('.workspace'));

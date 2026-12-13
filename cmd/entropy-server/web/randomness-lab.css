@@ -135,6 +135,10 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 .mediaModes{display:flex;gap:6px;margin:16px 0}
 .mediaModes label{display:flex;align-items:center;gap:6px;padding:9px 10px;flex:1;background:#0d1317;border-radius:7px;font-size:14px;cursor:pointer}
 .mediaModes input{margin:0;accent-color:var(--green)}
+.cameraField{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:14px;font-weight:600}
+.cameraField select{flex:1;max-width:58%;min-width:112px}
+#cameraHint{margin-top:8px;color:var(--text)}
+#picture{image-rendering:pixelated}
 dialog .actions button{flex:auto}
 dialog #cancel{background:none;border-color:transparent;color:#c6d7dd}
 #progress:empty{display:none}
@@ -175,6 +179,13 @@ dialog #cancel{background:none;border-color:transparent;color:#c6d7dd}
 #stop{order:1}
 dialog{padding:18px}
 .mediaModes label{padding:9px 5px;font-size:13px}
+}
+@media(max-width:450px){
+dialog{padding:15px}
+dialog .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+dialog #cancel{margin:0}
+dialog p{font-size:13px}
+.mediaModes{margin:12px 0}
 }
 
 /* Embedded service only. Keep plot backgrounds dark for the fixed canvas palette. */

@@ -7,8 +7,40 @@ const root=new URL("../cmd/entropy-server/web/",import.meta.url);
 
 // Pin the reviewed standalone release without keeping a second HTML copy.
 assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
-    "cc29b9e011f230416bb944def48cb105fd6aeab39dc1572b94e71d655221a861",
+    "93f4e66a3c971adf265bab0e9b7387e7dcab3fbf3156e37572daa355d8148e6b",
     "Check the compact lab export against the intended Pages release");
+
+// Run the compact lab's pure sampling functions before its first DOM binding.
+const compact={};
+const script=readFileSync(new URL("randomness-lab.js",root),"utf8");
+vm.runInNewContext(script.split("$('cameraFormat').onchange")[0],compact);
+for(const size of [1024,4096,16384,65536]){
+    for(const [mode,channels] of [["gray",1],["rgb",3],["rgba",4]]){
+        const spec=compact.cameraWindow(size,mode);
+        assert.equal(spec.side,Math.ceil(Math.sqrt(size/channels)));
+        const rgba=Uint8ClampedArray.from({length:4*spec.side**2},(_,i)=>i%256);
+        const bytes=compact.cameraBytes(rgba,spec);
+        assert.equal(bytes.length,size);
+        let preview;
+        compact.cameraPreview({
+            createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
+            putImageData:image=>{preview=image.data;}
+        },bytes,spec);
+        assert.equal(preview.length,rgba.length);
+        if(mode==="gray"){
+            assert.deepEqual([...bytes.slice(0,3)],[1,5,9]);
+            assert.deepEqual([...preview.slice(0,4)],[1,1,1,255]);
+        }else if(mode==="rgb"){
+            assert.deepEqual([...bytes.slice(0,6)],[0,1,2,4,5,6]);
+            assert.equal(bytes.at(-1),rgba[4*Math.floor(size/3)],"retain the final red byte");
+            assert.deepEqual([...preview.slice(0,8)],[0,1,2,255,4,5,6,255]);
+            assert(preview.subarray(4*Math.floor(size/3)).every(v=>v===0),"no invented RGB pixels");
+        }else{
+            assert.deepEqual([...bytes],[...rgba],"include the original alpha channel");
+            assert.deepEqual(preview,rgba);
+        }
+    }
+}
 
 // Exercise the server worklet independently of the single-file export.
 const windows=[];

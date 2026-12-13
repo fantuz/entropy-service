@@ -111,6 +111,7 @@ jobs:
         run: |
           node scripts/test-structure-math.mjs
           node scripts/test-structure-plots.mjs
+          node scripts/test-analysis-plots.mjs
           node scripts/test-audio-analysis.mjs
           node scripts/test-audio-plots.mjs
           node scripts/test-diagnostic-worker.mjs
@@ -122,6 +123,7 @@ jobs:
       - name: Test experimental lab generators and meters
         run: |
           node scripts/test-lab-samples.mjs
+          node scripts/test-lab-file.mjs
           node scripts/test-lab-audio.mjs
         if: inputs.suite == 'quality'
       - name: Test assisted source configuration
