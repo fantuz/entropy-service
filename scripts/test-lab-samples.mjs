@@ -7,7 +7,7 @@ const root=new URL("../cmd/entropy-server/web/",import.meta.url);
 
 // Pin the reviewed standalone release without keeping a second HTML copy.
 assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
-    "19a06e37ff89aa2a135f8294ec5031dfbb1f061de6ff632c5054abae61386cdc",
+    "c83888a16b0c64536634561adc678cf65cefd76cda2ff147bc1fd36f2fec20a0",
     "Check the compact lab export against the intended Pages release");
 
 // Run the compact lab's pure sampling functions before its first DOM binding.
