@@ -124,6 +124,9 @@ nav{gap:15px;font-size:13px}
 nav a{gap:2px}
 }
 @media(max-width:510px){
+nav{height:auto;padding:10px 0;flex-wrap:wrap;row-gap:4px;justify-content:space-between}
+nav .brand{flex-basis:100%}
+nav a{min-height:32px}
 nav a svg,.actions label,.mode button svg{display:none}
 .mode button{font-size:13px}
 .legend{width:100%}
@@ -209,6 +212,7 @@ dialog p{font-size:13px}
 <nav aria-label="Main">
   <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true" style="stroke-width:3"><path d="M3 15v4M9.5 8v16M16 13v8M22.5 4v23M29 11v7"/></svg>Entropy Service</span>
   <a href="../"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Portfolio</a>
+  <a href="https://github.com/fantuz/entropy-service/releases/latest">Stable releases<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   <a href="https://github.com/fantuz/entropy-service">GitHub<svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
 </nav>
 </header>
