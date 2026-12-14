@@ -20,6 +20,7 @@ nav{height:63px;gap:25px;font-size:14px;color:var(--sub)}
 .brand{margin-right:auto;font-weight:650;font-size:17px;letter-spacing:-.4px;color:var(--text)}
 .brand svg{color:var(--green);width:32px;height:32px}
 nav a svg{width:15px}
+.source svg{width:16px;height:16px;stroke-width:1.8}
 .title{margin:30px 0 23px;justify-content:space-between;flex-wrap:wrap}
 h1,h2,p{margin:0}
 h1{font-size:clamp(32px,4vw,44px);line-height:1.1;font-weight:610;letter-spacing:-.045em}
@@ -123,11 +124,11 @@ nav{gap:15px;font-size:13px}
 .brand{font-size:15px;gap:5px}.brand svg{width:24px}
 nav a{gap:2px}
 }
-@media(max-width:580px){
+@media(max-width:620px){
 nav{height:auto;padding:10px 0;flex-wrap:wrap;row-gap:4px;justify-content:space-between}
 nav .brand{flex-basis:100%}
 nav a{min-height:32px}
-nav a svg{display:none}
+nav a:not(.source) svg{display:none}
 }
 @media(max-width:510px){
 .actions label,.mode button svg{display:none}
@@ -141,6 +142,9 @@ nav a svg{display:none}
 .actions .primary{flex:auto}
 .actions select{padding-left:5px}
 .primary{padding:0 9px;gap:5px}
+}
+@media(max-width:480px){
+.source span span{display:none}
 }
 @media(max-width:375px){
 nav{gap:9px;font-size:12px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
@@ -215,7 +219,7 @@ dialog p{font-size:13px}
 <nav aria-label="Main">
   <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true" style="stroke-width:3"><path d="M3 15v4M9.5 8v16M16 13v8M22.5 4v23M29 11v7"/></svg>Entropy Service</span>
   <a href="../"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Portfolio</a>
-  <a href="https://github.com/fantuz/entropy-service">GitHub<svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  <a class="source" href="https://github.com/fantuz/entropy-service" aria-label="Star on GitHub" title="Open this project on GitHub to star it"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l2.8 5.8 6.4.9-4.6 4.5 1.1 6.4L12 17.5l-5.7 3.1 1.1-6.4-4.6-4.5 6.4-.9Z"/></svg><span>Star<span> on GitHub</span></span></a>
   <a href="https://github.com/fantuz/entropy-service/releases/latest">Stable releases<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
   <a href="https://github.com/fantuz">Follow me<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
 </nav>
