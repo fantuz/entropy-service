@@ -204,6 +204,21 @@ dialog p{font-size:13px}
 .mediaModes{margin:12px 0}
 }
 
+.project-highlights{container-type:inline-size;display:block;margin:0;padding:30px 0 36px;border-top:1px solid var(--line);color:inherit}
+.project-highlights h2{display:flex;align-items:center;gap:11px;margin:0 0 21px;font-size:clamp(23px,2.4vw,32px);font-weight:650;line-height:1.12;letter-spacing:-.045em}
+.project-highlights h2::before{content:"";width:23px;height:6px;background:var(--green);flex:none}
+.project-highlights ul{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px;margin:0;padding:0}
+.project-highlights li{display:block;margin:0;padding:0;min-width:0}
+.project-highlights h3{font-family:inherit;color:inherit;margin:0 0 6px;font-size:17px;font-weight:650;line-height:1.2;letter-spacing:-.025em;text-wrap:balance}
+.project-highlights p{margin:0;max-width:65ch;font-size:15px;line-height:1.45;letter-spacing:-.01em;color:var(--sub);text-wrap:pretty}
+@container (max-width:850px){
+  .project-highlights ul{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (max-width:600px){
+  .project-highlights ul{grid-template-columns:1fr;gap:17px}
+  .project-highlights h3{margin-bottom:3px}
+}
+
 /* Embedded service only. Keep plot backgrounds dark for the fixed canvas palette. */
 body{padding:0;text-align:left}
 h1,h2{font-family:inherit;color:inherit}
