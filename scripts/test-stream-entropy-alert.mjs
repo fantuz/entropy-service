@@ -53,10 +53,10 @@ assert.equal(view.saved.size, 0);
 view.alert.update(0, 4096);
 assert.equal(view.state(), "descriptive");
 assert.match(view.node("entropy-alert-message").textContent, /ALERT DISABLED/);
-assert.equal(view.node("entropy-sample-size").textContent, "Estimate from 4,096 bytes");
+assert.equal(view.node("entropy-sample-size").textContent, `Estimate from ${(4096).toLocaleString()} bytes`);
 assert.equal(view.node("entropy").textContent, "0.000000");
 view.alert.update(7.6, 1024);
-assert.equal(view.node("entropy-sample-size").textContent, "Estimate from 1,024 bytes");
+assert.equal(view.node("entropy-sample-size").textContent, `Estimate from ${(1024).toLocaleString()} bytes`);
 
 // Opting in still requires the user to choose a threshold. A valid edit
 // immediately reevaluates the most recent sample, without requesting a new one.

@@ -29,13 +29,18 @@ function harness({devices = [], permission, resume, failure, silent = false, cha
         createGain() {const gain = {gain: {value: 1}, connect: node => this.connections.push(node)}; this.gain = gain; return gain;}
     }
     const window = {AudioContext: Audio, EntropyLabSamples: {}};
-    vm.runInNewContext(source, {window, navigator, DOMException, AbortController, EventTarget, Uint8Array, Float32Array, DataView,
+    const video = {readyState: 2, async play() {}, pause() {}}, directions = [];
+    const document = {createElement: () => ({getContext: () => ({
+        drawImage() {}, getImageData: () => ({data: Uint8Array.of(1, 2, 3, 255, 4, 5, 6, 255)})
+    })})};
+    vm.runInNewContext(source, {window, navigator, document, DOMException, AbortController, EventTarget, Uint8Array, Float32Array, DataView,
         performance: {now: () => 0}, setTimeout: callback => {const id = ++nextTimer; timers.set(id, callback); return id;},
         clearTimeout: id => timers.delete(id)});
     const controller = new AbortController();
-    const callbacks = {signal: controller.signal, ready: () => {ready++;}, emit: (bytes, encoding, audio) => samples.push({bytes, encoding, audio}),
+    const callbacks = {signal: controller.signal, video, cameraInfo: facing => directions.push(facing),
+        ready: () => {ready++;}, emit: (bytes, encoding, audio, image) => samples.push({bytes, encoding, audio, image}),
         error: error => errors.push(error), info: message => notices.push(message)};
-    return {api: window.EntropyLabAdapters, controller, navigator, requests, contexts, samples, errors, notices, track, stream, timers,
+    return {api: window.EntropyLabAdapters, controller, navigator, requests, contexts, samples, errors, notices, track, stream, timers, video, directions,
         async tick(seconds = 1) {contexts.forEach(context => {context.currentTime += seconds;}); const callbacks = [...timers.values()]; timers.clear(); for (const callback of callbacks) await callback(); await flush();},
         get ready() {return ready;}, get enumerations() {return enumerations;},
         start(options = {}) {return window.EntropyLabAdapters.start({kind: "microphone", size: 14, refresh: 50, ...options}, callbacks);}};
@@ -127,3 +132,37 @@ muted.track.muted = false; muted.contexts[0].state = "suspended"; await muted.ti
 assert.equal(muted.samples.length, 0); assert.match(muted.notices.at(-1), /engine is suspended/);
 muted.contexts[0].state = "running"; await muted.tick(); assert.equal(muted.samples.length, 1); muted.controller.abort();
 console.log("Audio warm-up, explicit line-in, per-channel capture, mono rejection, silence and suspended/muted diagnostics: passed");
+
+for (const kind of ["camera", "media"]) {
+    for (const [cameraFacing, actual, supported] of [
+        ["auto", "environment", true], ["user", "user", true], ["environment", "user", true],
+        ["user", undefined, false], ["environment", "right", undefined]
+    ]) {
+        const lab = harness();
+        if (supported !== undefined) lab.navigator.mediaDevices.getSupportedConstraints = () => supported ? {facingMode: true} : {};
+        const lens = new EventTarget();
+        lens.getSettings = () => ({facingMode: actual});
+        lens.stop = () => {lens.readyState = "ended";};
+        lab.stream.getVideoTracks = () => [lens];
+        lab.stream.getTracks = () => kind === "media" ? [lens, lab.track] : [lens];
+        assert.equal(lab.api.facingSupported(), supported !== false);
+        assert.equal(lab.requests.length, 0, "checking direction support must not request capture");
+        await lab.start({kind, cameraFacing, resolution: "2x1", format: "rgb"});
+        await lab.tick();
+        assert.equal(lab.requests.length, 1, "a camera preference must not trigger a second capture request");
+        const {audio, video} = lab.requests[0];
+        assert.equal(!!audio, kind === "media");
+        assert.equal(video.width.ideal, 2);
+        if (cameraFacing === "auto" || supported === false) assert.ok(!("facingMode" in video));
+        else assert.deepEqual({...video.facingMode}, {ideal: cameraFacing});
+        assert.deepEqual(lab.directions, [actual ?? null], "report the actual setting, never infer it from the preference");
+        const image = kind === "media" ? lab.samples[0].image : lab.samples[0];
+        assert.deepEqual(Array.from(image.bytes), [1, 2, 3, 4, 5, 6]);
+        if (kind === "media") assert.equal(lab.samples[0].audio.format, "pcm16le");
+        lab.controller.abort();
+        assert.equal(lens.readyState, "ended");
+        assert.equal(lab.video.srcObject, null);
+        assert.equal(lab.timers.size, 0);
+    }
+}
+console.log("Camera direction preferences, automatic and unsupported constraints, actual facing, combined capture and cleanup: passed");

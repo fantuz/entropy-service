@@ -20,6 +20,75 @@ autocorrelation, byte-pair transitions, local entropy/bit balance and spectral
 history. Microphone/line-in provides explicit PCM metadata for audio waveform,
 levels and Hz spectrum, with a display-only 50/60 Hz notch comparison.
 
+## Compact Randomness lab
+
+Open **Randomness lab (English)** from the home page or Source Lab. The compact
+view at `/api-randomness.html` works with the default server settings. It runs
+the [GitHub Pages lab](https://fantuz.github.io/entropy-service/) locally.
+The service adds its appearance toggle and a return link to Source Lab.
+
+Choose **Counter** with the comparison enabled. Its 0–255 cycle has a flat
+histogram and scores eight Shannon bits per byte for a complete cycle. The
+byte trace still shows a repeating ramp. Try bit 0 on the byte map, then
+compare the spectrum and adjacent correlation with Web Crypto. These
+diagnostics cannot establish unpredictability.
+
+The lab reads 1, 4, 16 or 64 KiB at a time. **File** pages through local
+slices, including the final partial window. **Media** asks for permission
+only after you choose a device. It needs HTTPS or localhost. Choose one
+sample or continuous capture, then select a preview to inspect that device.
+**Stop**, switching sources or hiding the page releases the devices. The
+download button saves only the selected window as raw bytes.
+
+| Input | Compact lab | Source Lab |
+| --- | --- | --- |
+| Audio | Unsigned 8-bit mono PCM at the displayed sample rate | PCM16LE with channel selection |
+| Camera | Centered square crop in grayscale, RGB8 or RGBA8 | RGB8 or RGBA8 prefix at a selected resolution |
+| File | Previous and next slices | Previous, next, jump to page or continuous playback |
+
+In **Media**, choose **Camera format** before starting **Camera** or
+**Both**. Grayscale is the default. RGB8 stores red, green and blue bytes
+in that order. A 1 KiB window contains 341 full RGB pixels and the red
+byte of the next pixel. The download includes that byte and the preview
+shows only complete pixels. RGBA8 adds an alpha byte, usually 255, which
+can create a histogram peak and reduce measured entropy.
+
+### Select a phone camera
+
+Open **Media** in the compact lab or choose **Camera pixels** or
+**Camera + microphone** in Source Lab. Select **Front** for the selfie camera,
+**Rear** for the outward-facing camera or **Auto** for the browser's default.
+This works with snapshots and continuous capture. Stop capture before switching
+the camera, then start again. Choosing a direction alone never requests access.
+
+Front and rear are preferences. The browser may select another camera or omit
+its direction. Check the reported direction and preview after granting access.
+Browsers without a camera direction control stay on Auto. Use HTTPS or localhost.
+
+The formats change the byte distribution. Compare readings from the same
+format. For serial devices, network cameras, transforms, larger sample
+windows and detailed audio diagnostics, follow **Source Lab**.
+
+### Export the standalone Pages version
+
+Edit the embedded `api-randomness.html`, `randomness-lab.css`,
+`randomness-lab.js` and `randomness-capture.js` under `cmd/entropy-server/web/`.
+The exporter inlines the styles, script and worklet, removes service-only
+controls and restores the portfolio link. From the repository root, choose
+an output path outside the source directory.
+
+```sh
+node scripts/test-lab-samples.mjs
+node scripts/export-randomness-lab.mjs ../randomness-preview.html
+```
+
+The export writes only the named file. Use it as `index.html` on the
+`gh-pages` branch when publishing. The test compares the generated
+HTML with the SHA-256 digest of the reviewed standalone build.
+For an intentional Pages change, review the exported diff and update the
+digest in the test. Keep the public and embedded sampling code in these
+same source files.
+
 ## Browser sources
 
 | Source | Bytes shown | Access and interpretation |
@@ -28,7 +97,7 @@ levels and Hz spectrum, with a display-only 50/60 Hz notch comparison.
 | Counter | Continuing 0…255 sequence | Deterministic control: flat byte histogram and Shannon eight do not establish unpredictability. |
 | Constant | User-selected value 0…255 | Tests bias, extreme bit proportions and histogram clipping. |
 | Hex pattern | Repeating 1–512-byte pattern | Whitespace-separated complete hex byte pairs, e.g. `00 ff 3a`. |
-| Local file | Successive local slices up to 8 MiB | No upload; maximum file size 32 MiB. Stops at EOF. Use the file lab for detailed seeking. |
+| Local file | Local pages up to 8 MiB each | The browser reads slices on demand. No upload or whole-file size check. |
 | Camera | RGB8 or RGBA8 row-major prefix at 160×120, 320×240 or 640×480 | Explicit permission, HTTPS/localhost; browser-processed/resampled frames. RGBA includes alpha. Actual camera dimensions/rate appear in metadata. |
 | Camera + microphone | Camera pixels and PCM16LE sampled separately on the same timer | One local device session. **Inspect** selects which input feeds the analysis workspace and downloads. |
 | Microphone; Line-in / external audio | PCM16LE prefix from an explicitly selected channel or mono mix | Permission, HTTPS/localhost and Web Audio. Input, channel, sample rate and signal level are shown. Windows can overlap; browser/driver processing can apply. |
@@ -44,6 +113,39 @@ monitoring uses a muted output path, without playing captured audio. Upstream
 WebSocket connection setup is canceled on Stop, browser disconnect or server
 shutdown, including a peer that accepts TCP/TLS but never completes its HTTP
 upgrade; established streams retain their configured deadlines and size limits.
+
+### Compare windows in Source Lab
+
+Choose **Counter 0…255** and **Sample once**, then **Pin current window**.
+Switch to another source or file page. The pinned window stays fixed while
+new samples arrive. The trace, histogram and spectrum use long dashes for
+the reference. The trace aligns the starts of the two windows. Use histogram
+percentages to compare windows of different lengths. The spectrum needs
+enough bytes for an FFT in each window.
+
+You can also choose **Web Crypto** or **Counter 0…255** as the reference.
+The lab generates one window at the current analysis length. **New reference**
+replaces the Web Crypto sample. **Off** discards the reference.
+
+Use **Bit plane** to inspect bit 0 (least significant) through bit 7 (most
+significant) in both maps. White represents a set bit. The caption gives
+the percentage of ones. This display setting leaves the analyzed bytes,
+measurements and downloads unchanged. The scrolling waterfall has its own
+bit selector.
+
+### Page through a local file in Source Lab
+
+Choose **Local file** and set **Sample bytes** to the page size. Use
+**Previous page**, **Next page** or enter a page number starting at 1 and
+press Enter. **Start** reads successive pages at the selected cadence. It
+stops at the end of the file. Press **Start** again to replay from page 1.
+
+The analysis offset is relative to the selected page. The window cap
+(up to 1 MiB) limits what is analyzed and downloaded. The plot and download
+name use absolute file offsets, with the end offset excluded. A short final
+page works with original bytes or the LSB transform. XOR needs two equal
+pages and uses the preceding page as its baseline. Starting XOR on page 1
+therefore gives the first result on page 2.
 
 ### Compare a camera and microphone
 

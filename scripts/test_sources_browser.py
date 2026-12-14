@@ -381,6 +381,66 @@ def audio_signal_checks(browser, base):
         page.close()
 
 
+def comparison_checks(browser, base):
+    from playwright.sync_api import expect
+    page = browser.new_page(accept_downloads=True)
+    try:
+        page.goto(base + "/api-sources.html")
+        page.locator("#lab-kind").select_option("counter")
+        page.locator("#lab-bytes").fill("4096")
+        page.locator("#lab-once").click()
+        page.locator("#lab-pin").click()
+        expect(page.locator("#lab-reference")).to_have_value("pinned")
+        # Create a file in the page so the test doesn't send a large buffer
+        # through Playwright. Seek just beyond the former 32 MiB file limit.
+        page.locator("#lab-kind").select_option("file")
+        page.evaluate("""() => {
+            const input = document.querySelector('#lab-file'), data = new DataTransfer();
+            data.items.add(new File([new Uint8Array(33554432), new Uint8Array(4096).fill(233),
+                new Uint8Array([23,80,93,0])], 'pages.bin'));
+            input.files = data.files;
+            input.dispatchEvent(new Event('change', {bubbles:true}));
+        }""")
+        page.locator("#lab-file-page").fill("8193")
+        page.locator("#lab-file-go").click()
+        expect(page.locator("#lab-download")).to_be_enabled()
+        expect(page.locator("#lab-overlay-note")).to_be_visible()
+        expect(page.locator("#entropy")).to_have_text("0.000000")
+        for bit in range(8):
+            page.locator("#lab-plane").select_option(str(bit))
+            wait_paint(page)
+            assert page.evaluate("""bit => {
+                const pixels = id => document.getElementById(id).getContext('2d').getImageData(0,0,64,64).data;
+                const pin = pixels('lab-reference-map'), sample = pixels('lab-byte-map');
+                for (let i = 0; i < 4096; i++) {
+                    if (pin[i*4] !== ((i >> bit) & 1)*255 || sample[i*4] !== ((233 >> bit) & 1)*255) return false;
+                }
+                return true;
+            }""", bit)
+        with page.expect_download() as full:
+            page.locator("#lab-download").click()
+        assert Path(full.value.path()).read_bytes() == bytes([233])*4096
+        assert full.value.suggested_filename.endswith("-33554432-33558528.bin")
+        page.locator("#lab-file-next").click()
+        expect(page.locator("#lab-file-next")).to_be_disabled()
+        with page.expect_download() as tail:
+            page.locator("#lab-download").click()
+        assert Path(tail.value.path()).read_bytes() == bytes([23,80,93,0])
+        page.locator("#lab-file-prev").click()
+        expect(page.locator("#lab-file-page")).to_have_value("8193")
+        expect(page.locator("#lab-download")).to_be_enabled()
+        page.locator("#analysis-offset").fill("8")
+        page.locator("#lab-file-page").fill("8194")
+        page.locator("#lab-file-page").press("Enter")
+        expect(page.locator("#lab-status")).to_contain_text("Start byte must be within")
+        expect(page.locator("#lab-download")).to_be_disabled()
+        page.locator("#lab-reference").select_option("off")
+        expect(page.locator("#lab-reference-view")).to_be_hidden()
+        assert page.locator("#lab-pinned").evaluate("option => option.disabled")
+    finally:
+        page.close()
+
+
 def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="chromium"):
     from playwright.sync_api import expect, sync_playwright
     with sync_playwright() as playwright:
@@ -390,6 +450,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
             browser=playwright.chromium.launch(executable_path=chromium or None,headless=True,args=["--no-sandbox","--disable-dev-shm-usage","--use-fake-ui-for-media-stream","--use-fake-device-for-media-stream"])
         shannon_precision_checks(browser, base)
         audio_signal_checks(browser, base)
+        comparison_checks(browser, base)
         context=browser.new_context(viewport={"width":1440,"height":1000},device_scale_factor=2,accept_downloads=True)
         context.add_init_script("""(() => {
           window.labTracks=[];window.labAudioTracks=[];window.labMediaRequests=[];window.mediaDelay=0;window.serialClosed=0;
@@ -418,6 +479,59 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         })();""")
         page=context.new_page();errors=[];page.on("pageerror",lambda error:errors.append(str(error)))
         page.goto(base+"/api-sources.html")
+        page.locator('a[href="/api-randomness.html"]').click()
+        page.locator('[data-source="counter"]').click()
+        expect(page.locator(".metrics b").first).to_have_text("8.0000")
+        page.locator("#bit").select_option("0")
+        expect(page.locator("#high")).to_have_text("1")
+        page.locator("#fft").click()
+        expect(page.locator("#plotTitle")).to_have_text("dB · cycles/byte")
+        for sample, correlation in ((b"abcd", "1.0000"), (b"abab", "-1.0000"),
+                                    (bytes([5,6,0,1]), "0.2097"), (b"aaaa", "—"),
+                                    (b"aaab", "—"), (b"ab", "—")):
+            page.locator("#file").set_input_files({"name":"pairs.bin","mimeType":"application/octet-stream",
+                                                   "buffer":sample})
+            expect(page.locator(".metrics b").nth(1)).to_have_text(correlation)
+        page.locator("#size").select_option("1024")
+        page.locator("#file").set_input_files({"name":"slices.bin","mimeType":"application/octet-stream",
+                                               "buffer":bytes(1024)+b"tail"})
+        page.locator("#next").click()
+        expect(page.locator("#nbytes")).to_have_text("4 bytes")
+        with page.expect_download() as compact_download:
+            page.locator("#save").click()
+        assert Path(compact_download.value.path()).read_bytes()==b"tail"
+        assert page.evaluate("labMediaRequests.length") == 0
+        for index, (mode, label, side, facing) in enumerate((
+            ("gray", "Grayscale", 32, "auto"), ("rgb", "RGB8", 19, "user"), ("rgba", "RGBA8", 16, "environment")
+        )):
+            page.locator('[data-source="media"]').click()
+            page.locator("#single").check()
+            choice=page.locator("#cameraFacing")
+            if index==0:
+                expect(choice).to_have_value("auto")
+            if choice.is_enabled():
+                choice.select_option(facing)
+            else:
+                expect(page.locator("#facingHint")).to_contain_text("automatic camera selection only")
+            preference=choice.input_value()
+            page.locator("#cameraFormat").select_option(mode)
+            expect(page.locator("#cameraHint")).to_contain_text(label)
+            assert page.evaluate("labMediaRequests.length") == index
+            page.locator("#camera").click()
+            expect(page.locator("#media")).to_be_hidden(timeout=12000)
+            constraints=page.evaluate("labMediaRequests.at(-1).video")
+            if preference=="auto":
+                assert "facingMode" not in constraints
+            else:
+                assert constraints["facingMode"]=={"ideal":preference}
+            expect(page.locator("#facingReport")).to_be_visible()
+            expect(page.locator("#videoFormat")).to_contain_text(label)
+            with page.expect_download() as camera:
+                page.locator("#save").click()
+            assert camera.value.suggested_filename == f"entropy-camera-{label.lower()}-{side}x{side}-1024.bin"
+            assert len(Path(camera.value.path()).read_bytes()) == 1024
+            assert page.evaluate("labTracks.every(track=>track.readyState==='ended')")
+        page.locator('nav a[href="/api-sources.html"]').click()
         page.locator("#lab-kind").select_option("counter")
         page.locator("#lab-bytes").fill("4096")
         page.locator("#lab-once").click()
@@ -496,7 +610,18 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         page.locator("#lab-bytes").fill("4096")
         for kind in ["crypto","pattern","camera","microphone","media","serial"]:
             print(f"{engine}: capture {kind}",flush=True)
-            page.locator("#lab-kind").select_option(kind);page.locator("#lab-once").click()
+            page.locator("#lab-kind").select_option(kind)
+            if kind in ("camera", "media"):
+                chooser = page.locator("#lab-camera-facing")
+                expect(chooser).to_be_visible()
+                before = page.evaluate("labMediaRequests.length")
+                if chooser.is_enabled():
+                    chooser.select_option("user" if kind == "camera" else "environment")
+                preference = chooser.input_value()
+                assert page.evaluate("labMediaRequests.length") == before
+            else:
+                expect(page.locator("#lab-camera-facing")).to_be_hidden()
+            page.locator("#lab-once").click()
             try:
                 expect(page.locator("#lab-download")).to_be_enabled(timeout=15000)
             except AssertionError:
@@ -506,18 +631,28 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
             if kind in ["camera","microphone","media"]:
                 page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
                 expect(page.locator("#lab-video")).to_be_hidden()
+            if kind in ("camera", "media"):
+                capture = page.evaluate("labMediaRequests.at(-1)")
+                expected = None if preference == "auto" else {"ideal": preference}
+                assert capture["video"].get("facingMode") == expected
+                assert page.evaluate("labMediaRequests.length") == before + 1
+                expect(page.locator("#lab-camera-info")).to_be_visible()
             if kind=="serial":
                 page.wait_for_function("serialClosed>0")
                 expect(page.locator("#lab-input-bytes")).to_have_text("4")
         # A shared grant serves both inputs. Switching analysis must not open
         # either device again, or confuse PCM metadata and camera bytes.
         page.locator("#lab-kind").select_option("media")
+        if page.locator("#lab-camera-facing").is_enabled():
+            page.locator("#lab-camera-facing").select_option("user")
         captures=page.evaluate("labMediaRequests.length")
         page.locator("#lab-start").click()
         expect(page.locator("#lab-source-info")).to_contain_text("PCM16LE mono",timeout=15000)
         page.wait_for_function("""['audio','camera'].every(id =>
             document.getElementById(id+'-history').getAttribute('d')?.includes(' L'))""")
         assert page.evaluate("labMediaRequests.at(-1).audio && !!labMediaRequests.at(-1).video")
+        if page.locator("#lab-camera-facing").input_value() == "user":
+            assert page.evaluate("labMediaRequests.at(-1).video.facingMode.ideal") == "user"
         page.locator("#lab-monitor").select_option("camera")
         expect(page.locator("#lab-source-info")).to_contain_text("RGB8")
         expect(page.locator("#lab-download")).to_be_enabled()

@@ -19,7 +19,7 @@
         "Choose Off, 50 Hz or 60 Hz notch comparison",
         "Notch frequency must be below the sample Nyquist frequency"
     ]);
-    window.EntropyDiagnostics = function createDiagnostics({kind, requestAnalysis, redraw}) {
+    window.EntropyDiagnostics = function createDiagnostics({kind, isFile = () => kind === "file", requestAnalysis, redraw}) {
         const $ = id => document.getElementById(id);
         const structure = $("structure-diagnostics"), audio = $("audio-diagnostics");
         const spectral = new EntropyStructure.SpectralHistory();
@@ -45,7 +45,7 @@
             if (structure.open) {
                 if (clearedFrame === identity(data)) return;
                 clearedFrame = null;
-                const key = JSON.stringify([data.sourceId, data.representation, kind === "file" ? "file" : data.offset,
+                const key = JSON.stringify([data.sourceId, data.representation, isFile() ? "file" : data.offset,
                     data.analyzedBytes, data.fftOptions, data.fft?.size]);
                 spectral.add(data.fft, {key, frame: data.frame, captureTime: data.captureTime, offset: data.offset});
             }
@@ -67,8 +67,8 @@
                     text($("correlation-info"), correlation.defined ? "{lags} lags · global-mean autocovariance / full-window variance sum · {count} bytes." : "Undefined: the selected prefix is constant. This is not a zero-correlation result.", {lags: correlation.maxLag, count: correlation.count.toLocaleString()});
                     text($("transition-info"), "{pairs} sliding pairs · {bins} × {bins} bins · {width} byte values/bin · per-capture logarithmic brightness.", {pairs: transitions.pairs.toLocaleString(), bins: transitions.bins, width: transitions.binWidth});
                     text($("local-info"), "{blocks} complete blocks × {size} bytes · {covered} covered bytes · {omitted} trailing bytes omitted.", {blocks: blocks.count, size: blocks.blockSize.toLocaleString(), covered: blocks.coveredBytes.toLocaleString(), omitted: blocks.omittedBytes.toLocaleString()});
-                    const view = EntropyStructurePlots.spectrogram($("spectrogram"), spectral.rows, {kind, floor: fftScale.floor, ceiling: fftScale.ceiling});
-                    text($("spectrogram-info"), "{rows} / {capacity} sampled rows · newest at top · {scope} · {floor}…{ceiling} dB · cycles/byte.", {rows: view?.rows || 0, capacity: spectral.capacity, scope: tr(kind === "file" ? "file-window offsets" : "actual capture ages, irregular spacing in time"), floor: fftScale.floor ?? -60, ceiling: fftScale.ceiling ?? 50});
+                    const view = EntropyStructurePlots.spectrogram($("spectrogram"), spectral.rows, {kind: isFile() ? "file" : kind, floor: fftScale.floor, ceiling: fftScale.ceiling});
+                    text($("spectrogram-info"), "{rows} / {capacity} sampled rows · newest at top · {scope} · {floor}…{ceiling} dB · cycles/byte.", {rows: view?.rows || 0, capacity: spectral.capacity, scope: tr(isFile() ? "file-window offsets" : "actual capture ages, irregular spacing in time"), floor: fftScale.floor ?? -60, ceiling: fftScale.ceiling ?? 50});
                 }
             }
             if (audio.open) {

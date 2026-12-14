@@ -61,6 +61,24 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         finally{if(!disposed&&request===audioRequest)$("lab-audio-refresh").disabled=false;}
     }
     const audioKind=kind=>["microphone","linein","media"].includes(kind);
+    // Keep the facing report independent of the microphone level notice in
+    // combined mode. Undefined means no capture yet, null an unknown direction.
+    let cameraResult;
+    function describeCamera(){
+        const select=$("lab-camera-facing");
+        if(!select||!["camera","media"].includes($("lab-kind").value))return;
+        select.disabled=!window.EntropyLabAdapters.facingSupported();
+        if(select.disabled)select.value="auto";
+        const actual={user:"Front camera selected.",environment:"Rear camera selected.",
+            left:"Left-facing camera selected.",right:"Right-facing camera selected."};
+        setText($("lab-camera-actual"),cameraResult===undefined?"":actual[cameraResult]||"Camera direction not reported. Check the preview.");
+        let note="";
+        if(select.disabled)note="This browser supports automatic camera selection only.";
+        else if(cameraResult===undefined)note="Check the preview to confirm which camera the browser uses.";
+        else if(cameraResult&&select.value!=="auto"&&select.value!==cameraResult)
+            note="The browser selected a different camera than requested.";
+        setText($("lab-camera-note"),note);
+    }
     const audioDevicesChanged=()=>{if(audioKind($("lab-kind").value))void refreshAudioInputs();};
     const trends={audio:new helpers.MediaTrend(),camera:new helpers.MediaTrend()};
     function clearTrends(){
@@ -81,6 +99,30 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     $("lab-audio-refresh")?.addEventListener("click",()=>void refreshAudioInputs());
     if($("lab-audio-device"))navigator.mediaDevices?.addEventListener?.("devicechange",audioDevicesChanged);
     function status(state,text,values={}){$("lab-status").dataset.state=state;setText($("lab-status"),text,values);}
+    // The socket lab shares this script but has no file controls. Keep the
+    // committed page separate from a jump number the user is still typing.
+    const pageInput=$("lab-file-page");
+    let filePage=1,replayFile=false;
+    function fileControls(page){
+        if(!pageInput||$("lab-kind").value!=="file")return;
+        const file=$("lab-file").files[0],size=Number($("lab-bytes").value);
+        const pages=file?.size&&Number.isSafeInteger(size)&&size>0?Math.ceil(file.size/size):0;
+        const locked=!pages||running&&!once;
+        if(page!==undefined||filePage>pages){
+            filePage=Math.max(1,Math.min(pages,page??filePage));
+            pageInput.value=filePage;
+        }
+        pageInput.max=Math.max(1,pages);
+        pageInput.disabled=$("lab-file-go").disabled=locked;
+        // With XOR the first page is the baseline for page two.
+        $("lab-file-prev").disabled=locked||filePage<=($("lab-transform").value==="xor"?2:1);
+        $("lab-file-next").disabled=locked||filePage>=pages;
+        if(!pages){setText($("lab-file-range"),"Choose a nonempty local file");return;}
+        const start=(filePage-1)*size;
+        setText($("lab-file-range"),"Page {page} of {pages} · bytes [{start}, {end}) of {total}",{
+            page:filePage.toLocaleString(),pages:pages.toLocaleString(),start:start.toLocaleString(),
+            end:Math.min(file.size,start+size).toLocaleString(),total:file.size.toLocaleString()});
+    }
     function buttons(){
         $("lab-start").disabled=$("lab-once").disabled=running;
         $("lab-stop").disabled=!running;
@@ -91,6 +133,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const have=workspace.sample?.sourceId===generation;
         $("lab-record").disabled=$("lab-download").disabled=!have;
         $("lab-export").disabled=!records.length;
+        fileControls();
         if($("lab-monitor"))$("lab-monitor").disabled=$("lab-kind").value!=="media"||paused||finishing||running&&once;
     }
     const meterClock=window.EntropyDisplayClock.create(()=>{
@@ -103,11 +146,15 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         setText($("lab-analysis-unit"),analysedFrames===1?"window":"windows");
     });
     function updateMeters(){meterClock.submit(true);}
-    const workspace=window.EntropyWorkspace({kind:"stream",
+    const workspace=window.EntropyWorkspace({kind:"stream",isFile:()=>options?.kind==="file",
         describe:data=>t("{source} · {representation} · sample #{frame} · [{start}, {end}) of {total} bytes · worker {milliseconds} ms",{source:data.sourceName,representation:data.representation,frame:data.frame.toLocaleString(),start:data.offset.toLocaleString(),end:(data.offset+data.analyzedBytes).toLocaleString(),total:data.totalBytes.toLocaleString(),milliseconds:data.analysisMs.toFixed(1)}),
         onAnalyzed(data){if(data.sourceId===generation){analysedFrames++;analysedBytes+=data.analyzedBytes;updateMeters();}},
         onRender(data){
             if(data.sourceId!==generation)return;
+            if(options.kind==="file"&&!data.reanalysis){
+                const page=Math.floor(data.offset/options.size)+1;
+                if(page!==filePage)fileControls(page);
+            }
             if(finishing&&data.frame===finalFrame){finishing=false;workspace.setFrozen(true);status("ready","Sample captured · source released");}
             buttons();
         },
@@ -118,13 +165,25 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     function stop(state="disconnected",message="Source stopped · plots frozen"){
         finishing=false;stopTransport();workspace.setFrozen(true);paused=false;status(state,message);buttons();
     }
-    function finish(message){
+    function finish(message,ended=false){
         const wasPaused=paused;stopTransport();paused=false;
+        if(options.kind==="file"&&ended){
+            replayFile=!once;
+            if(options.transform==="xor"&&(!lastInput||previous?.length!==options.size)){
+                const warning="XOR needs two equal-length pages. Choose a full page or switch to Original bytes.";
+                setText($("lab-transport-info"),warning);
+                if(!lastInput){workspace.setFrozen(true);status("error",warning);buttons();return;}
+            }
+        }
         if(wasPaused){workspace.setFrozen(true);status("disconnected",message+" · plots frozen");}
         else if(lastInput){
             finalFrame=lastInput.frame;
             if(workspace.sample?.frame===finalFrame&&workspace.sample.sourceId===generation){workspace.setFrozen(true);status("ready",message+" · source released");}
-            else{finishing=true;if(lastSubmittedFrame!==finalFrame)submit(lastInput,true);status("waiting",message+" · finishing analysis");}
+            else{
+                finishing=true;
+                status("waiting",message+" · finishing analysis");
+                if(lastSubmittedFrame!==finalFrame)submit(lastInput,true);
+            }
         }
         else{workspace.setFrozen(true);status("disconnected",message+" · no complete represented sample");}
         buttons();
@@ -135,14 +194,21 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         if(!force&&(paused||document.hidden||now-lastAccepted<1000/Number($("display-fps").value)))return;
         const offset=Number($("analysis-offset").value);
         if(!Number.isSafeInteger(offset)||offset<0||offset>=sample.bytes.length){
-            if(force){finishing=false;workspace.setFrozen(true);}status("error","Start byte must be within the represented sample");return;
+            if(force){
+                finishing=false;workspace.setFrozen(true);
+                if(options.kind==="file"){
+                    fileControls(sample.fileOffset/options.size+1);
+                    workspace.clear("Start byte must be within the represented sample");
+                }
+            }
+            status("error","Start byte must be within the represented sample");return;
         }
         lastAccepted=now;lastSubmittedFrame=sample.frame;
         workspace.submit(sample.bytes.buffer.slice(sample.bytes.byteOffset+offset,sample.bytes.byteOffset+Math.min(sample.bytes.length,offset+Number($("analysis-size").value))),
-            {totalBytes:sample.bytes.length,offset,sourceId:generation,frame:sample.frame,time:sample.time,captureTime:sample.captureTime,
+            {totalBytes:options.kind==="file"?options.file.size:sample.bytes.length,offset:sample.fileOffset+offset,sourceId:generation,frame:sample.frame,time:sample.time,captureTime:sample.captureTime,
                 sourceName:options.label,representation:options.transform,encoding:sample.encoding,audioMetadata:sample.audioMetadata});
     }
-    function capture(bytes,encoding,token,audioMetadata,image){
+    function capture(bytes,encoding,token,audioMetadata,image,fileOffset=0){
         if(token!==generation||!controller||controller.signal.aborted)return;
         const valid=data=>data instanceof Uint8Array&&data.length>0&&data.length<=Math.min(helpers.MAX_BYTES,catalog.max_bytes);
         if(!valid(bytes)||(options.kind==="media"&&!valid(image?.bytes))){stop("error","Source sample exceeds the configured lab byte limit (at most 8 MiB)");return;}
@@ -161,7 +227,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         if($("lab-body-preview")&&(options.selection==="http"||options.registeredKind==="webpage"))$("lab-body-preview").textContent=new TextDecoder().decode(bytes.subarray(0,2048));
         updateMeters();
         if(!output){status("waiting","XOR warming up · needs two equal-length samples");return;}
-        lastInput={bytes:output,encoding,frame,time:Date.now(),captureTime:now,audioMetadata:options.transform==="raw"?audioMetadata:undefined};
+        lastInput={bytes:output,encoding,frame,fileOffset,time:Date.now(),captureTime:now,audioMetadata:options.transform==="raw"?audioMetadata:undefined};
         status("ready",paused?"Receiving · plots paused":"Source active");
         if(once){finish("One sample collected");return;}
         submit(lastInput);
@@ -172,6 +238,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const result={kind:selected,selection:selected,size,refresh,maxBytes:Math.min(helpers.MAX_BYTES,catalog.max_bytes),cadenceApplied:!["websocket","serial"].includes(selected),transform:$("lab-transform").value,label:$("lab-kind").selectedOptions[0].textContent,
             value:Number($("lab-constant")?.value||0),pattern:selected==="pattern"?helpers.pattern($("lab-pattern").value):Uint8Array.of(0,255),
             file:$("lab-file")?.files[0],resolution:$("lab-resolution")?.value||"320x240",format:$("lab-format")?.value||"rgb",baud:Number($("lab-baud")?.value||115200)};
+        if(selected==="camera"||selected==="media")result.cameraFacing=$("lab-camera-facing").value;
         if(selected==="media"){
             result.monitor=$("lab-monitor").value;
             result.label=$("lab-monitor").selectedOptions[0].textContent;
@@ -216,7 +283,18 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     async function start(single=false){
         let requested;try{requested=readOptions();}catch(error){status("error",error.message);return;}
         if(!requested)return;
+        if(requested.kind==="file"){
+            if(!requested.file?.size){status("error","Choose a nonempty local file");return;}
+            if(pageInput&&!pageInput.reportValidity())return;
+            const page=replayFile&&!single?1:Number(pageInput?.value||1);
+            requested.fileOffset=(page-1)*requested.size;
+            requested.single=single;
+            replayFile=false;
+            fileControls(page);
+            setText($("lab-source-info"),"");
+        }
         stopTransport();generation++;options=requested;once=single;finishing=false;paused=false;running=true;
+        cameraResult=undefined;describeCamera();
         clearTrends();
         setText($("lab-transport-info"),"");
         if($("lab-body-preview"))$("lab-body-preview").textContent="";
@@ -227,10 +305,11 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         try{
             const close=await window.EntropyLabAdapters.start(options,{signal,video:$("lab-video"),
                 info(message,key=message,values={}){if(token===generation&&!signal.aborted)setText($("lab-transport-info"),key,values);},
+                cameraInfo(actual){if(token===generation&&!signal.aborted){cameraResult=actual;describeCamera();}},
                 previewEnabled:()=>$("lab-show-preview").checked,previewCanvas:$("lab-network-preview"),
                 ready(){if(token===generation&&!signal.aborted){meter.reset(performance.now());status("waiting","Source ready · awaiting sample");if(audioKind(options.kind))void refreshAudioInputs();}},
-                emit:(bytes,encoding,audioMetadata,image)=>capture(bytes,encoding,token,audioMetadata,image),
-                end:message=>{if(token===generation&&!signal.aborted)finish(message);},
+                emit:(bytes,encoding,audioMetadata,image,fileOffset)=>capture(bytes,encoding,token,audioMetadata,image,fileOffset),
+                end:message=>{if(token===generation&&!signal.aborted)finish(message,true);},
                 error:error=>{if(token===generation&&!signal.aborted)stop("error",error.message);}
             });
             if(token!==generation||signal.aborted)close?.();else cleanup=close;
@@ -265,6 +344,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             setText($("lab-url-label"),schema.label);$("lab-url").placeholder=browserExample(sourceKind);
         }
         if($("lab-file"))$("lab-file").required=kind==="file";
+        describeCamera();
         $("lab-preview-card").hidden=!["camera","media","rtsp"].includes(kind);
         const source=catalog.sources.find(value=>value.id===$("lab-registered")?.value);
         if($("lab-route-help")){
@@ -280,9 +360,24 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         if($("lab-body-card"))$("lab-body-card").hidden=kind!=="http"&&!(kind==="bridge"&&source?.kind==="webpage");
         const limit=Math.min(helpers.MAX_BYTES,catalog.max_bytes,kind==="bridge"||kind==="rtsp"||serverHTTP?source?.max_bytes||helpers.MAX_BYTES:helpers.MAX_BYTES);
         $("lab-bytes").max=limit;if(Number($("lab-bytes").value)>limit)$("lab-bytes").value=limit;
+        fileControls();
+    }
+    if(pageInput){
+        pageInput.required=true;
+        const seek=delta=>{
+            if(pageInput.disabled||disposed)return;
+            if(delta)fileControls(filePage+delta);
+            void start(true);
+        };
+        pageInput.addEventListener("input",()=>{replayFile=false;});
+        pageInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();seek(0);}});
+        $("lab-file-go").addEventListener("click",()=>seek(0));
+        $("lab-file-prev").addEventListener("click",()=>seek(-1));
+        $("lab-file-next").addEventListener("click",()=>seek(1));
+        for(const id of ["lab-file","lab-bytes"])$(id).addEventListener("change",()=>{replayFile=false;fileControls(1);});
     }
     $("lab-config").addEventListener("submit",event=>{event.preventDefault();void start(false);});
-    $("lab-config").addEventListener("change",clearTrends);
+    $("lab-config").addEventListener("change",()=>{cameraResult=undefined;clearTrends();});
     $("lab-monitor")?.addEventListener("change",()=>{
         // Changing the inspected input never changes the device grant. Start
         // a new worker epoch and XOR baseline so neither can mix input types.
@@ -307,7 +402,11 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
     function download(blob,name){
         const url=URL.createObjectURL(blob),anchor=document.createElement("a");anchor.href=url;anchor.download=name;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }
-    $("lab-download").addEventListener("click",()=>{const sample=workspace.sample;if(sample?.sourceId===generation)download(new Blob([sample.buffer.slice(0)],{type:"application/octet-stream"}),`entropy-lab-${options.monitor??options.kind}-${options.transform}.bin`);});
+    $("lab-download").addEventListener("click",()=>{
+        const sample=workspace.sample;if(sample?.sourceId!==generation)return;
+        const range=options.kind==="file"?`-${sample.offset}-${sample.offset+sample.analyzedBytes}`:"";
+        download(new Blob([sample.buffer.slice(0)],{type:"application/octet-stream"}),`entropy-lab-${options.monitor??options.kind}-${options.transform}${range}.bin`);
+    });
     function renderRecords(){
         const body=$("lab-measurements").tBodies[0];body.replaceChildren();
         const labels=["Source","Representation","Window bytes","Shannon bits/B","Session sampled MB/s"];

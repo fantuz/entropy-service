@@ -1,7 +1,81 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
+import {standaloneHTML} from "./export-randomness-lab.mjs";
 const root=new URL("../cmd/entropy-server/web/",import.meta.url);
+
+// Pin the reviewed standalone release without keeping a second HTML copy.
+assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
+    "37ac9e51e512c5ac62964baf30687f3d3d5b98dfaf48f31b93ecba65c1246f74",
+    "Check the compact lab export against the intended Pages release");
+
+// Run the compact lab's pure sampling functions before its first DOM binding.
+const compact={};
+const script=readFileSync(new URL("randomness-lab.js",root),"utf8");
+vm.runInNewContext(script.split("$('cameraFormat').onchange")[0],compact);
+assert(!("facingMode" in compact.cameraConstraints("auto")));
+for(const facing of ["user","environment"]){
+    const video=compact.cameraConstraints(facing);
+    assert.equal(video.facingMode.ideal,facing);
+    assert(!("exact" in video.facingMode));
+}
+assert.match(compact.facingReport("auto","environment"),/Rear camera/);
+assert.equal(compact.facingReport("user","user"),"Front camera.");
+assert.match(compact.facingReport("user","environment"),/rear camera instead/);
+assert.match(compact.facingReport("environment",undefined),/not reported/);
+compact.navigator={mediaDevices:{getSupportedConstraints:()=>({})}};
+assert.equal(compact.facingSupported(),false);
+compact.navigator.mediaDevices.getSupportedConstraints=()=>({facingMode:true});
+assert.equal(compact.facingSupported(),true);
+
+for(const size of [1024,4096,16384,65536]){
+    for(const [mode,channels] of [["gray",1],["rgb",3],["rgba",4]]){
+        const spec=compact.cameraWindow(size,mode);
+        assert.equal(spec.side,Math.ceil(Math.sqrt(size/channels)));
+        const rgba=Uint8ClampedArray.from({length:4*spec.side**2},(_,i)=>i%256);
+        const bytes=compact.cameraBytes(rgba,spec);
+        assert.equal(bytes.length,size);
+        let preview;
+        compact.cameraPreview({
+            createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)}),
+            putImageData:image=>{preview=image.data;}
+        },bytes,spec);
+        assert.equal(preview.length,rgba.length);
+        if(mode==="gray"){
+            assert.deepEqual([...bytes.slice(0,3)],[1,5,9]);
+            assert.deepEqual([...preview.slice(0,4)],[1,1,1,255]);
+        }else if(mode==="rgb"){
+            assert.deepEqual([...bytes.slice(0,6)],[0,1,2,4,5,6]);
+            assert.equal(bytes.at(-1),rgba[4*Math.floor(size/3)],"retain the final red byte");
+            assert.deepEqual([...preview.slice(0,8)],[0,1,2,255,4,5,6,255]);
+            assert(preview.subarray(4*Math.floor(size/3)).every(v=>v===0),"no invented RGB pixels");
+        }else{
+            assert.deepEqual([...bytes],[...rgba],"include the original alpha channel");
+            assert.deepEqual(preview,rgba);
+        }
+    }
+}
+
+// Exercise the server worklet independently of the single-file export.
+const windows=[];
+let Capture;
+vm.runInNewContext(readFileSync(new URL("randomness-capture.js",root),"utf8"),{
+    AudioWorkletProcessor:class {port={postMessage:bytes=>windows.push(Array.from(bytes))}},
+    registerProcessor(name,processor){assert.equal(name,"capture");Capture=processor;},
+    sampleRate:40
+});
+const capture=new Capture({processorOptions:{size:4}});
+capture.process([[[-1,0]]]);
+assert.equal(windows.length,0);
+capture.process([[[1,0.5]]]);
+assert.deepEqual(windows,[[0,128,255,191]]);
+capture.process([[[-1,-1,-1,-1]]]);
+assert.equal(windows.length,1,"only one audio window may be in flight");
+capture.port.onmessage();
+capture.process([[[1]]]);
+assert.deepEqual(windows[1],[0,0,0,255],"the next accepted window is the latest four samples");
+
 const context=vm.createContext({Uint8Array,URL,location:{href:"https://example.test/api-sources.html",protocol:"https:"}});
 vm.runInContext(readFileSync(new URL("lab-samples.js",root),"utf8"),context);
 const lab=context.EntropyLabSamples;

@@ -169,6 +169,33 @@ func TestCertificatePageOriginPolicy(t *testing.T) {
 	}
 }
 
+func TestStaticAssetsRandomnessLab(t *testing.T) {
+	root, err := fs.Sub(webFS, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler := makeStaticHandler(t, root)
+	response := staticRequest(t, handler, http.MethodGet, "/api-randomness.html", nil)
+
+	for _, directive := range []string{"script-src 'self'", "style-src 'self'", "connect-src 'none'", "frame-ancestors 'none'"} {
+		if !strings.Contains(response.Header().Get("Content-Security-Policy"), directive) {
+			t.Errorf("randomness lab is missing CSP directive %q", directive)
+		}
+	}
+
+	for _, fragment := range []string{`href="/api-sources.html"`, `src="/randomness-lab.js"`, `href="/randomness-lab.css"`} {
+		if !strings.Contains(response.Body.String(), fragment) {
+			t.Errorf("randomness lab missing %s", fragment)
+		}
+	}
+
+	sources := staticRequest(t, handler, http.MethodGet, "/api-sources.html", nil)
+	if !strings.Contains(sources.Body.String(), `href="/api-randomness.html"`) {
+		t.Error("Source Lab should link to the compact randomness lab")
+	}
+}
+
 func TestStaticAssetsEncodingNegotiation(t *testing.T) {
 	handler := makeStaticHandler(t, staticFixtureFS())
 	for _, test := range []struct {

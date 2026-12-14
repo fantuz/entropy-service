@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-i18n-skip>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c1013">
+<meta name="description" content="Compare Web Crypto, counters, repeating patterns and local files with a byte map, trace, histogram and FFT. All measurements run in your browser.">
+<title>Entropy Service · Randomness lab</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/randomness-lab.css">
+</head>
+<body>
+<header>
+<nav aria-label="Main">
+  <span class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 15v4M9.5 8v16M16 13v8M22.5 4v23M29 11v7"/></svg>Entropy Service</span>
+  <a href="/api-sources.html"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Source Lab</a>
+  <button type="button" data-theme-toggle hidden>Dark mode</button>
+  <a href="https://github.com/fantuz/entropy-service">GitHub<svg viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+</nav>
+</header>
+<main>
+<div class="title">
+  <div><h1>Randomness lab</h1><p>Compare byte sources, inspect a file or watch live camera and microphone samples.</p></div>
+  <span class="note"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg>All analysis stays in your browser</span>
+</div>
+<div class="controls">
+  <div class="mode" id="sources" role="group" aria-label="Byte source">
+    <button data-source="crypto" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3M3 18h3c2 0 3-1 4-3m4-6c1-2 2-3 4-3h3m-3-3 3 3-3 3"/></svg>Web Crypto</button>
+    <button data-source="counter" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 19h5v-5h5V9h5V4h3"/></svg>Counter</button>
+    <button data-source="pattern" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 18h3V6h5v12h5V6h5v12h2"/></svg>Pattern</button>
+    <button data-source="file" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2h1m8 0v6h5M9 13h6m-6 4h6"/></svg>File</button>
+    <button data-source="media" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 18v4M8 22h8M5 11a7 7 0 0 0 14 0"/><rect x="9" y="2" width="6" height="12" rx="3"/></svg>Media</button>
+  </div>
+  <div class="actions">
+    <label for="size">Sample size</label>
+    <select id="size" aria-label="Sample size">
+      <option value="1024">1 KiB</option><option value="4096">4 KiB</option>
+      <option value="16384" selected>16 KiB</option><option value="65536">64 KiB</option>
+    </select>
+    <button class="primary" id="run"><svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-1 7m1-13v6h-6"/></svg><span id="runLabel">New sample</span></button>
+    <button class="save" id="save" title="Download sample as binary" aria-label="Download sample as binary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></button>
+  </div>
+</div>
+<form class="aux" id="patternBox" hidden>
+  <label for="hex">Repeating hex bytes</label><input type="text" id="hex" value="00 40 80 C0 FF C0 80 40" maxlength="1536" spellcheck="false"><button>Apply</button>
+</form>
+<div class="aux" id="fileBox" hidden>
+  <input id="file" type="file" hidden><button id="pick">Choose file</button>
+  <button id="prev">Previous</button><button id="next">Next</button><span id="filename"></span>
+</div>
+<dialog id="media" aria-labelledby="mediaTitle">
+  <h2 id="mediaTitle">Sample your surroundings</h2>
+  <div class="mediaModes">
+    <label><input type="radio" name="mode" id="live" checked>Continuous</label>
+    <label><input type="radio" name="mode" id="single">One sample</label>
+  </div>
+  <div class="cameraOptions">
+    <div class="cameraField">
+      <label for="cameraFacing">Camera</label>
+      <select id="cameraFacing" aria-describedby="facingHint">
+        <option value="auto" selected>Auto</option>
+        <option value="user">Front</option>
+        <option value="environment">Rear</option>
+      </select>
+    </div>
+    <div class="cameraField">
+      <label for="cameraFormat">Camera format</label>
+      <select id="cameraFormat" aria-describedby="cameraHint">
+        <option value="gray" selected>Grayscale</option>
+        <option value="rgb">RGB8</option>
+        <option value="rgba">RGBA8</option>
+      </select>
+    </div>
+  </div>
+  <p id="facingHint" aria-live="polite"></p>
+  <p id="cameraHint" aria-live="polite"></p>
+  <p id="captureText"></p>
+  <p>Choose an input to request access. Stop, switch sources or hide this page to end capture.</p>
+  <p class="micro">Only the latest windows and recent entropy readings stay in this tab. Download saves the selected window.</p>
+  <p id="progress" role="status"></p>
+  <div class="actions">
+    <button id="mic">Microphone</button><button id="camera">Camera</button><button id="both">Both</button><button id="cancel">Cancel</button>
+  </div>
+</dialog>
+<section id="devices" aria-label="Media samples" hidden>
+  <div class="livebar">
+    <span class="state" id="state" role="status">Snapshot</span><time id="elapsed"></time>
+    <select id="rate" aria-label="Maximum plot refresh rate"><option value="1000">1 update/s</option><option value="500">2 updates/s</option><option value="200" selected>5 updates/s</option><option value="100">10 updates/s</option></select>
+    <button id="stop">Stop capture</button>
+    <button id="again" hidden>Sample again</button>
+  </div>
+  <div class="deviceGrid">
+    <button class="device" id="audioView" aria-pressed="false"><canvas id="sound" width="120" height="120" aria-hidden="true"></canvas><span><strong>Microphone</strong><small id="audioFormat"></small><small id="level"></small></span></button>
+    <button class="device" id="videoView" aria-pressed="false"><canvas id="picture" width="120" height="120" aria-hidden="true"></canvas><span><strong>Camera</strong><small id="videoFormat"></small><small id="frames"></small></span></button>
+    <div class="trend">
+      <div class="reading"><span>Entropy · last 60 s</span><span id="range"></span></div>
+      <canvas id="trend" role="img" aria-label="Recent Shannon entropy, zero to eight bits per byte"></canvas>
+    </div>
+  </div>
+  <p id="facingReport" role="status"></p>
+  <p id="captureInfo"></p>
+</section>
+<p role="alert" id="msg"></p>
+<div class="instrument">
+  <div class="bar">
+    <div class="legend"><span class="marker" id="sourceLabel">Web Crypto</span><span id="refLabel" class="marker ref">Counter</span></div>
+    <span id="nbytes" role="status"></span>
+    <label class="key" for="compare"><input type="checkbox" id="compare" checked> Show comparison</label>
+  </div>
+  <div class="workspace">
+    <section class="mapbox">
+      <div class="charthead"><h2>Byte map</h2><select id="bit" aria-label="Byte map display"><option value="-1">Intensity</option><option value="7">Bit 7 · MSB</option><option value="6">Bit 6</option><option value="5">Bit 5</option><option value="4">Bit 4</option><option value="3">Bit 3</option><option value="2">Bit 2</option><option value="1">Bit 1</option><option value="0">Bit 0 · LSB</option></select></div>
+      <canvas id="map" role="img" aria-label="Sample bytes in order, left to right and top to bottom"></canvas>
+      <div class="scale"><span>0</span><span class="ramp" id="ramp"></span><span id="high">255</span></div>
+    </section>
+    <div class="plots">
+      <section>
+        <div class="charthead"><h2>Byte trace</h2><small id="traceLabel"></small></div>
+        <div class="plot"><canvas id="trace" role="img" aria-label="Byte values by position"></canvas></div>
+      </section>
+      <section>
+        <div class="charthead">
+          <h2 id="plotTitle">Frequency</h2>
+          <div class="mode switch" role="group" aria-label="Plot type">
+            <button id="hist" aria-pressed="true">Histogram</button>
+            <button id="fft" aria-pressed="false">Spectrum</button>
+          </div>
+        </div>
+        <div class="plot"><canvas id="distribution" role="img" aria-label="Frequency of each byte value"></canvas></div>
+      </section>
+    </div>
+  </div>
+  <div class="metrics">
+    <div><p>Shannon bits / byte</p><b></b><span></span></div>
+    <div><p>Adjacent correlation</p><b></b><span></span></div>
+    <div><p>Bits set to 1</p><b></b><span></span></div>
+    <div><p>Distinct bytes</p><b></b><span></span></div>
+  </div>
+</div>
+<details>
+  <summary><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>Why can a counter score 8 bits of entropy?</summary>
+  <p>A counter repeats every value from 0 to 255 in order. Each value occurs equally often over a full cycle, so the histogram is flat and the sample’s Shannon entropy reaches 8 bits per byte. Every next value is still predictable. The trace, byte map and correlation reveal that structure.</p>
+  <p>Web Crypto uses your browser’s <code>crypto.getRandomValues</code>. Its histogram fluctuates. Larger samples tend to approach 8 bits per byte. These plots cannot establish cryptographic security or measure physical entropy.</p>
+  <p>The map shows one pixel per byte in row order. Select a bit to isolate one binary plane. A partial last row stays blank. The trace covers up to 512 bytes. The histogram counts occurrences of each byte. Adjacent correlation compares successive values using Pearson’s coefficient, which is undefined for constant inputs or fewer than three bytes.</p>
+  <p>The spectrum shows peak amplitude in each frequency band, in dB relative to a full-scale sine. It uses a mean-removed Hann-windowed FFT on the longest power-of-two prefix of the sample, with a display floor of −100 dB. Frequencies run from 0 to 0.5 cycles per byte. Microphone spectra use kHz instead.</p>
+  <p>Media mode displays the latest window from each device. Microphone samples use unsigned 8-bit mono PCM. Successive windows can overlap or skip samples as the refresh rate changes. When both devices run, they update independently. Select either preview to inspect it. The comparison sample stays fixed until you choose New reference.</p>
+  <p>On supported devices, choose Front or Rear before selecting Camera or Both. To switch cameras, stop capture and choose Sample again. The browser may choose another camera. Check the preview and the reported direction.</p>
+  <p>The camera uses a centered square crop. Grayscale stores one brightness byte per pixel. RGB8 stores red, green and blue in order. RGBA8 adds alpha, usually 255 for opaque camera frames. That repeated byte affects the histogram and entropy.</p>
+  <p>Windows are measured in bytes. Each starts at the top left and proceeds across rows. With RGB8, each available size ends after the next pixel’s red byte. The preview shows complete pixels only. The plots and raw binary download include every sampled byte, including that final red byte.</p>
+</details>
+<p class="formats">For PCM16LE audio, more camera resolutions, serial inputs and larger analysis windows, open <a href="/api-sources.html">Source Lab</a>.</p>
+</main>
+<footer>
+  <span>Entropy Service · Browser edition</span>
+  <a href="https://github.com/fantuz/entropy-service/releases/latest">Download the native service ↗</a>
+</footer>
+<script src="/randomness-lab.js"></script>
+</body>
+</html>

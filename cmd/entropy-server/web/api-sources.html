@@ -18,7 +18,7 @@
   <main class="panel analysis-panel">
     <h1><span data-i18n="Source Lab">Source Lab</span></h1>
     <p><span data-i18n="Experimental tools: generate, inspect and compare browser sources. Start grants access only to the source you select; Stop releases it.">Experimental tools: generate, inspect and compare browser sources. Start grants access only to the source you select; Stop releases it.</span></p>
-    <nav class="lab-menu" aria-label="Lab tools" data-i18n-aria-label="Lab tools"><button type="button" id="lab-create-source"><span data-i18n="Register a source…">Register a source…</span></button><a href="/api-socket.html"><span data-i18n="Socket lab">Socket lab</span></a></nav>
+    <nav class="lab-menu" aria-label="Lab tools" data-i18n-aria-label="Lab tools"><button type="button" id="lab-create-source"><span data-i18n="Register a source…">Register a source…</span></button><a href="/api-socket.html"><span data-i18n="Socket lab">Socket lab</span></a><a href="/api-randomness.html"><span data-i18n="Randomness lab (English)">Randomness lab (English)</span></a></nav>
     <section class="analysis-card" aria-labelledby="lab-source-title">
       <h2 class="analysis-label" id="lab-source-title"><span data-i18n="Source &amp; sampling">Source &amp; sampling</span></h2>
       <form id="lab-config">
@@ -29,7 +29,14 @@
           <label><span data-i18n="Representation">Representation</span> <select id="lab-transform"><option value="raw" data-i18n="Original bytes">Original bytes</option><option value="xor" data-i18n="XOR previous sample">XOR previous sample</option><option value="lsb" data-i18n="LSB → 0/255">LSB → 0/255</option></select></label>
           <label class="lab-only" data-modes="constant" hidden><span data-i18n="Constant (0–255)">Constant (0–255)</span> <input id="lab-constant" type="number" min="0" max="255" step="1" value="0"></label>
           <label class="lab-only" data-modes="pattern" hidden><span data-i18n="Pattern (hex)">Pattern (hex)</span> <input id="lab-pattern" type="text" value="00ff" maxlength="1536" spellcheck="false"></label>
-          <label class="lab-only lab-file" data-modes="file" hidden><span data-i18n="Local file (up to 32 MiB)">Local file (up to 32 MiB)</span> <input id="lab-file" type="file"></label>
+          <label class="lab-only lab-file" data-modes="file" hidden><span data-i18n="Local file">Local file</span> <input id="lab-file" type="file"></label>
+          <label class="lab-only" data-modes="camera media" hidden><span data-i18n="Camera preference">Camera preference</span>
+            <select id="lab-camera-facing" aria-describedby="lab-camera-info">
+              <option value="auto" data-i18n="Automatic">Automatic</option>
+              <option value="user" data-i18n="Front camera">Front camera</option>
+              <option value="environment" data-i18n="Rear camera">Rear camera</option>
+            </select>
+          </label>
           <label class="lab-only" data-modes="camera media" hidden><span data-i18n="Pixel format">Pixel format</span> <select id="lab-format"><option value="rgb" data-i18n="RGB8">RGB8</option><option value="rgba" data-i18n="RGBA8 (includes alpha)">RGBA8 (includes alpha)</option></select></label>
           <label class="lab-only" data-modes="camera media" hidden><span data-i18n="Capture size">Capture size</span> <select id="lab-resolution"><option value="160x120">160 × 120</option><option value="320x240" selected>320 × 240</option><option value="640x480">640 × 480</option></select></label>
           <label class="lab-only" data-modes="serial" hidden><span data-i18n="Baud">Baud</span> <select id="lab-baud"><option>9600</option><option>19200</option><option>57600</option><option selected>115200</option><option>230400</option></select></label>
@@ -41,8 +48,19 @@
           <label class="lab-only" data-modes="rtsp" hidden><span data-i18n="Camera password">Camera password</span> <input id="lab-camera-password" type="password" maxlength="1024" autocomplete="off"></label>
         </div>
         <p id="lab-audio-help" class="note lab-only" data-modes="microphone linein media" hidden><span data-i18n="Start or Sample once requests microphone permission (also used for line-in) and reveals input names. Line-in requires an explicit input: browsers cannot identify physical ports reliably. If names are hidden, allow microphone permission for this site and refresh inputs. Check Windows Sound input and privacy settings for a missing or silent device. First / left avoids stereo phase cancellation; choose Second / right or Mono mix when needed. Captured audio stays in this browser and is not played.">Start or Sample once requests microphone permission (also used for line-in) and reveals input names. Line-in requires an explicit input: browsers cannot identify physical ports reliably. If names are hidden, allow microphone permission for this site and refresh inputs. Check Windows Sound input and privacy settings for a missing or silent device. First / left avoids stereo phase cancellation; choose Second / right or Mono mix when needed. Captured audio stays in this browser and is not played.</span></p>
+        <p id="lab-camera-info" class="note lab-only" data-modes="camera media" role="status" hidden><span id="lab-camera-actual"></span> <span id="lab-camera-note"></span></p>
         <div class="lab-actions"><button id="lab-start" type="submit"><span data-i18n="Start">Start</span></button><button id="lab-once" type="button"><span data-i18n="Sample once">Sample once</span></button><button id="lab-stop" type="button" disabled><span data-i18n="Stop">Stop</span></button></div>
       </form>
+      <div class="lab-only lab-paging" data-modes="file" hidden>
+        <div class="analysis-controls">
+          <button id="lab-file-prev" type="button" disabled><span data-i18n="Previous page">Previous page</span></button>
+          <label><span data-i18n="Page">Page</span> <input id="lab-file-page" type="number" min="1" value="1" step="1" disabled></label>
+          <button id="lab-file-go" type="button" disabled><span data-i18n="Go to page">Go to page</span></button>
+          <button id="lab-file-next" type="button" disabled><span data-i18n="Next page">Next page</span></button>
+        </div>
+        <p id="lab-file-range" class="analysis-meta" role="status"></p>
+        <p class="note"><span data-i18n="Sample bytes sets the page size. Files stay in this tab.">Sample bytes sets the page size. Files stay in this tab.</span></p>
+      </div>
       <div id="lab-trends" class="lab-only" data-modes="camera microphone linein media" hidden>
         <div class="analysis-controls">
           <strong><span data-i18n="Shannon bits/B">Shannon bits/B</span> · <span data-i18n="Original bytes">Original bytes</span> · 60 s</strong>
@@ -116,6 +134,43 @@
       <p class="note"><span data-i18n="Off by default. Hiding the preview saves display work; sampling still captures camera pixels until Stop. Network preview changes apply on the next Start.">Off by default. Hiding the preview saves display work; sampling still captures camera pixels until Stop. Network preview changes apply on the next Start.</span></p>
       <video id="lab-video" muted playsinline hidden aria-label="Local camera preview" data-i18n-aria-label="Local camera preview"></video>
       <canvas id="lab-network-preview" hidden role="img" aria-label="Decoded network camera preview"></canvas>
+    </section>
+    <section class="analysis-card lab-compare" aria-labelledby="lab-map-title">
+      <h2 id="lab-map-title" class="analysis-label"><span data-i18n="Byte map and comparison">Byte map and comparison</span></h2>
+      <div class="analysis-controls">
+        <label><span data-i18n="Bit plane">Bit plane</span>
+          <select id="lab-plane">
+            <option value="-1" data-i18n="Grayscale">Grayscale</option>
+            <option value="7" data-i18n="7 · MSB">7 · MSB</option>
+            <option value="6">6</option><option value="5">5</option><option value="4">4</option>
+            <option value="3">3</option><option value="2">2</option><option value="1">1</option>
+            <option value="0" data-i18n="0 · LSB">0 · LSB</option>
+          </select>
+        </label>
+        <label><span data-i18n="Reference">Reference</span>
+          <select id="lab-reference" aria-describedby="lab-reference-help">
+            <option value="off" data-i18n="Off">Off</option>
+            <option value="crypto" data-i18n="Web Crypto">Web Crypto</option>
+            <option value="counter" data-i18n="Counter 0…255">Counter 0…255</option>
+            <option value="pinned" id="lab-pinned" data-i18n="Pinned window" disabled>Pinned window</option>
+          </select>
+        </label>
+        <button type="button" id="lab-pin" disabled><span data-i18n="Pin current window">Pin current window</span></button>
+        <button type="button" id="lab-new-reference" hidden><span data-i18n="New reference">New reference</span></button>
+      </div>
+      <p class="note" id="lab-reference-help"><span data-i18n="Pin a window to compare it with later samples. Choose Off to discard it.">Pin a window to compare it with later samples. Choose Off to discard it.</span></p>
+      <div class="lab-maps">
+        <figure id="lab-current-view" hidden>
+          <figcaption id="lab-current-caption"><span data-i18n="Window">Window</span> · <span id="lab-current-stats"></span></figcaption>
+          <canvas id="lab-byte-map" role="img" aria-labelledby="lab-current-caption"></canvas>
+        </figure>
+        <figure id="lab-reference-view" hidden>
+          <figcaption id="lab-reference-caption"><span class="lab-dash" aria-hidden="true"></span><span data-i18n="Reference">Reference</span> · <span id="lab-reference-stats"></span></figcaption>
+          <canvas id="lab-reference-map" role="img" aria-labelledby="lab-reference-caption"></canvas>
+        </figure>
+      </div>
+      <p class="analysis-meta" id="lab-plane-info" hidden></p>
+      <p class="note" id="lab-overlay-note" hidden><span data-i18n="Long dashes show the reference on the trace, histogram and available spectrum.">Long dashes show the reference on the trace, histogram and available spectrum.</span></p>
     </section>
     <!-- BEGIN SHARED ANALYSIS -->
     <div class="analysis-controls compact-controls">
@@ -282,6 +337,7 @@
   <script src="/diagnostic-workspace.js" defer></script>
   <script src="/analysis-workspace.js" defer></script>
   <script src="/lab-samples.js" defer></script>
+  <script src="/lab-comparison.js" defer></script>
   <script src="/lab-adapters.js" defer></script>
   <script src="/lab-registration.js" defer></script>
   <script src="/display-clock.js" defer></script>
