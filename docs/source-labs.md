@@ -53,6 +53,18 @@ byte of the next pixel. The download includes that byte and the preview
 shows only complete pixels. RGBA8 adds an alpha byte, usually 255, which
 can create a histogram peak and reduce measured entropy.
 
+### Select a phone camera
+
+Open **Media** in the compact lab or choose **Camera pixels** or
+**Camera + microphone** in Source Lab. Select **Front** for the selfie camera,
+**Rear** for the outward-facing camera or **Auto** for the browser's default.
+This works with snapshots and continuous capture. Stop capture before switching
+the camera, then start again. Choosing a direction alone never requests access.
+
+Front and rear are preferences. The browser may select another camera or omit
+its direction. Check the reported direction and preview after granting access.
+Browsers without a camera direction control stay on Auto. Use HTTPS or localhost.
+
 The formats change the byte distribution. Compare readings from the same
 format. For serial devices, network cameras, transforms, larger sample
 windows and detailed audio diagnostics, follow **Source Lab**.

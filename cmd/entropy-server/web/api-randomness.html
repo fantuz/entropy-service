@@ -55,14 +55,25 @@
     <label><input type="radio" name="mode" id="live" checked>Continuous</label>
     <label><input type="radio" name="mode" id="single">One sample</label>
   </div>
-  <div class="cameraField">
-    <label for="cameraFormat">Camera format</label>
-    <select id="cameraFormat" aria-describedby="cameraHint">
-      <option value="gray" selected>Grayscale</option>
-      <option value="rgb">RGB8</option>
-      <option value="rgba">RGBA8</option>
-    </select>
+  <div class="cameraOptions">
+    <div class="cameraField">
+      <label for="cameraFacing">Camera</label>
+      <select id="cameraFacing" aria-describedby="facingHint">
+        <option value="auto" selected>Auto</option>
+        <option value="user">Front</option>
+        <option value="environment">Rear</option>
+      </select>
+    </div>
+    <div class="cameraField">
+      <label for="cameraFormat">Camera format</label>
+      <select id="cameraFormat" aria-describedby="cameraHint">
+        <option value="gray" selected>Grayscale</option>
+        <option value="rgb">RGB8</option>
+        <option value="rgba">RGBA8</option>
+      </select>
+    </div>
   </div>
+  <p id="facingHint" aria-live="polite"></p>
   <p id="cameraHint" aria-live="polite"></p>
   <p id="captureText"></p>
   <p>Choose an input to request access. Stop, switch sources or hide this page to end capture.</p>
@@ -87,6 +98,7 @@
       <canvas id="trend" role="img" aria-label="Recent Shannon entropy, zero to eight bits per byte"></canvas>
     </div>
   </div>
+  <p id="facingReport" role="status"></p>
   <p id="captureInfo"></p>
 </section>
 <p role="alert" id="msg"></p>
@@ -133,6 +145,7 @@
   <p>The map shows one pixel per byte in row order. Select a bit to isolate one binary plane. A partial last row stays blank. The trace covers up to 512 bytes. The histogram counts occurrences of each byte. Adjacent correlation compares successive values using Pearson’s coefficient, which is undefined for constant inputs or fewer than three bytes.</p>
   <p>The spectrum shows peak amplitude in each frequency band, in dB relative to a full-scale sine. It uses a mean-removed Hann-windowed FFT on the longest power-of-two prefix of the sample, with a display floor of −100 dB. Frequencies run from 0 to 0.5 cycles per byte. Microphone spectra use kHz instead.</p>
   <p>Media mode displays the latest window from each device. Microphone samples use unsigned 8-bit mono PCM. Successive windows can overlap or skip samples as the refresh rate changes. When both devices run, they update independently. Select either preview to inspect it. The comparison sample stays fixed until you choose New reference.</p>
+  <p>On supported devices, choose Front or Rear before selecting Camera or Both. To switch cameras, stop capture and choose Sample again. The browser may choose another camera. Check the preview and the reported direction.</p>
   <p>The camera uses a centered square crop. Grayscale stores one brightness byte per pixel. RGB8 stores red, green and blue in order. RGBA8 adds alpha, usually 255 for opaque camera frames. That repeated byte affects the histogram and entropy.</p>
   <p>Windows are measured in bytes. Each starts at the top left and proceeds across rows. With RGB8, each available size ends after the next pixel’s red byte. The preview shows complete pixels only. The plots and raw binary download include every sampled byte, including that final red byte.</p>
 </details>

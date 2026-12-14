@@ -135,8 +135,13 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 .mediaModes{display:flex;gap:6px;margin:16px 0}
 .mediaModes label{display:flex;align-items:center;gap:6px;padding:9px 10px;flex:1;background:#0d1317;border-radius:7px;font-size:14px;cursor:pointer}
 .mediaModes input{margin:0;accent-color:var(--green)}
-.cameraField{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:14px;font-weight:600}
-.cameraField select{flex:1;max-width:58%;min-width:112px}
+.cameraOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cameraField{display:grid;gap:5px;font-size:14px;font-weight:600}
+.cameraField select{width:100%;min-width:0;font-size:16px}
+#facingHint{margin-top:8px}
+#facingReport{padding:0 18px 6px;margin:0;color:var(--green);font-size:13px}
+#facingReport:empty{display:none}
+#facingReport[data-warning=true]{color:var(--amber)}
 #cameraHint{margin-top:8px;color:var(--text)}
 #picture{image-rendering:pixelated}
 dialog .actions button{flex:auto}
@@ -174,6 +179,7 @@ dialog #cancel{background:none;border-color:transparent;color:#c6d7dd}
 .device:disabled{flex-wrap:nowrap;padding:0}
 .deviceGrid .trend{min-width:100%}
 #captureInfo{padding:0 12px 12px}
+#facingReport{padding:0 12px 6px}
 .device canvas{width:50px;height:50px}
 .device small{font-size:11px}
 #stop{order:1}
@@ -206,6 +212,7 @@ nav button{height:32px}
 :root[data-theme="light"] :is(nav,.controls,.aux,dialog) :is(button,select):hover{border-color:var(--green)}
 :root[data-theme="light"] .controls :is(button[aria-pressed=true],.primary){color:white;background:var(--green)}
 :root[data-theme="light"] .mediaModes label{background:var(--surface-raised)}
+:root[data-theme="light"] dialog #cancel{color:var(--sub)}
 @media(max-width:600px){
   nav .brand{flex-basis:100%}
   nav button{margin-left:auto}

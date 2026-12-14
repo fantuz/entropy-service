@@ -501,14 +501,30 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
             page.locator("#save").click()
         assert Path(compact_download.value.path()).read_bytes()==b"tail"
         assert page.evaluate("labMediaRequests.length") == 0
-        for index, (mode, label, side) in enumerate((("rgb", "RGB8", 19), ("rgba", "RGBA8", 16))):
+        for index, (mode, label, side, facing) in enumerate((
+            ("gray", "Grayscale", 32, "auto"), ("rgb", "RGB8", 19, "user"), ("rgba", "RGBA8", 16, "environment")
+        )):
             page.locator('[data-source="media"]').click()
             page.locator("#single").check()
+            choice=page.locator("#cameraFacing")
+            if index==0:
+                expect(choice).to_have_value("auto")
+            if choice.is_enabled():
+                choice.select_option(facing)
+            else:
+                expect(page.locator("#facingHint")).to_contain_text("automatic camera selection only")
+            preference=choice.input_value()
             page.locator("#cameraFormat").select_option(mode)
             expect(page.locator("#cameraHint")).to_contain_text(label)
             assert page.evaluate("labMediaRequests.length") == index
             page.locator("#camera").click()
             expect(page.locator("#media")).to_be_hidden(timeout=12000)
+            constraints=page.evaluate("labMediaRequests.at(-1).video")
+            if preference=="auto":
+                assert "facingMode" not in constraints
+            else:
+                assert constraints["facingMode"]=={"ideal":preference}
+            expect(page.locator("#facingReport")).to_be_visible()
             expect(page.locator("#videoFormat")).to_contain_text(label)
             with page.expect_download() as camera:
                 page.locator("#save").click()
@@ -594,7 +610,18 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         page.locator("#lab-bytes").fill("4096")
         for kind in ["crypto","pattern","camera","microphone","media","serial"]:
             print(f"{engine}: capture {kind}",flush=True)
-            page.locator("#lab-kind").select_option(kind);page.locator("#lab-once").click()
+            page.locator("#lab-kind").select_option(kind)
+            if kind in ("camera", "media"):
+                chooser = page.locator("#lab-camera-facing")
+                expect(chooser).to_be_visible()
+                before = page.evaluate("labMediaRequests.length")
+                if chooser.is_enabled():
+                    chooser.select_option("user" if kind == "camera" else "environment")
+                preference = chooser.input_value()
+                assert page.evaluate("labMediaRequests.length") == before
+            else:
+                expect(page.locator("#lab-camera-facing")).to_be_hidden()
+            page.locator("#lab-once").click()
             try:
                 expect(page.locator("#lab-download")).to_be_enabled(timeout=15000)
             except AssertionError:
@@ -604,18 +631,28 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
             if kind in ["camera","microphone","media"]:
                 page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
                 expect(page.locator("#lab-video")).to_be_hidden()
+            if kind in ("camera", "media"):
+                capture = page.evaluate("labMediaRequests.at(-1)")
+                expected = None if preference == "auto" else {"ideal": preference}
+                assert capture["video"].get("facingMode") == expected
+                assert page.evaluate("labMediaRequests.length") == before + 1
+                expect(page.locator("#lab-camera-info")).to_be_visible()
             if kind=="serial":
                 page.wait_for_function("serialClosed>0")
                 expect(page.locator("#lab-input-bytes")).to_have_text("4")
         # A shared grant serves both inputs. Switching analysis must not open
         # either device again, or confuse PCM metadata and camera bytes.
         page.locator("#lab-kind").select_option("media")
+        if page.locator("#lab-camera-facing").is_enabled():
+            page.locator("#lab-camera-facing").select_option("user")
         captures=page.evaluate("labMediaRequests.length")
         page.locator("#lab-start").click()
         expect(page.locator("#lab-source-info")).to_contain_text("PCM16LE mono",timeout=15000)
         page.wait_for_function("""['audio','camera'].every(id =>
             document.getElementById(id+'-history').getAttribute('d')?.includes(' L'))""")
         assert page.evaluate("labMediaRequests.at(-1).audio && !!labMediaRequests.at(-1).video")
+        if page.locator("#lab-camera-facing").input_value() == "user":
+            assert page.evaluate("labMediaRequests.at(-1).video.facingMode.ideal") == "user"
         page.locator("#lab-monitor").select_option("camera")
         expect(page.locator("#lab-source-info")).to_contain_text("RGB8")
         expect(page.locator("#lab-download")).to_be_enabled()

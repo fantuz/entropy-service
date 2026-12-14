@@ -248,14 +248,41 @@ function downloadLabel(label){
   $('save').title=label;
   $('save').setAttribute('aria-label',label);
 }
+function cameraConstraints(facing){
+  const video={width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}};
+  if(facing==='user'||facing==='environment')video.facingMode={ideal:facing};
+  return video;
+}
+function facingReport(preference,actual){
+  const labels={user:'Front',environment:'Rear',left:'Left-facing',right:'Right-facing'};
+  const known=labels[actual];
+  if(preference==='auto')return known?known+' camera selected automatically.':'Auto camera · direction not reported.';
+  if(actual===preference)return known+' camera.';
+  const requested=labels[preference]+' camera requested. ';
+  return requested+(known?'The browser selected the '+known.toLowerCase()+' camera instead.':'Camera direction not reported. Check the preview.');
+}
+function facingSupported(){
+  const supported=navigator.mediaDevices.getSupportedConstraints?.();
+  return !supported||!!supported.facingMode;
+}
+function describeFacing(){
+  const selector=$('cameraFacing');
+  selector.disabled=!facingSupported();
+  if(selector.disabled)selector.value='auto';
+  $('facingHint').textContent=selector.disabled?'This browser supports automatic camera selection only.':
+    selector.value==='auto'?'Auto lets your browser choose the camera.':
+    'The browser may use a different camera if your preference is unavailable.';
+}
 function describeMedia(){
   const n=Number($('size').value);
   $('cameraHint').textContent=cameraWindow(n,$('cameraFormat').value).description;
   $('captureText').textContent='Microphone · '+format(n)+' mono samples (about '+(n/48000).toFixed(2)+' s at 48 kHz).';
 }
 $('cameraFormat').onchange=describeMedia;
+$('cameraFacing').onchange=describeFacing;
 function pendingUI(wait){
   for(const id of ['mic','camera','both','live','single','cameraFormat'])$(id).disabled=wait;
+  $('cameraFacing').disabled=wait||!facingSupported();
 }
 function finishCapture(message=''){
   const job=active;
@@ -284,6 +311,7 @@ function showMedia(){
     $('msg').textContent='Media input requires HTTPS, browser support and an available device.';return;
   }
   describeMedia();
+  describeFacing();
   $('progress').textContent='';
   $('media').showModal();
 }
@@ -378,6 +406,9 @@ function receive(job,key,bytes){
     reference=inspect(cryptoBytes(job.n));current=data.latest;
     $('audioFormat').textContent=job.hz?(job.hz/1000)+' kHz · mono':'';
     $('videoFormat').textContent=job.camera?job.camera.label+' · '+job.camera.crop+' crop':'';
+    const report=$('facingReport');
+    report.textContent=job.camera?facingReport(job.camera.preference,job.camera.actual):'';
+    report.dataset.warning=!!job.camera&&job.camera.preference!=='auto'&&job.camera.preference!==job.camera.actual;
     for(const k of mediaKeys){
       if(job.keys.includes(k))putPreview(k,job.data[k]);
       else{
@@ -455,6 +486,7 @@ async function capture(kind){
   const n=Number($('size').value),keys=kind==='both'?mediaKeys:[kind],data={};
   for(const k of keys)data[k]={time:-Infinity,count:0,history:[]};
   const camera=keys.includes('video')?cameraWindow(n,$('cameraFormat').value):null;
+  if(camera)camera.preference=$('cameraFacing').value;
   const job=active={keys,data,n,camera,live:$('live').checked};
   ++revision;
   $('msg').textContent='';
@@ -468,11 +500,12 @@ async function capture(kind){
     }
     const stream=await navigator.mediaDevices.getUserMedia({
       audio:audio?{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,
-      video:video?{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}}:false
+      video:video?cameraConstraints(camera.preference):false
     });
     if(job!==active){stopTracks(stream);return}
     job.stream=stream;
     if(document.hidden){cancelCapture();return}
+    if(camera)camera.actual=stream.getVideoTracks()[0]?.getSettings?.()?.facingMode;
     job.start=performance.now();
     for(const t of stream.getTracks())t.onended=()=>{if(job===active)finishCapture('Capture stopped because a device disconnected.')};
     $('progress').textContent='Reading the first sample…';
@@ -483,6 +516,10 @@ async function capture(kind){
     await Promise.all([audio&&readAudio(job,stream),video&&readCamera(job,stream)]);
   }catch(err){
     if(active!==job)return;
+    if(camera&&camera.preference!=='auto'&&['NotFoundError','OverconstrainedError'].includes(err.name)){
+      finishCapture('The requested inputs are unavailable. Try Auto or select one input at a time.');
+      return;
+    }
     finishCapture('Could not access this input. '+(err.name==='NotAllowedError'?'Check browser permissions.':err.message)+(kind==='both'?' Try one device at a time.':''));
   }
 }

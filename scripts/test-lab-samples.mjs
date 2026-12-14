@@ -7,13 +7,28 @@ const root=new URL("../cmd/entropy-server/web/",import.meta.url);
 
 // Pin the reviewed standalone release without keeping a second HTML copy.
 assert.equal(createHash("sha256").update(standaloneHTML()).digest("hex"),
-    "93f4e66a3c971adf265bab0e9b7387e7dcab3fbf3156e37572daa355d8148e6b",
+    "37ac9e51e512c5ac62964baf30687f3d3d5b98dfaf48f31b93ecba65c1246f74",
     "Check the compact lab export against the intended Pages release");
 
 // Run the compact lab's pure sampling functions before its first DOM binding.
 const compact={};
 const script=readFileSync(new URL("randomness-lab.js",root),"utf8");
 vm.runInNewContext(script.split("$('cameraFormat').onchange")[0],compact);
+assert(!("facingMode" in compact.cameraConstraints("auto")));
+for(const facing of ["user","environment"]){
+    const video=compact.cameraConstraints(facing);
+    assert.equal(video.facingMode.ideal,facing);
+    assert(!("exact" in video.facingMode));
+}
+assert.match(compact.facingReport("auto","environment"),/Rear camera/);
+assert.equal(compact.facingReport("user","user"),"Front camera.");
+assert.match(compact.facingReport("user","environment"),/rear camera instead/);
+assert.match(compact.facingReport("environment",undefined),/not reported/);
+compact.navigator={mediaDevices:{getSupportedConstraints:()=>({})}};
+assert.equal(compact.facingSupported(),false);
+compact.navigator.mediaDevices.getSupportedConstraints=()=>({facingMode:true});
+assert.equal(compact.facingSupported(),true);
+
 for(const size of [1024,4096,16384,65536]){
     for(const [mode,channels] of [["gray",1],["rgb",3],["rgba",4]]){
         const spec=compact.cameraWindow(size,mode);

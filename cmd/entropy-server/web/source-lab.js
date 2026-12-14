@@ -61,6 +61,24 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         finally{if(!disposed&&request===audioRequest)$("lab-audio-refresh").disabled=false;}
     }
     const audioKind=kind=>["microphone","linein","media"].includes(kind);
+    // Keep the facing report independent of the microphone level notice in
+    // combined mode. Undefined means no capture yet, null an unknown direction.
+    let cameraResult;
+    function describeCamera(){
+        const select=$("lab-camera-facing");
+        if(!select||!["camera","media"].includes($("lab-kind").value))return;
+        select.disabled=!window.EntropyLabAdapters.facingSupported();
+        if(select.disabled)select.value="auto";
+        const actual={user:"Front camera selected.",environment:"Rear camera selected.",
+            left:"Left-facing camera selected.",right:"Right-facing camera selected."};
+        setText($("lab-camera-actual"),cameraResult===undefined?"":actual[cameraResult]||"Camera direction not reported. Check the preview.");
+        let note="";
+        if(select.disabled)note="This browser supports automatic camera selection only.";
+        else if(cameraResult===undefined)note="Check the preview to confirm which camera the browser uses.";
+        else if(cameraResult&&select.value!=="auto"&&select.value!==cameraResult)
+            note="The browser selected a different camera than requested.";
+        setText($("lab-camera-note"),note);
+    }
     const audioDevicesChanged=()=>{if(audioKind($("lab-kind").value))void refreshAudioInputs();};
     const trends={audio:new helpers.MediaTrend(),camera:new helpers.MediaTrend()};
     function clearTrends(){
@@ -220,6 +238,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         const result={kind:selected,selection:selected,size,refresh,maxBytes:Math.min(helpers.MAX_BYTES,catalog.max_bytes),cadenceApplied:!["websocket","serial"].includes(selected),transform:$("lab-transform").value,label:$("lab-kind").selectedOptions[0].textContent,
             value:Number($("lab-constant")?.value||0),pattern:selected==="pattern"?helpers.pattern($("lab-pattern").value):Uint8Array.of(0,255),
             file:$("lab-file")?.files[0],resolution:$("lab-resolution")?.value||"320x240",format:$("lab-format")?.value||"rgb",baud:Number($("lab-baud")?.value||115200)};
+        if(selected==="camera"||selected==="media")result.cameraFacing=$("lab-camera-facing").value;
         if(selected==="media"){
             result.monitor=$("lab-monitor").value;
             result.label=$("lab-monitor").selectedOptions[0].textContent;
@@ -275,6 +294,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             setText($("lab-source-info"),"");
         }
         stopTransport();generation++;options=requested;once=single;finishing=false;paused=false;running=true;
+        cameraResult=undefined;describeCamera();
         clearTrends();
         setText($("lab-transport-info"),"");
         if($("lab-body-preview"))$("lab-body-preview").textContent="";
@@ -285,6 +305,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         try{
             const close=await window.EntropyLabAdapters.start(options,{signal,video:$("lab-video"),
                 info(message,key=message,values={}){if(token===generation&&!signal.aborted)setText($("lab-transport-info"),key,values);},
+                cameraInfo(actual){if(token===generation&&!signal.aborted){cameraResult=actual;describeCamera();}},
                 previewEnabled:()=>$("lab-show-preview").checked,previewCanvas:$("lab-network-preview"),
                 ready(){if(token===generation&&!signal.aborted){meter.reset(performance.now());status("waiting","Source ready · awaiting sample");if(audioKind(options.kind))void refreshAudioInputs();}},
                 emit:(bytes,encoding,audioMetadata,image,fileOffset)=>capture(bytes,encoding,token,audioMetadata,image,fileOffset),
@@ -323,6 +344,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
             setText($("lab-url-label"),schema.label);$("lab-url").placeholder=browserExample(sourceKind);
         }
         if($("lab-file"))$("lab-file").required=kind==="file";
+        describeCamera();
         $("lab-preview-card").hidden=!["camera","media","rtsp"].includes(kind);
         const source=catalog.sources.find(value=>value.id===$("lab-registered")?.value);
         if($("lab-route-help")){
@@ -355,7 +377,7 @@ window.addEventListener("pageshow", event => { if(event.persisted)location.reloa
         for(const id of ["lab-file","lab-bytes"])$(id).addEventListener("change",()=>{replayFile=false;fileControls(1);});
     }
     $("lab-config").addEventListener("submit",event=>{event.preventDefault();void start(false);});
-    $("lab-config").addEventListener("change",clearTrends);
+    $("lab-config").addEventListener("change",()=>{cameraResult=undefined;clearTrends();});
     $("lab-monitor")?.addEventListener("change",()=>{
         // Changing the inspected input never changes the device grant. Start
         // a new worker epoch and XOR baseline so neither can mix input types.

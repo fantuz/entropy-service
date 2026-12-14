@@ -53,14 +53,23 @@
         return devices.filter(device=>device.kind==="audioinput"&&device.deviceId&&device.deviceId!=="default")
             .map(device=>({id:device.deviceId,label:device.label}));
     }
-    function cameraConstraints(resolution) {
+    function facingSupported() {
+        // Older implementations can omit the capability query. An unknown
+        // ideal constraint is ignored, so the preference is safe to try.
+        const supported=navigator.mediaDevices?.getSupportedConstraints?.();
+        return !supported||!!supported.facingMode;
+    }
+    function cameraConstraints({resolution,cameraFacing}) {
         const [width,height]=resolution.split("x").map(Number);
-        return {width:{ideal:width},height:{ideal:height}};
+        const video={width:{ideal:width},height:{ideal:height}};
+        if((cameraFacing==="user"||cameraFacing==="environment")&&facingSupported())
+            video.facingMode={ideal:cameraFacing};
+        return video;
     }
     function detachCamera(video,stream) {
         if(stream && video.srcObject===stream){video.pause();video.srcObject=null;video.hidden=true;}
     }
-    async function cameraReader(options,stream,video,previewEnabled,signal,error) {
+    async function cameraReader(options,stream,video,previewEnabled,signal,error,cameraInfo) {
         const [width,height]=options.resolution.split("x").map(Number);
         const track=stream.getVideoTracks()[0];
         if(!track||track.readyState==="ended")throw new Error("Camera disconnected");
@@ -73,7 +82,8 @@
         const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
         const ctx=canvas.getContext("2d",{willReadFrequently:true});
         const channels=options.format==="rgba"?4:3;
-        const settings=track.getSettings();
+        const settings=track.getSettings?.()||{};
+        cameraInfo(["user","environment","left","right"].includes(settings.facingMode)?settings.facingMode:null);
         const encoding=`${channels===4?"RGBA8":"RGB8"} ${width}×${height} row-major prefix · camera ${settings.width||"?"}×${settings.height||"?"} @ ${settings.frameRate||"?"} fps`;
         return ()=>{
             if(video.readyState<2||track.muted)return null;
@@ -85,7 +95,7 @@
             return {bytes,encoding};
         };
     }
-    async function start(options,{signal,emit,ready,end,error,video,previewEnabled=()=>false,previewCanvas,info=()=>{}}) {
+    async function start(options,{signal,emit,ready,end,error,video,previewEnabled=()=>false,previewCanvas,info=()=>{},cameraInfo=()=>{}}) {
         const {kind,size,refresh}=options;
         // Keep the rendered first argument for existing adapter consumers, and
         // provide the key/values so the UI can update an active notice on a
@@ -181,12 +191,13 @@
         }
         if(kind==="camera") {
             if(!navigator.mediaDevices?.getUserMedia)throw new Error("Camera access needs a supported browser and HTTPS or localhost");
-            const stream=await navigator.mediaDevices.getUserMedia({video:cameraConstraints(options.resolution),audio:false});
+            if(signal.aborted)throw aborted();
+            const stream=await navigator.mediaDevices.getUserMedia({video:cameraConstraints(options),audio:false});
             let cancelTimer=()=>{};
             const close=()=>{cancelTimer();stream.getTracks().forEach(track=>track.stop());detachCamera(video,stream);};
             guard(signal,close);
             try {
-                const pixels=await cameraReader(options,stream,video,previewEnabled,signal,error);
+                const pixels=await cameraReader(options,stream,video,previewEnabled,signal,error,cameraInfo);
                 ready();
                 cancelTimer=periodic(signal,refresh,()=>{
                     const sample=pixels();
@@ -216,7 +227,7 @@
                 if(signal.aborted)throw aborted();
                 const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2}};
                 if(options.audioDeviceId)audio.deviceId={exact:options.audioDeviceId};
-                stream=await navigator.mediaDevices.getUserMedia({audio,video:dual?cameraConstraints(options.resolution):false});
+                stream=await navigator.mediaDevices.getUserMedia({audio,video:dual?cameraConstraints(options):false});
                 if(signal.aborted)throw aborted();
                 const track=stream.getAudioTracks()[0];
                 if(!track||track.readyState==="ended")throw new Error("Audio input disconnected; choose an available input and Start again");
@@ -227,7 +238,7 @@
                 if(channel==="right"&&settings.channelCount===1)throw new Error("This input is mono; choose First / left channel");
                 // A single permission request owns both devices. Never interleave
                 // camera bytes and PCM, even if their buffer sizes happen to match.
-                const pixels=dual?await cameraReader(options,stream,video,previewEnabled,signal,problem=>{close();error(problem);}):null;
+                const pixels=dual?await cameraReader(options,stream,video,previewEnabled,signal,problem=>{close();error(problem);},cameraInfo):null;
                 const source=context.createMediaStreamSource(stream),analyser=context.createAnalyser(),mute=context.createGain();
                 analyser.fftSize=Math.max(32,2**Math.floor(Math.log2(Math.min(32768,Math.max(32,size/2)))));
                 // Explicit channels avoid cancellation when stereo inputs have
@@ -293,5 +304,5 @@
         }
         throw new Error("Unknown source type");
     }
-    window.EntropyLabAdapters=Object.freeze({start,audioInputs});
+    window.EntropyLabAdapters=Object.freeze({start,audioInputs,facingSupported});
 })();
