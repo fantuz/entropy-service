@@ -144,8 +144,13 @@ nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 .mediaModes{display:flex;gap:6px;margin:16px 0}
 .mediaModes label{display:flex;align-items:center;gap:6px;padding:9px 10px;flex:1;background:#0d1317;border-radius:7px;font-size:14px;cursor:pointer}
 .mediaModes input{margin:0;accent-color:var(--green)}
-.cameraField{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:14px;font-weight:600}
-.cameraField select{flex:1;max-width:58%;min-width:112px}
+.cameraOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cameraField{display:grid;gap:5px;font-size:14px;font-weight:600}
+.cameraField select{width:100%;min-width:0;font-size:16px}
+#facingHint{margin-top:8px}
+#facingReport{padding:0 18px 6px;margin:0;color:var(--green);font-size:13px}
+#facingReport:empty{display:none}
+#facingReport[data-warning=true]{color:var(--amber)}
 #cameraHint{margin-top:8px;color:var(--text)}
 #picture{image-rendering:pixelated}
 dialog .actions button{flex:auto}
@@ -183,6 +188,7 @@ dialog #cancel{background:none;border-color:transparent;color:#c6d7dd}
 .device:disabled{flex-wrap:nowrap;padding:0}
 .deviceGrid .trend{min-width:100%}
 #captureInfo{padding:0 12px 12px}
+#facingReport{padding:0 12px 6px}
 .device canvas{width:50px;height:50px}
 .device small{font-size:11px}
 #stop{order:1}
@@ -242,14 +248,25 @@ dialog p{font-size:13px}
     <label><input type="radio" name="mode" id="live" checked>Continuous</label>
     <label><input type="radio" name="mode" id="single">One sample</label>
   </div>
-  <div class="cameraField">
-    <label for="cameraFormat">Camera format</label>
-    <select id="cameraFormat" aria-describedby="cameraHint">
-      <option value="gray" selected>Grayscale</option>
-      <option value="rgb">RGB8</option>
-      <option value="rgba">RGBA8</option>
-    </select>
+  <div class="cameraOptions">
+    <div class="cameraField">
+      <label for="cameraFacing">Camera</label>
+      <select id="cameraFacing" aria-describedby="facingHint">
+        <option value="auto" selected>Auto</option>
+        <option value="user">Front</option>
+        <option value="environment">Rear</option>
+      </select>
+    </div>
+    <div class="cameraField">
+      <label for="cameraFormat">Camera format</label>
+      <select id="cameraFormat" aria-describedby="cameraHint">
+        <option value="gray" selected>Grayscale</option>
+        <option value="rgb">RGB8</option>
+        <option value="rgba">RGBA8</option>
+      </select>
+    </div>
   </div>
+  <p id="facingHint" aria-live="polite"></p>
   <p id="cameraHint" aria-live="polite"></p>
   <p id="captureText"></p>
   <p>Choose an input to request access. Stop, switch sources or hide this page to end capture.</p>
@@ -274,6 +291,7 @@ dialog p{font-size:13px}
       <canvas id="trend" role="img" aria-label="Recent Shannon entropy, zero to eight bits per byte"></canvas>
     </div>
   </div>
+  <p id="facingReport" role="status"></p>
   <p id="captureInfo"></p>
 </section>
 <p role="alert" id="msg"></p>
@@ -320,6 +338,7 @@ dialog p{font-size:13px}
   <p>The map shows one pixel per byte in row order. Select a bit to isolate one binary plane. A partial last row stays blank. The trace covers up to 512 bytes. The histogram counts occurrences of each byte. Adjacent correlation compares successive values using Pearson’s coefficient, which is undefined for constant inputs or fewer than three bytes.</p>
   <p>The spectrum shows peak amplitude in each frequency band, in dB relative to a full-scale sine. It uses a mean-removed Hann-windowed FFT on the longest power-of-two prefix of the sample, with a display floor of −100 dB. Frequencies run from 0 to 0.5 cycles per byte. Microphone spectra use kHz instead.</p>
   <p>Media mode displays the latest window from each device. Microphone samples use unsigned 8-bit mono PCM. Successive windows can overlap or skip samples as the refresh rate changes. When both devices run, they update independently. Select either preview to inspect it. The comparison sample stays fixed until you choose New reference.</p>
+  <p>On supported devices, choose Front or Rear before selecting Camera or Both. To switch cameras, stop capture and choose Sample again. The browser may choose another camera. Check the preview and the reported direction.</p>
   <p>The camera uses a centered square crop. Grayscale stores one brightness byte per pixel. RGB8 stores red, green and blue in order. RGBA8 adds alpha, usually 255 for opaque camera frames. That repeated byte affects the histogram and entropy.</p>
   <p>Windows are measured in bytes. Each starts at the top left and proceeds across rows. With RGB8, each available size ends after the next pixel’s red byte. The preview shows complete pixels only. The plots and raw binary download include every sampled byte, including that final red byte.</p>
 </details>
@@ -579,14 +598,41 @@ function downloadLabel(label){
   $('save').title=label;
   $('save').setAttribute('aria-label',label);
 }
+function cameraConstraints(facing){
+  const video={width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}};
+  if(facing==='user'||facing==='environment')video.facingMode={ideal:facing};
+  return video;
+}
+function facingReport(preference,actual){
+  const labels={user:'Front',environment:'Rear',left:'Left-facing',right:'Right-facing'};
+  const known=labels[actual];
+  if(preference==='auto')return known?known+' camera selected automatically.':'Auto camera · direction not reported.';
+  if(actual===preference)return known+' camera.';
+  const requested=labels[preference]+' camera requested. ';
+  return requested+(known?'The browser selected the '+known.toLowerCase()+' camera instead.':'Camera direction not reported. Check the preview.');
+}
+function facingSupported(){
+  const supported=navigator.mediaDevices.getSupportedConstraints?.();
+  return !supported||!!supported.facingMode;
+}
+function describeFacing(){
+  const selector=$('cameraFacing');
+  selector.disabled=!facingSupported();
+  if(selector.disabled)selector.value='auto';
+  $('facingHint').textContent=selector.disabled?'This browser supports automatic camera selection only.':
+    selector.value==='auto'?'Auto lets your browser choose the camera.':
+    'The browser may use a different camera if your preference is unavailable.';
+}
 function describeMedia(){
   const n=Number($('size').value);
   $('cameraHint').textContent=cameraWindow(n,$('cameraFormat').value).description;
   $('captureText').textContent='Microphone · '+format(n)+' mono samples (about '+(n/48000).toFixed(2)+' s at 48 kHz).';
 }
 $('cameraFormat').onchange=describeMedia;
+$('cameraFacing').onchange=describeFacing;
 function pendingUI(wait){
   for(const id of ['mic','camera','both','live','single','cameraFormat'])$(id).disabled=wait;
+  $('cameraFacing').disabled=wait||!facingSupported();
 }
 function finishCapture(message=''){
   const job=active;
@@ -615,6 +661,7 @@ function showMedia(){
     $('msg').textContent='Media input requires HTTPS, browser support and an available device.';return;
   }
   describeMedia();
+  describeFacing();
   $('progress').textContent='';
   $('media').showModal();
 }
@@ -709,6 +756,9 @@ function receive(job,key,bytes){
     reference=inspect(cryptoBytes(job.n));current=data.latest;
     $('audioFormat').textContent=job.hz?(job.hz/1000)+' kHz · mono':'';
     $('videoFormat').textContent=job.camera?job.camera.label+' · '+job.camera.crop+' crop':'';
+    const report=$('facingReport');
+    report.textContent=job.camera?facingReport(job.camera.preference,job.camera.actual):'';
+    report.dataset.warning=!!job.camera&&job.camera.preference!=='auto'&&job.camera.preference!==job.camera.actual;
     for(const k of mediaKeys){
       if(job.keys.includes(k))putPreview(k,job.data[k]);
       else{
@@ -812,6 +862,7 @@ async function capture(kind){
   const n=Number($('size').value),keys=kind==='both'?mediaKeys:[kind],data={};
   for(const k of keys)data[k]={time:-Infinity,count:0,history:[]};
   const camera=keys.includes('video')?cameraWindow(n,$('cameraFormat').value):null;
+  if(camera)camera.preference=$('cameraFacing').value;
   const job=active={keys,data,n,camera,live:$('live').checked};
   ++revision;
   $('msg').textContent='';
@@ -825,11 +876,12 @@ async function capture(kind){
     }
     const stream=await navigator.mediaDevices.getUserMedia({
       audio:audio?{channelCount:1,echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false,
-      video:video?{width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}}:false
+      video:video?cameraConstraints(camera.preference):false
     });
     if(job!==active){stopTracks(stream);return}
     job.stream=stream;
     if(document.hidden){cancelCapture();return}
+    if(camera)camera.actual=stream.getVideoTracks()[0]?.getSettings?.()?.facingMode;
     job.start=performance.now();
     for(const t of stream.getTracks())t.onended=()=>{if(job===active)finishCapture('Capture stopped because a device disconnected.')};
     $('progress').textContent='Reading the first sample…';
@@ -840,6 +892,10 @@ async function capture(kind){
     await Promise.all([audio&&readAudio(job,stream),video&&readCamera(job,stream)]);
   }catch(err){
     if(active!==job)return;
+    if(camera&&camera.preference!=='auto'&&['NotFoundError','OverconstrainedError'].includes(err.name)){
+      finishCapture('The requested inputs are unavailable. Try Auto or select one input at a time.');
+      return;
+    }
     finishCapture('Could not access this input. '+(err.name==='NotAllowedError'?'Check browser permissions.':err.message)+(kind==='both'?' Try one device at a time.':''));
   }
 }
