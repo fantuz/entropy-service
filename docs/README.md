@@ -4,6 +4,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 
 | Document | Contents |
 | --- | --- |
+| [v2.14.0 release notes](releases/v2.14.0.md) | Compact Randomness lab inside the server, simultaneous camera and microphone inspection, reference overlays, bit planes and local-file paging in Source Lab. |
 | [v2.13.1 release notes](releases/v2.13.1.md) | Bounded headless HTTP PULL reuse, ARMEB qualification tooling and post-v2.13.0 desktop/interface refinements. |
 | [v2.13.0 release notes](releases/v2.13.0.md) | Private operational listeners, opt-in LAB routes, trusted hosts, connection ceilings and complete local Prometheus dashboards. |
 | [v2.12.1 release notes](releases/v2.12.1.md) | Five-version headless WebSocket comparison, JSON stream capacity, reseed latency, downloads and Homebrew upgrades. |
