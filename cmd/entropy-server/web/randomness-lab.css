@@ -115,6 +115,9 @@ nav{gap:15px;font-size:13px}
 nav a{gap:2px}
 }
 @media(max-width:510px){
+nav{height:auto;padding:10px 0;flex-wrap:wrap;row-gap:4px;justify-content:space-between}
+nav .brand{flex-basis:100%}
+nav a{min-height:32px}
 nav a svg,.actions label,.mode button svg{display:none}
 .mode button{font-size:13px}
 .legend{width:100%}
@@ -214,6 +217,7 @@ nav button{height:32px}
 :root[data-theme="light"] .mediaModes label{background:var(--surface-raised)}
 :root[data-theme="light"] dialog #cancel{color:var(--sub)}
 @media(max-width:600px){
-  nav .brand{flex-basis:100%}
-  nav button{margin-left:auto}
+  nav{display:grid;grid-template-columns:auto auto auto}
+  nav .brand{grid-column:span 2}
+  nav button{grid-column:3;grid-row:1;justify-self:end}
 }
