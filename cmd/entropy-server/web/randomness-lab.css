@@ -11,6 +11,7 @@ nav{height:63px;gap:25px;font-size:14px;color:var(--sub)}
 .brand{margin-right:auto;font-weight:650;font-size:17px;letter-spacing:-.4px;color:var(--text)}
 .brand svg{color:var(--green);width:32px;height:32px}
 nav a svg{width:15px}
+.source svg{width:16px;height:16px;stroke-width:1.8}
 .title{margin:30px 0 23px;justify-content:space-between;flex-wrap:wrap}
 h1,h2,p{margin:0}
 h1{font-size:clamp(32px,4vw,44px);line-height:1.1;font-weight:610;letter-spacing:-.045em}
@@ -114,8 +115,14 @@ nav{gap:15px;font-size:13px}
 .brand{font-size:15px;gap:5px}.brand svg{width:24px}
 nav a{gap:2px}
 }
+@media(max-width:620px){
+nav{height:auto;padding:10px 0;flex-wrap:wrap;row-gap:4px;justify-content:space-between}
+nav .brand{flex-basis:100%}
+nav a{min-height:32px}
+nav a:not(.source) svg{display:none}
+}
 @media(max-width:510px){
-nav a svg,.actions label,.mode button svg{display:none}
+.actions label,.mode button svg{display:none}
 .mode button{font-size:13px}
 .legend{width:100%}
 .charthead small{font-size:11px}
@@ -127,8 +134,11 @@ nav a svg,.actions label,.mode button svg{display:none}
 .actions select{padding-left:5px}
 .primary{padding:0 9px;gap:5px}
 }
+@media(max-width:480px){
+.source span span{display:none}
+}
 @media(max-width:375px){
-nav{gap:9px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
+nav{gap:9px;font-size:12px}.mode:not(.switch) button{font-size:12px;padding:0 2px}
 .charthead h2{font-size:14px}.primary svg{display:none}
 .metrics span, .metrics p{font-size:12px}
 }
@@ -213,7 +223,8 @@ nav button{height:32px}
 :root[data-theme="light"] .controls :is(button[aria-pressed=true],.primary){color:white;background:var(--green)}
 :root[data-theme="light"] .mediaModes label{background:var(--surface-raised)}
 :root[data-theme="light"] dialog #cancel{color:var(--sub)}
-@media(max-width:600px){
-  nav .brand{flex-basis:100%}
-  nav button{margin-left:auto}
+@media(max-width:900px){
+  nav{display:grid;grid-template-columns:repeat(4,auto)}
+  nav .brand{grid-column:span 2}
+  nav button{grid-column:3 / 5;grid-row:1;justify-self:end}
 }
