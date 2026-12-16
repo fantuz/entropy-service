@@ -193,3 +193,11 @@ including code tested only as snippets or with template substitutions.
 Desktop and health discovery ran 121 tests with four platform skips.
 The separate browser and native GTK smoke tests contribute no hits to these
 reports, so the percentages describe different test scopes.
+
+[GitHub Actions run 49723937948](https://github.com/fantuz/entropy-service/actions/runs/49723937948)
+reproduced the 3,310 covered JS lines on Node 24.22.3. Python 3.12.16
+covered 1,478 of 3,124 statements (47.31%). The Node suites omitted
+`certificates.js`, `file-upload.js`, `i18n.js`, `lab-comparison.js`,
+`randomness-lab.js`, `source-lab.js` and `stream-analysis.js` from the
+line count. Browser regression results for these pages should be reviewed
+alongside the coverage artifact.
