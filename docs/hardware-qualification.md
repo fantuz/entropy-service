@@ -82,6 +82,43 @@ A successful sample does not measure cancellation or establish entropy quality.
 ChaosKey's cooked protocol has no documented per-read health query; keep that
 health result unavailable rather than interpreting readable bytes as “healthy”.
 
+### Check a physical record
+
+Run the validator on the file before submitting it. The repository check also
+checks the blank template and every JSON record directly under `physical/`.
+
+```sh
+python3 scripts/validate_physical_qualification.py docs/hardware-validation/physical/YYYY-MM-DD-device-alias-os.json
+python3 scripts/validate_physical_qualification.py --check-repository
+```
+
+Use the family and four-digit IDs from the device inventory. Fill the session
+ID, UTC time, operator alias, device model and alias, requested selector,
+host OS/build and architecture, application revision and binary SHA-256.
+Explain an unknown firmware, driver name/version or kernel in the corresponding
+`notes`. A passing measurement requires matching requested and actual sources.
+For `chaoskey`, pair `output_kind` with its endpoint (`cooked` with `0x85`,
+`raw` with `0x86`). The `quantis-usb` adapter uses `0x86`.
+
+Keep at least one observed or blocked attempt. Record the command for a
+passing identity probe and explain failed or blocked checks in their
+`notes`. For a throughput pass, include `accepted_bytes` and `elapsed_seconds`
+in each `runs` entry, then provide totals, MiB/s (six decimal places or
+better), chunk size, method, boundary and error/timeout counts. If the timer
+cannot resolve the elapsed time, mark throughput blocked and explain why.
+For each cancellation pass, report the method, trial count, expected budget
+and maximum latency in milliseconds. The result must show a return within
+budget, drained pending I/O and zero accepted bytes after cancellation.
+
+Attach at least one sanitized log. Each `evidence` entry needs a distinct
+`kind`, a unique `path` relative to the record directory and a lowercase
+`sha256` digest. Keep logs in a subdirectory so JSON logs stay separate from
+records. The validator recomputes each digest and checks consistency. A
+reviewer must still verify that the operator used physical hardware and that
+the logs support the observations. The [first physical record](https://github.com/fantuz/entropy-service/issues/182)
+and [ARMEB service qualification](armeb-openwrt-qualification.md) require
+separate evidence.
+
 ## Collect and interpret measurements
 
 Use the existing commands for identity and a bounded accepted/discarded sample:
