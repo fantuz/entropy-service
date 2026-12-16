@@ -76,10 +76,20 @@ The `build` PR gate and tagged `validate` gate reject failed, missing,
 cancelled or unexpectedly skipped validations.
 
 A `v*.*.*` tag triggers the release workflow against that **exact tagged
-commit**. The `validate` job must finish successfully before the
+commit**. Both annotated and lightweight tags are supported. Before publishing,
+CI checks the name against `VERSION` and verifies that the tag resolves to the
+same commit as the checkout and the validated event SHA. Keep published tags
+immutable.
+
+Write curated notes in `docs/releases/vX.Y.Z.md`. Use inline Markdown links
+relative to that directory for repository files. Publication and recovery
+expand them to tagged GitHub URLs. To preview the body from the repository root,
+run `python3 scripts/release_notes.py v2.14.0 --repository fantuz/entropy-service`.
+
+The `validate` job must finish successfully before the
 token-bearing `release` job is eligible to publish any artifacts. Validation
 includes module tidiness/checksum verification, Go coverage reports, all-package
-race and vet checks, pure-Go DRBG/CPU-random fallback tests, five browser
+race and vet checks, pure-Go DRBG/CPU-random fallback tests, browser
 regression suites, `golangci-lint`, a reachable-vulnerability check, and a
 GoReleaser snapshot build.
 Failure in any required check prevents publication.

@@ -129,6 +129,25 @@ class WorkflowContracts(unittest.TestCase):
             self.assertNotIn("if", jobs[name])
             self.assertEqual("${{ github.ref_name }}", jobs[name]["with"]["release_tag"])
 
+    def test_publication_uses_rendered_notes_and_verified_tag(self):
+        for workflow_name, job, renderer in (
+            ("release", "release", "scripts/release_notes.py"),
+            ("release-recovery", "recover", "../tools/scripts/release_notes.py"),
+        ):
+            steps = workflow(workflow_name)["jobs"][job]["steps"]
+            render = next(s for s in steps if f"python3 {renderer} " in s.get("run", ""))
+            publish = next(s for s in steps if s.get("uses", "").startswith("goreleaser/"))
+            self.assertLess(steps.index(render), steps.index(publish))
+            self.assertIn("--output \"$RUNNER_TEMP/release-notes.md\"", render["run"])
+            self.assertNotIn("--release-notes=docs/", publish["with"]["args"])
+            if job == "release":
+                self.assertTrue(any('ci_release_tag.py --check-target "$GITHUB_SHA"' in s.get("run", "")
+                                    for s in steps[:steps.index(publish)]))
+                self.assertIn("steps.release-notes.outputs.args", publish["with"]["args"])
+            else:
+                self.assertEqual(render["working-directory"], "source")
+                self.assertIn("runner.temp }}/release-notes.md", publish["with"]["args"])
+
     def test_release_recovery_uses_default_branch_workflow_code(self):
         document = workflow("release-recovery")
         self.assertEqual({"repository_dispatch"}, set(document["on"]))
