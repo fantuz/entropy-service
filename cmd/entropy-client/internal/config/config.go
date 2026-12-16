@@ -94,7 +94,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 
 	flags.Int64Var(&cfg.Slice, "slice", 2097152, "raw bytes per response/message (1..33554432)")
 	flags.BoolVar(&cfg.WriteOut, "writeout", false, "Linux only: mix received bytes into /dev/urandom without entropy credit; fail on device errors (normally unnecessary)")
-	flags.StringVar(&cfg.OutputPath, "output", "", "export raw bytes to a new private file (0600 on Linux, user-only ACL on Windows); - uses Linux stdout with -headless")
+	flags.StringVar(&cfg.OutputPath, "output", "", "export raw bytes to a new private file (0600 on Linux and macOS, user-only ACL on Windows). Use -output=- -headless for raw stdout on Linux and macOS")
 	flags.StringVar(&cfg.OutputDevice, "output-device", "", "Linux only: export to a validated /dev/random, /dev/urandom or /dev/null device; no entropy credit")
 	flags.Int64Var(&cfg.OutputBytes, "output-bytes", 0, "stop after exporting this many bytes (0 = until duration/interruption); requires an output destination or -writeout")
 	flags.BoolVar(&cfg.ShowDebug, "debug", false, "print debug information")
@@ -108,7 +108,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 	flags.StringVar(&cfg.WaterfallMode, "waterfall-mode", diag.WaterfallByte, "waterfall mapping: byte (vivid hue)|rgb (triplets)|gray")
 	flags.IntVar(&cfg.WaterfallColumns, "waterfall-columns", 0, "waterfall cells per row (0 = fit layout; otherwise 8..512; two terminal columns per cell)")
 	flags.IntVar(&cfg.WaterfallRows, "waterfall-rows", 0, "waterfall history (0 = fit layout; otherwise 1..512; newest first)")
-	flags.StringVar(&cfg.Color, "color", defaultColorMode, "terminal colors: auto|always|never|256|truecolor; auto respects NO_COLOR, TERM and redirected stdout")
+	flags.StringVar(&cfg.Color, "color", defaultColorMode, "terminal colors: auto|always|never|256|truecolor. Auto respects NO_COLOR, TERM and redirected stdout and stays monochrome on Windows")
 	flags.StringVar(&cfg.Layout, "layout", terminal.LayoutAuto, "terminal layout: auto|compact|full|waterfall; waterfall fills the viewport with one status line")
 
 	flags.StringVar(&cfg.Capabilities, "capabilities", CapabilitiesAuto, "server limit discovery: auto|off|required; auto probes recognized entropy-service routes once")

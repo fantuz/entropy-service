@@ -1,6 +1,12 @@
 name: Statistical randomness screen
 
 on:
+  pull_request:
+    paths:
+      - scripts/screen-requirements.txt
+      - scripts/capture_randomness.py
+      - scripts/test_capture_randomness.py
+      - .github/workflows/randomness-screen.yml
   workflow_dispatch:
     inputs:
       mib:
@@ -13,7 +19,23 @@ permissions:
   contents: read
 
 jobs:
+  capture:
+    name: WebSocket capture compatibility
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r scripts/screen-requirements.txt
+      - run: python -m unittest discover -s scripts -p 'test_capture_randomness.py'
+
   screen:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -35,7 +57,7 @@ jobs:
       - name: Prepare optional statistical tools
         run: |
           python3 -m venv "$RUNNER_TEMP/screen-venv"
-          "$RUNNER_TEMP/screen-venv/bin/pip" install websockets==16.0
+          "$RUNNER_TEMP/screen-venv/bin/pip" install -r scripts/screen-requirements.txt
           python3 scripts/build_practrand.py "$RUNNER_TEMP/practrand"
           go build -tags=experimental_barzakh -o bin/entropy-server-screen ./cmd/entropy-server
       - name: Capture decoded binary stream

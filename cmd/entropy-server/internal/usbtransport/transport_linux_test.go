@@ -205,6 +205,41 @@ func TestLinuxUSBCloseInterruptsAndFatalReapClosesHandle(t *testing.T) {
 	}
 }
 
+func TestLinuxUSBExpiredDeadlineAndClosedHandleDoNotSubmit(t *testing.T) {
+	fixture := &usbfsFixture{profile: Quantis, buffer: make([]byte, 64), complete: true}
+
+	driver := usbfsDriver(t, fixture)
+	if err := driver.SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := driver.Bulk(fixture.buffer); n != 0 || !errors.Is(err, os.ErrDeadlineExceeded) || len(fixture.requests) != 0 {
+		t.Fatalf("expired read: n=%d err=%v requests=%v", n, err, fixture.requests)
+	}
+
+	if err := driver.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := driver.Bulk(fixture.buffer); n != len(fixture.buffer) || err != nil {
+		t.Fatalf("read after clearing deadline: n=%d err=%v", n, err)
+	}
+
+	if err := driver.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	count := len(fixture.requests)
+
+	if err := driver.SetReadDeadline(time.Time{}); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("deadline after close: %v", err)
+	}
+
+	if n, err := driver.Bulk(fixture.buffer); n != 0 || !errors.Is(err, os.ErrClosed) || len(fixture.requests) != count {
+		t.Fatalf("closed read: n=%d err=%v requests=%v", n, err, fixture.requests)
+	}
+}
+
 func TestLinuxUSBRejectsOrdinaryFileAndChecksABILayout(t *testing.T) {
 	path := t.TempDir() + "/not-usb"
 	if err := os.WriteFile(path, []byte("not a device"), 0o600); err != nil {

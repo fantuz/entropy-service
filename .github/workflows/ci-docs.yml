@@ -39,6 +39,7 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
           python3 -m unittest discover -s scripts -p 'test_update_homebrew_formula.py'
           python3 -m unittest discover -s scripts -p 'test_validate_release_recovery.py'
+          python3 -m unittest discover -s scripts -p 'test_release_notes.py'
       - name: Reject tracked TLS identities and private keys
         run: |
           python3 scripts/check_credential_files.py
@@ -47,6 +48,10 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_ci_*.py'
       - name: Test mixed workload report validation
         run: python3 -m unittest discover -s scripts -p 'test_benchmark_mixed.py'
+      - name: Validate physical source qualification records
+        run: |
+          python3 scripts/validate_physical_qualification.py --check-repository
+          python3 -m unittest discover -s scripts -p 'test_validate_physical_qualification.py'
       - name: Validate ARMEB qualification schema and evidence boundaries
         run: |
           python3 scripts/validate_armeb_qualification.py --template docs/hardware-validation/armeb-openwrt-record.template.json

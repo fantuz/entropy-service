@@ -17,11 +17,11 @@ Choose one destination per invocation. Export is off by default.
 
 | Option | Behavior |
 | --- | --- |
-| `-output=sample.bin` | Create a new private file (mode 0600, subject to umask). Refuse an existing file, symlink, FIFO or device; never append or truncate. Sync and close before the summary. Works on all supported build platforms. |
-| `-output=- -headless` | Write raw bytes to stdout, for a pipe or explicit shell redirection. Linux only. Refuse a terminal and refuse `-report=-`; logs stay on stderr and JSONL can use its own file. Shell redirection has the shell's own overwrite/permission rules. |
+| `-output=sample.bin` | Create a new private file (mode 0600 subject to umask on Linux and macOS, user-only ACL on Windows). Refuse an existing file, symlink, FIFO or device. Sync and close before the summary. |
+| `-output=- -headless` | On Linux and macOS, write raw bytes to a pipe or redirected stdout. The client refuses a terminal and `-report=-`. Logs stay on stderr and JSONL can use its own file. Shell redirection has the shell's own overwrite/permission rules. |
 | `-output-device=/dev/null` | Discard bytes, useful for checking the export path without changing a random pool. Linux only. |
 | `-output-device=/dev/random` or `/dev/urandom` | Ordinary Linux pool input with **no entropy credit**; see [write-out value and safeguards](client-writeout.md). Linux only. |
-| `-writeout` | Existing compatibility option for validated `/dev/urandom` mixing. Its meaning is unchanged. |
+| `-writeout` | Linux-only compatibility option for validated `/dev/urandom` mixing. |
 
 On the optional [Windows port](windows.md), file/JSONL exports use protected
 user-only ACLs. Raw stdout and Linux device exports are explicitly unavailable;
@@ -68,16 +68,19 @@ JSONL. Every sample and summary adds:
 
 Legacy `device_*` counters remain and apply only to device destinations,
 including `/dev/null`; file/stdout exports leave them zero. `settings.writeout`
-still records the original flag. Errors fail the command: open failure before
-network activity uses `startup_error`; write/sync/close failure uses
-`writeout_error`. The destination closes before the summary. A failed report
+still records the original flag. The client opens the destination after
+[capability discovery](client-capabilities-performance.md) and before requesting
+any sample. An open failure ends the run with `startup_error`. A write, sync or
+close failure can end it with `writeout_error`. The destination closes before
+the summary. A failed report
 write also fails the process; no program can guarantee a final record after
 its report destination stops accepting data.
 
 Exports use backpressure and 32 KiB writes with cancellation checks. A slow
 consumer reduces reception throughput rather than creating an unbounded export
-queue. Linux stdout pipes use cancellable writes, so duration/interruption can
-stop a stalled consumer. A regular filesystem syscall, file sync or device call
+queue. Linux and macOS stdout pipes use cancellable writes, so a time limit
+or interruption can stop the exporter even if the reader stalls.
+A regular filesystem syscall, file sync or device call
 already in progress has no hard cancellation deadline. These accepted-byte
 counters do not prove downstream consumption or remote durability.
 

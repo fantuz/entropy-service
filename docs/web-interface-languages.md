@@ -1,6 +1,8 @@
 # Web interface languages
 
-The browser interface supports the same 14 languages as
+The [compact Randomness lab](source-labs.md#compact-randomness-lab) and its
+standalone GitHub Pages export are currently English-only. The translated
+browser pages support the same 14 languages as
 [OneTagger's interface](https://github.com/fantuz/onetagger/blob/master/client/src/i18n/locale.ts):
 
 | Language | Interface code |

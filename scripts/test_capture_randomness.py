@@ -1,8 +1,12 @@
 import hashlib
+from importlib.util import find_spec
 import json
+import os
 from pathlib import Path
 import tempfile
+from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from capture_randomness import capture
 from assess_practrand import assess
@@ -23,6 +27,23 @@ class Connection:
 
 
 class CaptureTests(unittest.TestCase):
+    @unittest.skipUnless(find_spec("websockets"), "install scripts/screen-requirements.txt")
+    @patch.dict(os.environ, {"no_proxy": "127.0.0.1"})
+    def test_websockets_loopback(self):
+        from websockets.sync.server import serve
+
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "sample.bin"
+            with serve(lambda ws: ws.send(b"binary"), "127.0.0.1", 0) as server:
+                port = server.socket.getsockname()[1]
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                result = capture(f"ws://127.0.0.1:{port}/stream", output, 6, timeout=5)
+            thread.join(timeout=2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(result["status"], "complete", result)
+            self.assertEqual(output.read_bytes(), b"binary")
+
     def test_exact_decoded_bytes_and_exclusive_files(self):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "sample.bin"

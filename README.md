@@ -86,7 +86,8 @@ The client's opt-in [`-writeout`](docs/client-writeout.md) mixes received bytes
 into Linux's random pool without entropy credit. It is normally unnecessary;
 it does not establish stronger randomness or replace OS boot seeding.
 For practical capture and remote consumers, [raw exports](docs/client-output.md)
-support private files, stdout/SSH pipes, explicit Linux devices and exact byte limits.
+support private files and exact byte limits on all three desktop platforms.
+Linux and macOS support stdout and SSH pipes. Linux also supports selected devices.
 
 [Quick start](#quick-start) · [Screenshots](#project-background-and-screenshots) · [Use cases](#use-cases) · [Architecture](#architecture) · [Configuration](#configuration) · [API reference](#api-reference) · [Performance](#performance) · [Statistical tests](#statistical-tests) · [Development](#development) · [Security](SECURITY.md) · [Full reference](docs/README.md)
 
@@ -184,8 +185,10 @@ and longer runs. Report files must be new; choose a different name for each run.
 
 The optional [client waterfall](docs/configuration.md#terminal-waterfall-and-colors)
 maps bytes to hues, RGB triplets or grayscale, with bounded history and
-terminal sizing. `-color=auto` detects Linux terminal capabilities and leaves
-redirected stdout unstyled; explicit color modes are available.
+terminal sizing. Linux and macOS read the terminal dimensions on redraw and
+detect color depth with `-color=auto`. Windows uses the visible VT console
+viewport and defaults to monochrome. Automatic color leaves redirected
+stdout unstyled.
 
 Large interactive terminals use the [adaptive full layout](docs/client-terminal.md)
 with adjacent panels and wider histories. `-layout=compact` keeps stacked
@@ -361,7 +364,7 @@ For a quick tour, start the server and **open its base URL in a browser**. The c
 
 ## Configuration
 
-The server supports configurable seed sources, DRBG backends, timing and resource budgets; the client separately controls reception, analysis and terminal redraw rates. Server timing flags take integer **milliseconds**, whereas client timing flags accept Go durations such as `50ms`.
+The server supports configurable seed sources, DRBG backends, timing and resource budgets. The client controls reception, analysis and terminal redraw rates separately. Server flags ending in `-ms` take integer milliseconds. The server's `-source-timeout` and client pacing flags accept Go durations such as `3s` and `50ms`.
 
 Typical server options: `-device=/dev/urandom`, `-enable-https=false`,
 `-http=127.0.0.1:8080` and `-private-http=127.0.0.1:6061`; select
@@ -413,11 +416,10 @@ Fresh entropy is read before taking the root generator's reseed lock. At the def
 
 ### Security and source boundaries
 
-**Formal review:** [Full Architecture & Assurance Assessment](docs/architecture-review.md)
-· [Security Boundaries & Threat Model](docs/security-boundaries.md). These
-explain what source failure, reseed freshness, private generators, TLS,
-resource budgets and deployment isolation actually guarantee—and what they
-do not.
+The [internal architecture and assurance review](docs/architecture-review.md)
+and [threat model](docs/security-boundaries.md) describe source failure,
+reseed freshness, private generators, TLS, resource budgets and deployment
+isolation. Independent review of the cryptographic construction remains open.
 
 
 AES-256-CTR (default on non-ARM/non-RISC-V) and ChaCha20 (default on ARM/RISC-V) are selectable stream backends inside the project's own SHA-512-based seed/reseed construction. This is **not an implementation of NIST CTR_DRBG**, and the project makes no FIPS-validation or independent security-audit claim.
@@ -446,8 +448,10 @@ Random-word endpoints offer 18 dictionary choices across 17 languages through `l
 
 Interactive demonstrations live at `/api-bytes.html`, `/api-stream.html`,
 `/api-words.html`, `/api-colors.html`, `/api-sound.html`, `/api-upload.html`,
-`/api-sources.html` and `/api-socket.html`. They are **browser pages**, not API
-version prefixes. Browser-only LAB tools remain available, but server-side
+`/api-sources.html`, `/api-socket.html` and `/api-randomness.html` (English).
+The [browser page reference](docs/api.md#browser-pages) also covers
+`/api-gallery.html`, `/api-status.html` and `/api-certificates.html`.
+Browser-only LAB tools remain available, but server-side
 `/lab/*` catalog/bridge routes require `-enable-lab=true` and are private-only
 by default.
 
@@ -533,13 +537,15 @@ The [experimental source/socket labs](docs/source-labs.md) add browser generator
 
 ## Roadmap
 
-Available features are documented above. The following are follow-up work or ideas, not capabilities shipped by this repository:
+Release CI already validates package metadata, service startup, responsive
+browser layouts and short Linux and Windows fault scenarios. The
+[assurance review](docs/architecture-review.md) identifies the remaining work.
 
-- Expand browser regression coverage (especially real network disconnections and mobile rendering).
-- Verify release-derived metadata and package/service smoke checks on every release.
-- Collect physical-device evidence for source deadlines, cancellation and broken-driver behavior. Supported adapters already apply `-source-timeout`, discard partial/late seed material and fail closed; see [source I/O deadlines](docs/source-io.md).
+- Exercise physical mobile browsers, network interruptions and reconnects. Compare resource use across longer [endurance runs](docs/endurance-tests.md).
+- Collect [hardware records](docs/hardware-qualification.md) for throughput, deadlines, cancellation and disconnects. Track [ARMEB/OpenWrt](https://github.com/fantuz/entropy-service/issues/165) separately. Assess source health and min-entropy independently of read success.
+- Obtain an independent review of the [generator construction](docs/drbg-construction.md).
 - Continue word-endpoint profiling and assess buffer reuse only where allocation measurements justify it. Word dictionaries are now embedded with pinned provenance; see [word languages](docs/word-languages.md).
-- Improve deployment hardening: service identity/device permissions, authentication/access control, explicit optional origin allowlists for cross-host browser clients, and hardware-specific startup checks.
+- Extend deployment guidance for authentication, per-client quotas, browser origins and hardware permissions beyond the [packaged service's restricted defaults](docs/packaged-service.md).
 - Evaluate integrations separately: FUSE/CUSE byte devices and an OpenSSL provider need distinct designs. FUSE alone does not implement `openssl rand -engine entropyctl`. HSM/blockchain integrations, GPU generation and production/demo build profiles are not implemented.
 
 ## Project background and screenshots
@@ -575,7 +581,16 @@ Select an image for the full-size view. The [desktop guide](docs/desktop-gui.md)
 includes Linux and Windows launch instructions, the [macOS launcher](docs/macos.md), the Options editor and more
 platform screenshots.
 
-### Current browser interface (November 2026)
+### Browser interface
+
+In the [compact Randomness lab](https://fantuz.github.io/entropy-service/),
+compare a repeating counter with Web Crypto. The counter has a flat histogram,
+but the trace reveals the repetition. [Source Lab](docs/source-labs.md)
+keeps separate histories for a camera and microphone.
+
+| Counter and Web Crypto | Camera and microphone (synthetic Chromium inputs) |
+| --- | --- |
+| [![A flat counter histogram and repeating byte trace](docs/images/randomness-lab-counter.webp)](docs/images/randomness-lab-counter.webp) | [![Source Lab with separate Shannon histories for synthetic video and audio](docs/images/source-lab-media.webp)](docs/images/source-lab-media.webp) |
 
 The same compact interface is available in light and dark. Use **Dark mode**
 in the toolbar; the choice is remembered across pages. Plot labels follow the

@@ -146,7 +146,7 @@ requires the [explicit experimental build](experimental-barzakh.md). Then:
 
 ```sh
 python3 -m venv /tmp/entropy-screen-venv
-/tmp/entropy-screen-venv/bin/pip install websockets==16.0
+/tmp/entropy-screen-venv/bin/pip install -r scripts/screen-requirements.txt
 
 # New destination only; official pre-0.95 source archive and digest are pinned.
 python3 scripts/build_practrand.py /tmp/entropy-practrand

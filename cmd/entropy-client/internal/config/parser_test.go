@@ -57,7 +57,7 @@ func TestClientParserHelpAndRejectedArguments(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, want := range []string{"Entropy Client", "entropy-client [options]", "-output", "-retries"} {
+		for _, want := range []string{"Entropy Client", "entropy-client [options]", "-output", "-retries", "raw stdout on Linux and macOS"} {
 			if !strings.Contains(output.String(), want) {
 				t.Fatalf("missing %s from help", want)
 			}

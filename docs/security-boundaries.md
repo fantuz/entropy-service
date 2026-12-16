@@ -1,12 +1,11 @@
 # Entropy Service — Security Boundaries and Threat Model
 
-> **Status:** first-pass, code-informed threat model; **not** an independent
-> cryptographic audit, penetration test, FIPS validation, or deployment approval.
-> Originally reviewed on 2026-11-04; implementation claims refreshed against
-> `main` [`dcc01a8`](https://github.com/fantuz/entropy-service/commit/dcc01a87aa2d517371f5262dfa95d2eb6e9f9f8d)
-> on 2026-11-13. See [architecture review](architecture-review.md) for current
-> evidence and the [maintenance report](maintenance-review-2026-11-13.md) for
-> corrected claims. This refresh is not a new independent security audit.
+> This internal threat model began on 2026-11-04. The [November maintenance
+> report](maintenance-review-2026-11-13.md) records earlier corrections.
+> Generator, source and listener boundaries reflect
+> [v2.14.0](https://github.com/fantuz/entropy-service/commit/537a3f471fcbff3ff3571c195b1164bf50b8e0e2).
+> The [architecture review](architecture-review.md) explains the evidence
+> and remaining limits on assurance.
 
 ## 1. Purpose and security claims
 
@@ -14,14 +13,22 @@ Entropy Service is a **self-hosted random-data generation and distribution
 system**. It obtains startup/reseed bytes from a configured source, optionally
 mixes CPU randomness, and expands seed material using a project-specific
 SHA-512/ChaCha20 or SHA-512/AES-256-CTR construction. Its HTTP and WebSocket
-interfaces distribute generated data; browser graphs are diagnostic views.
+interfaces distribute generated data. Browser graphs are diagnostic views.
+
+The software stream model below applies to AES-CTR and ChaCha20.
+[Experimental direct RDRAND](experimental-rdrand.md) draws CPU output
+without deriving child keys. It still requires successful startup input
+and applies the source freshness policy, but those bytes do not condition
+CPU output. An exhausted CPU retry budget stops generation across all
+connections until restart, even under `continue`.
 
 **Supported implementation properties, subject to the assumptions below:**
 
 - A full startup seed read is required before the serving root is created.
-- HTTP `/v1/data/random` requests derive separate child stream instances.
-  Long-lived entropy WebSockets lazily derive per-connection streams and
-  refresh them on detected root reseed epochs or per-key output exhaustion.
+- Every HTTP generation request and entropy WebSocket connection uses a
+  private stream. Each child checks the root's freshness decision before
+  each chunk. Long-lived readers refresh on a change of root reseed epoch
+  or before exceeding the per-key output budget.
 - A mutex protects each active generator's stream state; the parent synchronizes
   seed derivation and root reseeding.
 - Output-size ceilings, HTTP/WebSocket admission budgets and total TCP
@@ -48,7 +55,7 @@ use a validated solution rather than interpreting this document as assurance.
 | Asset / principal | Security interest | Relevant trust assumption |
 | --- | --- | --- |
 | Hardware entropy device and its kernel driver | Seed quality, availability, integrity | Device, firmware, driver and host are trusted and assessed separately. |
-| OS CSPRNG (Linux `/dev/urandom`/nonblocking `getrandom`, Windows `crypto/rand`) | Startup/reseed confidentiality and strength | Host kernel and operating system are uncompromised. |
+| OS CSPRNG (Linux `/dev/urandom`/nonblocking `getrandom`, Windows and macOS `crypto/rand`) | Startup/reseed confidentiality and strength | Host kernel and operating system are uncompromised. |
 | CPU RDSEED/RDRAND mixing | Supplemental seed material | CPU instructions are optional, not the sole trusted source. |
 | Root DRBG key, nonce and cipher position | Unpredictability of later derivations | Process memory and OS isolation are trusted. |
 | Request/connection child generators | Computational stream separation | Derived seeds and internal state remain private. |
@@ -75,18 +82,18 @@ flowchart TD
     HW["Hardware entropy / driver"] --> SRC["Configured source reader"]
     OS["OS CSPRNG"] -. "startup fallback / explicit source" .-> SRC
     CPU["Optional RDSEED / RDRAND"] -. "XOR supplement" .-> SRC
-    SRC -->|startup seed / periodic reseed| ROOT["Serving root DRBG"]
-    ROOT -->|64-byte derived seed| HTTPCH["Private HTTP child"]
-    ROOT -->|64-byte derived seed / epoch refresh| WSCH["Private WS child"]
-    ROOT -->|direct output| DIRECT["Legacy/test/image/words/sound paths"]
-    HTTPCH --> HTTP["HTTP generation response"]
+    SRC -->|startup seed / periodic reseed| ROOT["Serving software DRBG"]
+    ROOT -->|64-byte seed| HTTPCH["Private child per HTTP request"]
+    ROOT -->|64-byte seed / refresh| WSCH["Private child per WebSocket"]
+    ROOT -.-> GATE["Published freshness decision"]
+    GATE -.-> HTTPCH
+    GATE -.-> WSCH
+    HTTPCH --> HTTP["Bytes, test, images, QR, words and sound"]
     WSCH --> WS["WebSocket frame"]
     HTTP --> PUB["Public HTTP / HTTPS"]
     HTTP --> PRIV["Private HTTP public-route fallback"]
     WS --> PUB
     WS --> PRIV
-    DIRECT --> PUB
-    DIRECT --> PRIV
     PUB --> NET["Network boundary / clients"]
     PRIV --> NET
     NET --> PROXY["Operator TLS, access control, network policy"]
@@ -114,7 +121,7 @@ trusted-Host check reduce accidental exposure but do not authenticate clients.
 | **B1 — Source to process** | Selected OS/device/USB reader supplies complete startup/reseed reads under a shared deadline; supported reads are cancelled and joined. | Native calls require a conforming OS/driver; source min-entropy is not measured. |
 | **B2 — Source mixing** | Optional RDSEED/RDRAND bytes are XORed after the configured source read. | No additive certified entropy claim; CPU-mixing failure logs once and continues with source-only bytes. |
 | **B3 — Source to root** | SHA-512 derives initial key/nonce; reseed hashes old key plus new seed while locking root state. | Custom construction, unknown input min-entropy, no proven compromise-recovery guarantee. |
-| **B4 — Root to child** | Fresh 64-byte root output seeds a per-request/per-WS private cipher stream. | All clients ultimately trust the same parent and host. Some endpoints expose root output directly. |
+| **B4 — Root to child** | A distinct 64-byte root output seeds each private HTTP or WebSocket stream. Children check the shared freshness decision before each chunk. | Clients depend on the same parent and host. Child derivation adds no independent source entropy. |
 | **B5 — Generator to network** | Bounded HTTP/WS handlers, exact trusted-Host policy, total listener budgets and optional TLS 1.3. | No app authentication, authorization, identity-level quota, or automatic HTTP-to-HTTPS redirect. |
 | **B6 — Browser to WebSocket** | Gorilla's default host-based browser Origin policy. | An absent Origin is allowed; Origin is not client authentication. |
 | **B7 — Upload into server** | POST + octet-stream + 32 MiB body cap; bounded analysis and digest computation. | Untrusted data consumes CPU/bandwidth; uploads are disclosed to the server operator. |
@@ -128,14 +135,18 @@ trusted-Host check reduce accidental exposure but do not authenticate clients.
 On Linux the standalone path defaults to `/dev/qrandom0` (the packaged unit
 selects `/dev/urandom`). The character-device path opens with `O_NONBLOCK` and
 checks deadline support, with the documented initialized-urandom exception.
-Windows defaults to `windows-csprng`. Explicit USB selectors use their native
-protocol adapters. All paths require a complete 64-byte startup seed under
-`-source-timeout` before initializing the root generator; synchronous native
-calls remain subject to the [source I/O boundary](source-io.md).
+Windows defaults to `windows-csprng` and macOS to `macos-csprng`. Linux
+and Windows support explicit USB selectors through native protocol adapters.
+All paths require a complete 64-byte startup read. A single `-source-timeout`
+budget (default 3s, range 1ms–5m) covers each complete startup or reseed read,
+including short reads and optional CPU mixing. A synchronous OS call can
+outlast the deadline. The server discards late data when the call returns.
+See the [source I/O boundary](source-io.md).
 
 The following fallback table describes **Linux character-device selection**.
-Explicit `quantis-usb:N`, `chaoskey-usb:N` and Windows `quantis-pci:N` never
-substitute an OS source. See [hardware examples](hardware-examples.md).
+Linux `/dev/chaoskey*`, explicit `quantis-usb:N`, `chaoskey-usb:N` and
+Windows `quantis-pci:N` never substitute an OS source.
+See [hardware examples](hardware-examples.md).
 
 | Condition | With `-require-device=false` (default) | With `-require-device=true` |
 | --- | --- | --- |
@@ -216,14 +227,23 @@ and [`entropy-server.go`](../cmd/entropy-server/entropy-server.go):
 - Root reseed: `SHA-512(old_key || fresh_seed)` derives replacement key and
   nonce and resets the root output byte count. This is **not** the state
   transition of NIST CTR_DRBG.
-- HTTP `/v1/data/random`: derive 64 bytes from the root, hash them into a
-  private stream's key/nonce, generate a bounded response, release the child.
-- WebSockets: lazily create a private child from the root, reuse it per frame,
-  refresh it when the parent reseed epoch changes or its own byte budget is
-  exhausted, and close/release it on disconnect.
-- The serving root also generates direct output for `/v1/data/test`, some
-  image/QR/word/sound routes and certain compatibility paths. The root is thus
-  **not a private derivation-only key hierarchy**.
+- HTTP `/v1/data/random` derives its private stream from 64 bytes of root
+  output after validation and admission. The child serves one bounded response.
+- `/v1/data/test`, image, heatmap, QR, word and sound handlers obtain a
+  [private request reader](../cmd/entropy-server/request_generator.go).
+  It derives the child on first use. Generation `HEAD` requests consume zero
+  generator bytes. The [HTTP tests](../cmd/entropy-server/http_private_test.go)
+  check generated output against the expected private stream.
+- Each entropy WebSocket reuses its own [lazy reader](../cmd/entropy-server/internal/drbg/connection.go)
+  across frames and releases it on disconnect. Before each read the lazy
+  reader refreshes an existing child if its parent epoch changed or the
+  next read would exceed the remaining key budget.
+
+Each child checks the published root decision before generating up to 64 KiB.
+An epoch comparison happens at reader boundaries, so an allowed read can
+finish on its current child key across a successful root reseed. See the
+[byte-level construction](drbg-construction.md). Independent LAB adapters
+read operator-selected sources outside this generator hierarchy.
 
 **Can client A infer client B's private stream?** There is no exposed API to
 read another child's key, and normal child streams use independently derived
@@ -406,11 +426,11 @@ associated deployment risks.
 
 ## 10. Validation and review cadence
 
-This model is derived from source review and available automated tests.
-The latest reviewed `main` build passed Go tests, server race detection,
-browser test scripts, lint and a snapshot build. **No long-duration fault
-campaign, independent cryptanalysis, code-coverage proof, formal verification
-or new benchmark was performed as part of this documentation review.**
+The [v2.14.0 build](https://github.com/fantuz/entropy-service/actions/runs/49433636230)
+passed Go tests, race detection, lint, browser tests and short
+[Linux and Windows fault scenarios](endurance-tests.md). These checks use
+fixtures and cover a limited time window. Physical-device behavior, long-run
+stability and independent cryptographic assessment require separate evidence.
 
 Before upgrading assurance claims, run a controlled matrix:
 

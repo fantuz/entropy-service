@@ -4,9 +4,43 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
+	"io"
 	"testing"
+	"testing/iotest"
 	"time"
 )
+
+func TestReaderStopsAtCancellationOrSourceError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	input := bytes.NewReader([]byte{1, 2, 3, 4})
+
+	var calls int
+
+	err := RunFromReader(ctx, input, 2, 0, func(result StreamResult) {
+		calls++
+
+		if result.TotalBytes != 2 {
+			t.Fatalf("unexpected byte count %d", result.TotalBytes)
+		}
+
+		cancel()
+	})
+	if !errors.Is(err, context.Canceled) || input.Len() != 2 || calls != 1 {
+		t.Fatalf("cancellation: err=%v remaining=%d calls=%d", err, input.Len(), calls)
+	}
+
+	source := io.MultiReader(input, iotest.ErrReader(io.ErrUnexpectedEOF))
+
+	err = RunFromReader(t.Context(), source, 2, 4, func(StreamResult) {
+		t.Fatal("failed reader reported a complete sample")
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("lost read failure: %v", err)
+	}
+}
 
 func TestRunFromReader(t *testing.T) {
 	// synthetic random data

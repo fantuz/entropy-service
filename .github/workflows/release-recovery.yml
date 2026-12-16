@@ -139,12 +139,19 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: source/go.mod
+      - name: Render the original notes with the reviewed publication tools
+        working-directory: source
+        env:
+          RELEASE_TAG: ${{ github.event.client_payload.release_tag }}
+        run: |
+          python3 ../tools/scripts/release_notes.py "$RELEASE_TAG" --repository "$GITHUB_REPOSITORY" \
+            --output "$RUNNER_TEMP/release-notes.md"
       - name: Publish original tag with its verified configuration
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.17.0
           workdir: source
-          args: release --clean --config "${{ runner.temp }}/goreleaser-recovery.yml" --release-notes=docs/releases/${{ github.event.client_payload.release_tag }}.md
+          args: release --clean --config "${{ runner.temp }}/goreleaser-recovery.yml" --release-notes="${{ runner.temp }}/release-notes.md"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GORELEASER_CURRENT_TAG: ${{ github.event.client_payload.release_tag }}

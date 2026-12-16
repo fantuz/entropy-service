@@ -1,0 +1,75 @@
+name: UI coverage and extended fuzzing
+
+on:
+  workflow_dispatch:
+    inputs:
+      fuzz:
+        description: Also run the six extended Go fuzz targets
+        type: boolean
+        default: true
+  pull_request:
+    paths:
+      - '.github/workflows/extended-checks.yml'
+      - 'scripts/coverage-requirements.txt'
+      - 'scripts/ui_coverage.py'
+      - 'scripts/web-coverage.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go-cache
+        with:
+          profile: browser
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Measure Node browser assets and Python desktop modules separately
+        run: |
+          python3 -m pip install -r scripts/coverage-requirements.txt
+          make build-server
+          python3 scripts/ui_coverage.py
+          cat coverage/ui/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-coverage
+          path: coverage/ui/
+          if-no-files-found: error
+          retention-days: 30
+
+  fuzz:
+    if: github.event_name == 'workflow_dispatch' && inputs.fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go-cache
+        with:
+          profile: fuzz
+      - name: Exercise existing targets with bounded, extended budgets
+        env:
+          FUZZTIME: 2m
+          ARGUMENTS_FUZZTIME: 2000000x
+          GENERATION_FUZZTIME: 2000000x
+          USB_FUZZTIME: 2000000x
+        run: bash scripts/test-fuzz.sh
+      - name: Preserve reproducing inputs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-fuzz-reproducers
+          path: cmd/**/testdata/fuzz/**
+          if-no-files-found: warn
+          retention-days: 30

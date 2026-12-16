@@ -34,8 +34,8 @@ even with `-on-reseed-failure=continue`.
 
 | Flag | Default | Purpose |
 | --- | --- | --- |
-| `-device` | Linux `/dev/qrandom0`; Windows `windows-csprng` | Linux character-device path, Windows OS source or Windows `quantis-pci:N`; Linux/Windows `quantis-usb:N` or `chaoskey-usb:N`. Explicit USB/Windows hardware selectors never fall back. See [hardware examples](hardware-examples.md). |
-| `-require-device` | `false` | Fail startup if the requested device is unavailable. |
+| `-device` | Linux `/dev/qrandom0`, Windows `windows-csprng`, macOS `macos-csprng` | Linux accepts character-device paths. Windows also accepts `quantis-pci:N`. Linux and Windows support `quantis-usb:N` and `chaoskey-usb:N`. Explicit USB and Windows hardware selectors never fall back. [macOS](macos.md) uses the OS source only. See [hardware examples](hardware-examples.md). |
+| `-require-device` | `false` | Require the selected device at startup. Windows requires a supported hardware selector with this flag. macOS rejects it. |
 | `-source-timeout` | `3s` | Complete startup/reseed read budget: Go duration from `1ms` to `5m`. Native OS/driver calls still require a conforming implementation; see [source I/O](source-io.md). |
 | `-drbg` | `aes-256-ctr` on non-ARM/non-RISC-V; `chacha20` on ARM/RISC-V | Backend: `chacha20` or `aes-256-ctr`; native x64 also offers opt-in `rdrand-experimental` direct CPU output. An explicit flag always overrides the platform default. |
 | `-cpu-mix` | `false` | Supplement seed reads with RDSEED/RDRAND on supported amd64 CPUs. |
@@ -115,7 +115,7 @@ See [construction, provenance and patent limitations](experimental-barzakh.md).
 
 `-buffer-qrng` is deprecated and ignored. `-buffer-entropy` is an unused legacy option; neither controls an active pool or ring buffer.
 
-Source selection opens and inspects the **actual file descriptor**. With
+For Linux device paths, source selection opens and inspects the **actual file descriptor**. With
 `-require-device=true`, `-device` must be non-empty and the named character
 device must be opened successfully; **no startup fallback** is permitted.
 `-device=/dev/urandom -require-device=true` deliberately requires that OS
@@ -259,8 +259,12 @@ Client timing options accept **Go durations**, such as `50ms` or `1s`. Byte coun
 | `-mode` | `pull` | HTTP: `http` or `pull`. WebSocket: `websocket`, `push` or the compatible `stream` spelling. |
 | `-slice` | `2097152` | Bytes per response/message: 1 byte to 32 MiB. |
 | `-refresh` | `1s` | HTTP request interval or requested server WS interval; minimum 1 ms. |
+| `-capabilities` | `auto` | [Discover server limits](client-capabilities-performance.md#discover-the-selected-servers-limits) once on recognized routes. Use `required` to demand a valid response or `off` to skip the probe. |
+| `-adaptive` | `false` | Adjust HTTP pull pacing to observed performance while keeping the requested payload size. Unavailable in WebSocket mode. |
+| `-adaptive-max-interval` | `5s` | Longest interval between adaptive requests. Set between `-refresh` and `1m`. |
+| `-request-timeout` | `3s` | Per-request HTTP pull timeout, from `1ms` to `30s`. Zero selects the default. Adaptive pacing leaves this budget unchanged. |
 | `-writeout` | `false` | Linux-only, uncredited pool mixing via `/dev/urandom`. Normally unnecessary; device errors fail the run. See [value, safeguards and limits](client-writeout.md). |
-| `-output` | empty | Raw bytes to a new private file, or `-` for stdout with `-headless` on Linux. Stdout cannot also carry JSONL. See [exports and SSH examples](client-output.md). |
+| `-output` | empty | Export raw bytes to a new private file. On Linux and macOS, `-output=- -headless` writes raw bytes to redirected stdout. Stdout cannot also carry JSONL. See [exports and SSH examples](client-output.md). |
 | `-output-device` | empty | Explicit Linux `/dev/random`, `/dev/urandom` or `/dev/null`; validated device identity, no entropy credit. Choose one destination across this flag, `-output` and `-writeout`. |
 | `-output-bytes` | `0` | Stop after this many bytes have been exported; zero runs until duration/interruption. Requires an enabled destination. A byte limit can clip the final frame. |
 
@@ -375,7 +379,9 @@ statistics or `-writeout` data. Empty or unselected frames add no row.
 `-headless` allocates no waterfall history and renders nothing, even if
 `-waterfall` or forced color is requested.
 
-On Linux, stdout's terminal dimensions are read again on each redraw.
+Each redraw reads the terminal dimensions on Linux and macOS or the visible
+console viewport on Windows with VT enabled. Windows reserves one extra
+column on the right to prevent wrapping.
 The waterfall narrows to fit the frame label and two-column cells and shows
 only the newest rows that fit below the diagnostics and other enabled
 panels. One screen row is reserved for the cursor. It is omitted if there
@@ -393,7 +399,7 @@ requiring their flags. Interactive terminal redraws are limited to 20 Hz (50 ms)
 See [the adaptive terminal guide](client-terminal.md) for viewport/history
 bounds, clipping behavior, fullscreen examples and SSH considerations.
 
-| Color choice | Behavior |
+| Color choice | Linux and macOS behavior |
 | --- | --- |
 | `auto` | No color for redirected stdout, nonempty `NO_COLOR`, or empty/`dumb` `TERM`. Otherwise uses truecolor for `COLORTERM=truecolor`/`24bit` or `TERM=*-direct`, 256 colors for `TERM` containing `256color`, and basic ANSI colors otherwise. |
 | `always` | Force color, including with redirected stdout or `NO_COLOR`; use the detected depth or basic ANSI colors as fallback. |
@@ -401,11 +407,12 @@ bounds, clipping behavior, fullscreen examples and SSH considerations.
 | `256` | Force the 256-color palette, overriding detection and `NO_COLOR`. |
 | `truecolor` | Force 24-bit RGB, overriding detection and `NO_COLOR`. |
 
-Redirected output never uses cursor controls, including with forced colors.
-`TERM=dumb` or empty `TERM` also suppresses cursor controls. Linux is the
-packaged platform; on other systems automatic output is unstyled and
-dimensions are unknown, so explicit color and configured row/column limits
-are used. Colors affect diagnostics and preflight as well as the waterfall.
+On [Windows VT consoles](client-terminal.md#windows-consoles-and-powershell),
+`auto` uses monochrome. Choose `always`, `256` or `truecolor` to enable color.
+Windows redirects and consoles without VT support always use unstyled text.
+Redirected output never uses cursor controls on any platform.
+`TERM=dumb` also suppresses cursor controls, as does an empty `TERM` on Linux
+and macOS. Colors affect diagnostics and preflight as well as the waterfall.
 For JSONL stdout, use `-headless -report=-`; it stays unstyled regardless of
 these display flags.
 
@@ -459,7 +466,8 @@ round-trip measurements.
 | `-duration` | `0s` | Non-negative measurement duration, e.g. `10m` or `3h`; zero runs until interrupted. Excludes interactive preflight. |
 | `-retries` | `0` | Maximum total transport retries per measured run, 0–100; opt-in, without resetting output or timing limits. |
 | `-retry-delay` | `1s` | Initial backoff, 1ms–30s; exponential with jitter, capped at 30s. See [retryable failures and limits](client-recovery.md). |
-| `-report` | empty | Write JSONL metadata, analysed samples and a final summary to a **new** file (mode 0600). `-` selects stdout and requires `-headless`. |
+| `-report` | empty | Write JSONL metadata, analysed samples and a final summary to a **new** private file (mode 0600 on Linux and macOS, user-only ACL on Windows). `-report=- -headless` writes JSONL to stdout on all three platforms. |
+| `-report-performance` | `false` | Include [one-second performance records](client-capabilities-performance.md) independently of statistical sampling. Requires `-report`. |
 | `-report-waterfall` | `false` | Requires `-report`; explicitly include up to 256 raw analysed-prefix bytes per sample as base64 for the graphical waterfall. Default reports contain no raw bytes. |
 | `-headless` | `false` | Skip interactive preflight and all terminal rendering, previews and bells; suitable for scripts and JSONL stdout. |
 
