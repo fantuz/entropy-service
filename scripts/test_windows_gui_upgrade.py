@@ -204,12 +204,20 @@ class Wizard:
         assert width > 0 and height > 0, (description, width, height)
         assert parent.left <= bounds.left < bounds.right <= parent.right, description
         assert parent.top <= bounds.top < bounds.bottom <= parent.bottom, description
-        font = ctypes.c_size_t()
-        assert self.user.SendMessageTimeoutW(handle, 0x0031, 0, 0, 2, 1000, ctypes.byref(font))  # WM_GETFONT.
-        assert font.value, "Cannot measure the actual native font for " + description
+        def responsive_font():
+            font = ctypes.c_size_t()
+            # Inno can expose the welcome controls while it is still doing
+            # startup preprocessing. Keep the one-second hung-window bound
+            # for each probe, but allow the UI thread to resume pumping
+            # messages before declaring the native layout unmeasurable.
+            delivered = self.user.SendMessageTimeoutW(
+                handle, 0x0031, 0, 0, 2, 1000, ctypes.byref(font))  # WM_GETFONT.
+            return font.value if delivered and font.value else None
+
+        font = wait_for(responsive_font, "responsive native font for " + description, timeout=10)
         context = self.user.GetDC(handle)
         assert context
-        previous = self.gdi.SelectObject(context, font.value)
+        previous = self.gdi.SelectObject(context, font)
         try:
             measured = wintypes.RECT(0, 0, width, 0)
             # Use the control's actual font/width at its current DPI. These
