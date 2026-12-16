@@ -134,7 +134,7 @@ func waitBudgetActive(t *testing.T, budget *webSocketBudget, want int) {
 	}
 }
 
-func expectInboundPolicyRejection(t *testing.T, conn *websocket.Conn) {
+func expectInboundRejection(t *testing.T, conn *websocket.Conn, code int, reason, description string) {
 	t.Helper()
 
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
@@ -150,29 +150,34 @@ func expectInboundPolicyRejection(t *testing.T, conn *websocket.Conn) {
 
 		var closeErr *websocket.CloseError
 		if errors.As(err, &closeErr) {
-			if closeErr.Code == websocket.ClosePolicyViolation && closeErr.Text == wsInboundPolicyReason {
+			if closeErr.Code == code && (reason == "" || closeErr.Text == reason) {
 				return
 			}
 
-			// The server sends 1008 best-effort and then promptly closes the
-			// policy-violating connection. An operating system may report that
-			// close as 1006 when unread inbound payload forces a TCP reset.
+			// The server sends its close frame best-effort and then promptly closes
+			// the rejected connection. An operating system may report that close as
+			// 1006 when unread inbound payload forces a TCP reset.
 			if closeErr.Code == websocket.CloseAbnormalClosure {
 				return
 			}
 
-			t.Fatalf("unexpected inbound message close = %v", err)
+			t.Fatalf("unexpected %s close = %v", description, err)
 		}
 
 		var networkError interface{ Timeout() bool }
 		if errors.As(err, &networkError) && networkError.Timeout() {
-			t.Fatalf("policy-violating connection remained open: %v", err)
+			t.Fatalf("%s connection remained open: %v", description, err)
 		}
 
 		// A non-timeout transport close is the platform-level equivalent of
 		// the abnormal 1006 result above (notably WSAECONNABORTED/RESET).
 		return
 	}
+}
+
+func expectInboundPolicyRejection(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	expectInboundRejection(t, conn, websocket.ClosePolicyViolation, wsInboundPolicyReason, "policy-violating")
 }
 
 func TestWebSocketInboundMessageLimit(t *testing.T) {
@@ -200,11 +205,7 @@ func TestWebSocketInboundMessageLimit(t *testing.T) {
 
 			_ = conn.WriteMessage(websocket.BinaryMessage, make([]byte, size))
 
-			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-
-			if _, _, err := conn.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
-				t.Fatalf("oversized message did not receive close 1009: %v", err)
-			}
+			expectInboundRejection(t, conn, websocket.CloseMessageTooBig, "", "oversized message")
 
 			waitBudgetActive(t, budget, 0)
 		})
