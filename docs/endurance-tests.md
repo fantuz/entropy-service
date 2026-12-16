@@ -122,3 +122,74 @@ separately in [hardware qualification records](hardware-qualification.md).
 Compare resource trends and post-GC drift on the same host/configuration;
 retain failed evidence. Extend duration/load deliberately after a short pass.
 Diagnose failures instead of broadening tolerances without measurements.
+
+## v2.14.0 fault and recovery baseline
+
+[Run 49723037332](https://github.com/fantuz/entropy-service/actions/runs/49723037332)
+tested [`537a3f4`](https://github.com/fantuz/entropy-service/commit/537a3f471fcbff3ff3571c195b1164bf50b8e0e2)
+with Go 1.26.12 on amd64. Each scenario ran for one minute, twelve times
+the routine CI duration. Each mixed workload used four workers. Linux
+used the race detector, Windows ran without it. These are fixture results.
+
+| Runner | Scenario | Cycles | Successful HTTP | WS frames | Go heap start → end (MiB) | Max shutdown (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04 | ChaCha20 | 462 | 8,144 | 23,389 | 3.00 → 3.52 | 2.702 |
+| Ubuntu 24.04 | AES-256-CTR | 475 | 9,607 | 28,653 | 3.41 → 3.53 | 0.360 |
+| Windows 2025 | ChaCha20 | 514 | 11,698 | 33,763 | 3.00 → 3.55 | 0.566 |
+| Windows 2025 | AES-256-CTR | 519 | 12,085 | 34,879 | 3.43 → 3.55 | 0.344 |
+
+All four mixed runs recovered from injected failures with zero unexpected
+errors. Each ended with zero HTTP and WS admissions in use, zero reserved
+bytes and zero active children. Expected 503 responses, 1013 closes and
+interrupted responses occurred on both systems. Separate source tests ran
+591 cycles on Linux and 586 on Windows. Maximum observed cancellation times
+were 0.209 ms and 0.631 ms respectively.
+
+Linux process RSS grew from 47.35 to 129.92 MiB across all three scenarios.
+The final Go heap after the source test was 4.67 MiB on Linux and 4.39 MiB
+on Windows. Windows RSS was unavailable. A longer run on comparable hosts
+is needed to assess resident memory after warm-up. Instrumentation and
+injected faults make these counts unsuitable for comparing platform speeds.
+
+## Extended fuzzing and UI coverage
+
+Run [UI coverage and extended fuzzing](../.github/workflows/extended-checks.yml)
+from Actions on a chosen revision. Clear the fuzz checkbox for coverage alone.
+PRs that change this workflow, its coverage tools or their Python requirements
+also exercise the coverage job. The longer fuzz job runs only on manual dispatch.
+
+The extended job reuses [the six production fuzz targets](../scripts/test-fuzz.sh)
+with 2,000,000 executions each for client arguments, generation queries and
+both USB targets, and two minutes each for entropy frames and upload analysis.
+The job has a 45-minute limit. On failure, review its log and the
+`go-fuzz-reproducers` artifact if Go saved an input. Replay the reported
+`go test -run` command in the affected package and retain a minimal regression
+input with the fix. A timed-out job leaves the campaign incomplete.
+
+To reproduce the coverage job on Linux, use Node 24, Python 3.12 in a virtual
+environment and the Go version from `go.mod`. From the repository root run
+
+```sh
+python3 -m pip install -r scripts/coverage-requirements.txt
+make build-server
+python3 scripts/ui_coverage.py
+```
+
+The server binary generates temporary certificates for the desktop TLS tests.
+The `ui-coverage` artifact retains `coverage/ui/summary.md`, `web.lcov` and
+`desktop.json` for 30 days. Compare the file lists and runtime versions before
+interpreting changes. These measurements are separate from Go statement coverage.
+
+| Local Linux x86-64 baseline | Scope | Result |
+| --- | --- | --- |
+| Node 24.22.1, 24 suites | 25 of 32 JavaScript files in `cmd/entropy-server/web` | 3,310 of 3,774 measured lines (87.71%) |
+| Python 3.12.14, coverage.py 7.18.0 | All 11 modules in `tools/desktop-gui/entropy_gui`, including unimported files | 1,476 of 3,124 statements (47.25%) |
+
+The baseline used the web assets, GUI modules and unit suites from
+[`0cb81d9`](https://github.com/fantuz/entropy-service/commit/0cb81d9e75da55f6c8ec79ca9b91ec7aeb36a8f8).
+Node counts loaded files only. A coverage-only preload associates anonymous
+VM scripts with their exact source files. The summary lists omitted assets,
+including code tested only as snippets or with template substitutions.
+Desktop and health discovery ran 121 tests with four platform skips.
+The separate browser and native GTK smoke tests contribute no hits to these
+reports, so the percentages describe different test scopes.

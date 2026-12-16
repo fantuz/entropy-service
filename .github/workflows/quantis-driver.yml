@@ -60,7 +60,7 @@ jobs:
       - name: Install maintained VM launcher
         run: |
           python3 -m venv /tmp/quantis-virtme
-          /tmp/quantis-virtme/bin/pip install 'virtme-ng==1.42'
+          /tmp/quantis-virtme/bin/pip install -r drivers/quantis-pci/requirements.txt
       - name: Build production and simulated driver modules
         run: |
           python3 drivers/quantis-pci/prepare.py "$GITHUB_WORKSPACE/quantis-vm-build"

@@ -22,6 +22,22 @@ each required job must have its expected result. When GitHub cancels a
 superseded PR run, the pending platform checks and aggregate gate can stop
 with that run. The new revision runs its own checks.
 
+## Dependency updates
+
+[Dependabot](../.github/dependabot.yml) checks Docker, GitHub Actions, the
+root Go module and pinned Python test tools weekly. The Go checks include
+`go mod tidy -diff` and `go mod verify`. Review toolchain changes against
+the [Go policy](go-quality.md#module-and-toolchain-policy).
+
+Python tools have separate requirements files so each workflow installs
+only what it uses. To verify discovery after a configuration change, inspect
+the pip update logs in GitHub's dependency graph for `.github/ci-requirements.txt`,
+`scripts/*-requirements.txt` and `drivers/quantis-pci/requirements.txt`.
+The browser checks install the Playwright-matched browser revisions.
+Changes to the VM launcher run the Quantis driver checks. Changes to the
+screening dependency run a loopback WebSocket capture on the PR. The full
+PractRand screen remains manual.
+
 ## Parallel validation and archive provenance
 
 Code changes run independent Linux quality, bounded fuzz, all-package race
