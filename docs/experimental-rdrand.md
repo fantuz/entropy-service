@@ -52,7 +52,7 @@ Windows PowerShell, native x64:
 
 ```powershell
 .\entropy-server.exe -drbg=rdrand-experimental -device=windows-csprng `
-  -require-device=true -enable-https=false -http=127.0.0.1:8080
+  -enable-https=false -http=127.0.0.1:8080
 # In another terminal:
 .\entropy-client.exe -mode=push -wsurl=ws://127.0.0.1:8080/stream `
   -slice=65536 -duration=10s -waterfall
@@ -71,7 +71,7 @@ executing an output probe:
 ```
 
 Only native **amd64** builds with advertised RDRAND support can select this
-backend, including Linux x64 and Windows x64. ARM, ARM64, 386 and `purego`
+backend, including Linux x64, Windows x64 and Intel macOS. ARM, ARM64, 386 and `purego`
 builds reject selection with an actionable error. Existing other backends
 remain available there. No RDSEED support is required for direct output.
 

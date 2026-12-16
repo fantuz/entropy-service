@@ -14,7 +14,7 @@ import (
 const RawStdoutSupported = false
 
 func OpenStdout() (*Writer, error) {
-	return nil, errors.New("raw stdout export is supported on Linux; use -output=FILE on this platform")
+	return nil, errors.New("raw stdout export requires Linux or macOS (use -output=FILE on this platform)")
 }
 
 func OpenTextStdout() (*Writer, error) { return openTextStdout(os.Stdout) }

@@ -93,12 +93,12 @@ For JSONL on stdout, use **both** options:
 ```
 
 Errors go to stderr. Shell redirection controls file permissions and can
-overwrite an existing file; use `-report=run.jsonl` for the client's exclusive
-creation and 0600 permissions instead. Without `-report`, headless mode is a
-quiet load generator and does not save results.
+overwrite an existing file. Use `-report=run.jsonl` for exclusive creation
+with mode 0600 on Linux and macOS or a user-only ACL on Windows.
+Without `-report`, headless mode runs quietly and saves no JSONL results.
 
-On Linux and Windows, stdout pipe writes stop when the run is canceled or its
-measurement duration expires, including a consumer that stops reading. A broken
+On Linux, macOS and Windows, JSONL pipe writes stop on cancellation or duration
+expiry even if the consumer has stopped reading. A broken
 pipe or interrupted JSONL write exits unsuccessfully: the last record can be
 partial and a summary may be absent. No further records are appended after a
 failed write. A healthy consumer still receives a final summary on duration
@@ -213,8 +213,9 @@ random device (including partial frames) and `device_written_frames` counts
 complete writes. Device errors now fail the run; normal cancellation can
 leave a partially written frame. See [write-out semantics and limited value](client-writeout.md).
 
-[Raw exports](client-output.md) also support files, stdout/SSH pipes and explicit
-Linux devices. `settings.output_kind` and `settings.output_limit_bytes` record
+[Raw exports](client-output.md) support files on all three platforms, stdout/SSH
+pipes on Linux and macOS, and explicit devices on Linux.
+`settings.output_kind` and `settings.output_limit_bytes` record
 the export policy without disclosing destination paths. All destinations use
 `output_written_bytes`, `output_written_frames` and `output_write_errors`;
 legacy `device_*` counters apply only to device destinations. A byte-limited

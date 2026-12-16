@@ -7,11 +7,9 @@ The [experimental direct RDRAND backend](experimental-rdrand.md) is a separate
 output path: this document's SHA-512 seed/key mapping, software child-stream
 independence and per-key byte budget do not describe it.
 
-> **Status:** descriptive specification of the current Entropy Service
-> construction, reviewed against `main` at `b183df363b3e75cd9863a0a9a24c28bb68720fd9`.
-> **Not** a proof of security, certified DRBG design, SP 800-90A CTR_DRBG,
-> independent audit, or promise that the source has a measured entropy rate.
-> This document intentionally does not change cryptographic algorithms.
+> This specification describes [v2.14.0](https://github.com/fantuz/entropy-service/commit/537a3f471fcbff3ff3571c195b1164bf50b8e0e2).
+> The custom construction has no independent audit, security proof, SP 800-90A
+> CTR_DRBG certification or established source entropy rate.
 
 ## Purpose and vocabulary
 
@@ -32,13 +30,23 @@ These names describe **byte-level computation**, not formal security claims.
 
 ## Source acquisition
 
-`openEntropySource` opens and checks the configured character device.
-Optional startup fallback can select `/dev/urandom` or Go `crypto/rand`;
-`-require-device=true` rejects open/selection failures. The opened reader can
-be supplemented with RDSEED/RDRAND bytes by optional CPU mixing. Neither
-character-device classification nor CPU mixing measures min-entropy.
-The selected reader remains open for subsequent reseeds; a failed runtime
-read does **not** trigger startup fallback again.
+`openEntropySource` selects a single OS, character-device or hardware reader.
+Linux can fall back to `/dev/urandom` or nonblocking `getrandom` during
+ordinary device selection unless `-require-device=true`. Explicit ChaosKey,
+Quantis USB and Windows Quantis PCI selections require that source. Windows
+and macOS default to their OS CSPRNGs. See the [selection rules](security-boundaries.md#41-startup).
+
+Each [complete startup or reseed read](../cmd/entropy-server/seed_input.go)
+gets one `-source-timeout` budget (default 3s, range 1ms–5m), including
+short reads and optional RDSEED/RDRAND mixing. The server discards partial,
+late or faulted input. A failed initial read prevents startup. Subsequent
+attempts use the same open reader even after failure. A successful read
+establishes no minimum entropy rate.
+
+Cancellation interrupts supported waits. A synchronous native call or a
+driver that ignores cancellation can outlast the deadline. The server checks
+for late completion and joins the reseed worker before root cleanup.
+See [source I/O limits](source-io.md).
 
 ## Root initialization
 
@@ -72,12 +80,17 @@ A configured implementation ceiling of `2^38` bytes (256 GiB) per key is
 enforced; a read crossing this ceiling returns an error *without* writing the
 destination. This ceiling is a usage rule, not a security-strength proof.
 
-The stream is deterministic once its current key, nonce and position are
-known. Every generated HTTP response allocates a distinct derived child for
-its request; WebSockets allocate a private child lazily on first output and
-refresh it on epoch change or key-output exhaustion. Served output never
-comes from the root's own stream. The root supplies child seeds, plus one
-internal startup probe in the experimental RDRAND mode.
+The software stream is deterministic given its current key, nonce and
+position. The serving root supplies child seeds. Each HTTP generation
+request or entropy WebSocket connection gets its own output stream.
+No generation response contains a slice of the root stream.
+
+- `/v1/data/random` constructs its child after validation and admission.
+- Test, image, heatmap, QR, word and sound handlers use a
+  [request-scoped reader](../cmd/entropy-server/request_generator.go) that
+  derives its child on first use. A generation `HEAD` consumes no bytes.
+- Entropy WebSockets use the same lazy reader for the lifetime of the
+  connection, across multiple frames.
 
 ## Child derivation
 
@@ -96,11 +109,13 @@ on root state secrecy, secure stream-cipher behavior, and sufficient initial
 seed unpredictability; it is not a guarantee of certified multi-tenant
 isolation.
 
-For a persistent `ConnectionReader`, derivation of `C` and reading of
-`e` occur while holding the root mutex; this 64-byte derivation is the only
-time a child takes it. The child refreshes its own stream
-when its remembered epoch differs or its output budget is exhausted. A child
-refresh **does not** itself read fresh entropy from a hardware device.
+The [connection reader](../cmd/entropy-server/internal/drbg/connection.go)
+obtains `C` and `e` together under the root mutex. Before a subsequent read,
+it refreshes from another 64-byte root output if the epoch has changed or
+the read would exceed its remaining key budget. No extra device read occurs.
+Every child checks the root's published freshness decision before each
+64 KiB chunk without taking the root lock. This check applies even to the
+single-response child used by `/v1/data/random`.
 
 ## Root and child reseeding (existing construction)
 
@@ -129,14 +144,13 @@ original concatenation and is regression-tested.
 ```mermaid
 flowchart TD
     A["Root active: K, N, cipher, epoch e"] --> T["Reseed ticker fires"]
-    T --> R["Read exactly configured seed bytes from existing source"]
-    R -->|read error or short read| F["Record failure; preserve key, nonce, counter and epoch"]
+    T --> R["Read complete seed within one source timeout"]
+    R -->|error, short input or timeout| F["Record failure and retain current stream and epoch"]
     F --> H["/ready: degraded while last error is unresolved"]
     H --> T
     R -->|complete seed| C["SHA512(old key || seed)"]
     C --> B["Construct replacement ChaCha20 / AES-CTR stream"]
-    B -->|failure| E["Record reseed failure; keep previous stream"]
-    E --> T
+    B -->|failure| F
     B -->|success| U["Replace key, nonce and stream; reset byte budget"]
     U --> S["Update successful timestamp, clear error; epoch = e + 1"]
     S --> Q["Persistent children rekey on next read when epoch differs"]
@@ -148,8 +162,8 @@ flowchart TD
 serving-root and child reads; explicit `continue` permits existing-state output.
 The gate changes admission, not the cipher or SHA-512 transition above. A
 successful reseed restores admission; already delivered/in-flight bytes cannot
-be recalled. A blocked hardware read still lacks a source-level timeout, but
-seed-age expiry stops stale serving independently. See [policy and reasoning](reseed-failure-policy.md).
+be recalled. The age check remains active while a source read is pending,
+even if an OS call outlasts its deadline. See [policy and reasoning](reseed-failure-policy.md).
 
 ## Invariants worth testing
 
@@ -177,8 +191,8 @@ seed-age expiry stops stale serving independently. See [policy and reasoning](re
   libraries retain expanded keys and Go may make copies.
 - The first 64 bytes do not guarantee 512 bits of *entropy*. Source min-entropy,
   and the treatment of hardware faults, must be assessed separately.
-- The byte-oriented derivation has no explicit source/key/child domain labels,
-  and the root is also used as a direct output stream on some endpoints.
+- The derivation has no explicit source/key/child domain labels. Every
+  request and connection still depends on the same root and host.
 - Formal changes to key derivation, domain separation, or reseed transitions
   will change deterministic outputs and must come only after a separate review,
   independent test vectors, explicit migration/version strategy, and an

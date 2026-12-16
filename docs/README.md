@@ -2,6 +2,8 @@
 
 The [main README](../README.md) provides an introduction and a two-minute quick start. Detailed references are split here to keep the front page approachable without losing original technical material.
 
+Browse [all curated release notes](releases/) for versions outside the selection below.
+
 | Document | Contents |
 | --- | --- |
 | [v2.14.0 release notes](releases/v2.14.0.md) | Compact Randomness lab inside the server, simultaneous camera and microphone inspection, reference overlays, bit planes and local-file paging in Source Lab. |
@@ -37,7 +39,7 @@ The [main README](../README.md) provides an introduction and a two-minute quick 
 | [Runtime and build review of v2.8.1](runtime-review-v2.8.1.md) | WebSocket allocation and loopback measurements, dashboard polling, desktop settings and build-cache findings. |
 | [Linux v2.0.3 performance assessment](linux-performance-v2.0.3.md) | Pre-Windows comparison, generator/HTTP/client measurements, source inspection, raw samples and limitations. |
 | [Architecture and assurance status](architecture-review.md) | Current controls, resolved historical findings, remaining assurance gaps and original review archive. |
-| [Coverage review, November 13](coverage-review-2026-11-13.md) | Exact-main CI baseline, weighted package counts, meaningful gaps and platform-test boundaries. |
+| [Coverage review, November 13](coverage-review-2026-11-13.md) | Historical snapshot at `dcc01a8`. See [Go quality](go-quality.md#v2140-coverage) for v2.14.0. |
 | [Maintenance change report, November 13](maintenance-review-2026-11-13.md) | Removed/rephrased claims, implementation evidence and unused-source cleanup inventory. |
 | [Security boundaries & threat model](security-boundaries.md) | Trust boundaries, seed failure modes, adversaries, explicit non-guarantees and prioritized threat register. |
 | [Configuration](configuration.md) | Server and client flags, timing semantics, source selection and client analysis settings. |

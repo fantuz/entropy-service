@@ -127,7 +127,26 @@ The unused client `metrics.CountWrite` pass-through was also removed. Removing
 unused statements changes the coverage denominator; it is maintenance, not
 new evidence about active paths.
 
-### Current-main snapshot, 2026-11-13
+### v2.14.0 coverage
+
+The [build at `537a3f4`](https://github.com/fantuz/entropy-service/actions/runs/49433636230)
+(GitHub run timestamp `2026-12-15T00:55:57Z`)
+reported **87.1%** combined Go statement coverage (5,796 of 6,652).
+The `go-coverage` profile counts each source block once, combining observations
+from all test binaries. Counts can vary slightly across runs.
+
+| Package | Covered statements | Scope to review |
+| --- | ---: | --- |
+| Server DRBG | 310 / 329 | Failure paths, state transitions and renewal |
+| Server USB transport | 169 / 231 | Device opens and driver-specific paths require separate evidence |
+| Server metrics | 13 / 19 | Legacy counters have no active traffic |
+| Client statistics | 90 / 144 | The client uses the streaming tester. The older batch runner has no production caller. |
+
+These totals exclude JavaScript and Python. See the [extended checks](endurance-tests.md)
+for separate UI measurements and the [hardware matrix](hardware-qualification.md)
+for the distinction between fixtures and physical results.
+
+### Historical snapshot, 2026-11-13
 
 The successful [main build](https://github.com/fantuz/entropy-service/actions/runs/43300419200)
 at `dcc01a8` reports **82.8%** combined coverage: 4,360 of 5,267 Go statements.
@@ -245,7 +264,7 @@ and review them with the fix, rather than merely reducing the fuzz budget.
 | Priority | Follow-up | Why |
 | --- | --- | --- |
 | Medium | Extend the bounded fuzz corpus when failures are found, including additional media/source-registration parsers. | Six native targets cover CLI/frame/query/upload/USB descriptor/profile inputs; preserve discovered failures as regressions. |
-| Medium | Exercise real browser disconnect/reconnect and mobile layouts with browser automation. | Node regression scripts cover calculations/scheduling/layout contracts, not every interactive network/UI path. |
+| Medium | Exercise real network interruptions and reconnection on mobile devices. | Browser CI covers responsive layouts in Chromium and Firefox. Device and network behavior can differ. |
 | Deployment | Test real QRNG startup/failure, blocking driver reads and supported non-amd64 systems. | OS-backed local tests and cross-compilation do not validate physical hardware or driver behavior. |
 | Maintenance | Remove unused prototypes/helpers and stale comments in small reviewed changes; prefer initialisms in new code. | Tests of unused code can inflate coverage while leaving shipped behavior untouched. |
 

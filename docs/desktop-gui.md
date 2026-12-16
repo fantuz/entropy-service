@@ -588,11 +588,15 @@ HTTP listener. For deployment names, renewal and systemd, see the
 Opening the server GUI with its defaults runs **Find local** once. Startup
 arguments selecting a standard numeric loopback listener also enable this
 search, including the Windows Start Menu shortcut's local HTTP settings.
-The GUI connects directly to `127.0.0.1` and `[::1]` on HTTPS
-port 8443 first. If those listeners are unavailable, it can check the same
-loopback addresses on HTTP port 8080. When it finds a running entropy-server,
-the health panel begins polling it. Discovery only reads health information
-and works even when the local server executable is unavailable.
+The GUI checks loopback listeners in this order.
+
+1. Private HTTP at `http://127.0.0.1:6061`, which also provides local metrics.
+2. HTTPS at `https://127.0.0.1:8443` and `https://[::1]:8443`.
+3. Public HTTP at `http://127.0.0.1:8080` and `http://[::1]:8080`, unless HTTPS certificate verification failed.
+
+With `--health-ca`, discovery checks only the HTTPS addresses. The health
+panel begins polling the first server that returns a valid health response.
+Discovery works even when the local server executable is unavailable.
 On v2.9.3 and earlier, enter the base URL and click **Connect**.
 
 Use **Find local** to retry after starting the service. To switch from a
@@ -603,19 +607,21 @@ prefills that field and waits for **Connect**. Forwarding custom listener
 ports after `--` also leaves the suggested URL available for **Connect**.
 Wildcard bind addresses appear as loopback in the suggestion.
 
-If you haven't selected a monitoring target yourself, **Start** also polls
-the numeric loopback endpoint from the validated listener settings. It uses
-the configured HTTPS port when HTTPS is enabled and the HTTP port when it
-is disabled, including custom ports chosen in **Options**.
+If you haven't selected a monitoring target yourself, **Start** uses the
+validated listener settings of the server it launches, including custom ports
+chosen in **Options**. It prefers the configured private HTTP listener.
+If that listener is disabled or absent from an older server's settings, the
+GUI selects HTTPS when enabled and public HTTP otherwise. With `--health-ca`,
+only an enabled HTTPS listener qualifies. Automatic polling starts only for
+a numeric loopback target.
 Discovery and automatic loopback monitoring bypass HTTP proxy settings.
 Editing the health URL, supplying `--health-url`, or choosing **Connect**
 or **Disconnect** preserves your selection when a local server starts.
 
 If discovery reports a certificate verification error, use the public CA or
 self-signed certificate with `--health-ca` and make sure the address is
-listed in the certificate. A TLS trust failure prevents automatic HTTP
-discovery. Specifying `--health-ca` restricts discovery to HTTPS. For
-example, with a local self-signed server and the Linux package launcher, run
+listed in the certificate. For example, with a local self-signed server and
+the Linux package launcher, run
 
 ```sh
 entropy-server-gui --health-ca=/path/to/cert.pem

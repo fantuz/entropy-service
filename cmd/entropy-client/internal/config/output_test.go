@@ -36,6 +36,23 @@ func TestOutputValidation(t *testing.T) {
 	}
 }
 
+func TestMacOSOutputCapabilities(t *testing.T) {
+	for _, cfg := range []Config{
+		{OutputPath: "-", Headless: true},
+		{OutputPath: "capture.bin", ReportPath: "-", Headless: true},
+	} {
+		if err := cfg.validatePlatform("darwin"); err != nil {
+			t.Fatalf("portable macOS request rejected: %+v, %v", cfg, err)
+		}
+	}
+
+	for _, cfg := range []Config{{WriteOut: true}, {OutputDevice: "/dev/null"}} {
+		if err := cfg.validatePlatform("darwin"); err == nil {
+			t.Fatalf("unsupported macOS device request accepted: %+v", cfg)
+		}
+	}
+}
+
 func TestWindowsCapabilitiesRejectUnsupportedRequests(t *testing.T) {
 	for _, cfg := range []Config{
 		{WriteOut: true},

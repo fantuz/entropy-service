@@ -30,7 +30,8 @@ available horizontal space while preserving a compact alternative.
 | `compact` | Stacked diagnostics and optional panels at every size. |
 | `waterfall` | Waterfall cells with only throughput, Shannon entropy, threshold and assessment on the first line. Enables `-waterfall` automatically; supports wide, tall and odd-width interactive terminals. |
 
-Linux and supported Windows VT-console dimensions are read on every redraw. Resizing changes the
+The client reads the terminal size on Linux and macOS or the visible Windows
+VT-console viewport on every redraw. Resizing changes the
 visible area of retained history and switches automatic layouts on the next
 redraw. Ctrl+C retains graceful shutdown. No raw keyboard mode, alternate
 screen or UI library is used; the terminal profile owns the background and
@@ -89,8 +90,9 @@ dimensions are honored; omit them or set zero for automatic fitting.
 | Waterfall-only frame buffer | Reused across redraws/resizes, bounded to about 6 MiB at 1024×512 truecolor. A smaller current view may retain its previous bounded capacity. |
 | Automatic dimensions | Defaults: `-waterfall-columns=0 -waterfall-rows=0`. Positive limits: columns 8–512, rows 1–512. Auto-capable sessions retain bounded prefixes/history for later enlargement. Explicit positive limits still limit visible cells/history. |
 | JSONL | Additive `settings.layout`; zero dimensions record automatic requests, not effective rendered dimensions. Statistics and sample selection are unchanged. |
-| Headless/pipes | No headless display histories; `-headless -report=- -layout=waterfall` remains JSONL. Pipes, unknown dimensions and `TERM=dumb` use plain stacked output, even with forced colors. Waterfall-only rendering requires at least 2 columns × 3 rows. |
-| Platform | Linux uses native PTY sizing. Windows uses a VT console's visible viewport, reserving one right column against classic-console wrapping; auto color is monochrome. Unknown/legacy hosts use stacked output; Windows redirects remain unstyled even with forced colors. |
+| Headless/pipes | No headless display histories. `-headless -report=- -layout=waterfall` remains JSONL. Pipes, unknown dimensions and `TERM=dumb` use stacked output. Waterfall-only rendering requires at least 2 columns × 3 rows. |
+| Linux and macOS | Native PTY sizing. Automatic color uses `TERM`, `COLORTERM` and `NO_COLOR`. Redirected stdout is unstyled unless color is explicitly requested. |
+| Windows | The VT console's visible viewport reserves one right column against wrapping. Auto color is monochrome. Redirects and consoles without VT stay unstyled even with forced colors. |
 
 ## Windows consoles and PowerShell
 
