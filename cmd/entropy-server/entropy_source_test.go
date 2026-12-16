@@ -35,8 +35,14 @@ func TestSourceFallbackDiagnosticsEscapeDeviceInput(t *testing.T) {
 	}
 	defer source.Close()
 
-	if strings.Contains(output.String(), "\nFORGED") || strings.Count(strings.TrimSpace(output.String()), "\n") != 0 {
-		t.Fatalf("device/error text forged a diagnostic record: %q", output.String())
+	diagnostic := output.String()
+	if strings.Contains(diagnostic, "\nFORGED") {
+		t.Fatalf("device/error text forged a diagnostic record: %q", diagnostic)
+	}
+
+	wantFields := `device="/dev/missing\nFORGED_EVENT" error="open failed\nFORGED_ERROR"`
+	if !strings.Contains(diagnostic, wantFields) {
+		t.Fatalf("device/error text was not escaped in the fallback diagnostic: %q", diagnostic)
 	}
 }
 
