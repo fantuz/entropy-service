@@ -7,6 +7,18 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
+BUILDKIT_IMAGE = (
+    "mirror.gcr.io/moby/buildkit:buildx-stable-1@"
+    "sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c"
+)
+BINFMT_IMAGE = (
+    "mirror.gcr.io/tonistiigi/binfmt:latest@"
+    "sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0"
+)
+GO_BUILD_IMAGE = (
+    "mirror.gcr.io/library/golang:1.26.12-bookworm@"
+    "sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff"
+)
 
 
 def workflow(name):
@@ -15,6 +27,43 @@ def workflow(name):
 
 
 class WorkflowContracts(unittest.TestCase):
+    def test_container_toolchain_uses_pinned_mirrors(self):
+        for name in ("container-build", "container-publish", "release-recovery"):
+            document = workflow(name)
+            self.assertEqual(BUILDKIT_IMAGE, document["env"]["BUILDKIT_IMAGE"])
+            setup_steps = [
+                step
+                for job in document["jobs"].values()
+                for step in job.get("steps", [])
+                if step.get("uses", "").startswith("docker/setup-buildx-action@")
+            ]
+            self.assertTrue(setup_steps)
+            self.assertTrue(all(
+                step.get("with", {}).get("driver-opts") == "image=${{ env.BUILDKIT_IMAGE }}"
+                for step in setup_steps
+            ))
+
+        container = workflow("container-build")
+        self.assertEqual(BINFMT_IMAGE, container["env"]["BINFMT_IMAGE"])
+        self.assertEqual(GO_BUILD_IMAGE, container["env"]["GO_BUILD_IMAGE"])
+        qemu = next(
+            step for step in container["jobs"]["images"]["steps"]
+            if step.get("uses", "").startswith("docker/setup-qemu-action@")
+        )
+        self.assertEqual("${{ env.BINFMT_IMAGE }}", qemu["with"]["image"])
+        builds = [
+            step for step in container["jobs"]["images"]["steps"]
+            if step.get("uses", "").startswith("docker/build-push-action@")
+        ]
+        self.assertTrue(all("GO_IMAGE=${{ env.GO_BUILD_IMAGE }}" in step["with"]["build-args"]
+                            for step in builds))
+
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        self.assertFalse(dockerfile.startswith("# syntax="))
+        upstream = GO_BUILD_IMAGE.removeprefix("mirror.gcr.io/library/")
+        self.assertIn(f"ARG GO_IMAGE={upstream}", dockerfile)
+        self.assertIn("FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build", dockerfile)
+
     def test_write_jobs_pin_external_actions_including_composites(self):
         def check_reference(ref, location, permissions):
             with self.subTest(location=location, reference=ref):
