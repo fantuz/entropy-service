@@ -409,6 +409,7 @@ func TestReseedFailureClosesExistingSocketsAndAllowsReconnect(t *testing.T) {
 				// failure watcher closes the socket. Once cleanup has released the
 				// connection, however, generation must remain stopped.
 				stopped := metrics.BytesGenerated()
+
 				time.Sleep(5 * time.Millisecond)
 
 				if metrics.BytesGenerated() != stopped {
