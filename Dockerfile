@@ -1,8 +1,10 @@
-# syntax=docker/dockerfile:1
+# The pinned CI BuildKit includes the stable Dockerfile frontend. Avoid an
+# implicit docker.io/docker/dockerfile pull before mirrored bases are available.
 
 # Compile on the builder's native CPU; only the resulting Linux binary is
 # architecture-specific. Keep these digests in step with go.mod and base updates.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff AS build
+ARG GO_IMAGE=golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
 WORKDIR /src
 ENV GOTOOLCHAIN=local
 COPY go.mod go.sum ./

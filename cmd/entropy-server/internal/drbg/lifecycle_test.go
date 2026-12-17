@@ -59,6 +59,7 @@ func TestConnectionReaderClearsChildOnClose(t *testing.T) {
 			child := reader.child
 			if child == nil {
 				t.Fatal("child was not created")
+				return
 			}
 
 			reader.Close()
