@@ -713,9 +713,11 @@ connection. Each of `/live` and `/ready` has its own two-second network budget;
 trust-store initialization does not consume it. Both requests run sequentially
 inside the single polling worker.
 
-OS DNS resolution and local certificate loading can take longer;
-Disconnect clears the displayed state immediately, while reconnect waits for
-the previous worker to finish instead of accumulating background lookups.
+OS DNS resolution and local certificate loading can take longer. On Windows,
+Python may also leave a response-header read blocked until its bounded network
+deadline even after the socket is closed from another thread. Disconnect clears
+the displayed state immediately; reconnect waits for the previous worker to
+finish instead of accumulating background I/O workers.
 
 ## Process controls and shutdown
 

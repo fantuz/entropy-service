@@ -265,7 +265,7 @@ class SessionTests(unittest.TestCase):
             wait_until(lambda: metrics.snapshot()["state"] == "invalid")
             self.assertEqual(health.snapshot()["state"], "ready")
 
-    def test_stop_interrupts_an_inflight_metrics_response(self):
+    def test_stop_is_bounded_during_an_inflight_metrics_response(self):
         with Fixture() as fixture:
             fixture.mode = "hold"
             session = MetricsSession(fixture.url, interval=60, timeout=5)
@@ -275,8 +275,15 @@ class SessionTests(unittest.TestCase):
                 session.start()
             began = time.monotonic()
             session.stop()
+            self.assertLess(time.monotonic() - began, .8)
+            if session.snapshot()["stopping"]:
+                # Closing a socket from another thread does not reliably wake a
+                # blocking urllib response-header read on Windows. Keep the
+                # session non-restartable until that bounded request drains.
+                with self.assertRaisesRegex(RuntimeError, "still running or stopping"):
+                    session.start()
+                fixture.release.set()
             wait_until(lambda: not session.snapshot()["stopping"], timeout=2)
-            self.assertLess(time.monotonic() - began, 1.5)
             self.assertFalse(session._thread.is_alive())
             self.assertEqual(session.snapshot()["state"], "disconnected")
 
@@ -354,7 +361,8 @@ class SessionTests(unittest.TestCase):
             with mock.patch("entropy_gui.health._tls_context", return_value=context):
                 actual = health_module._metrics_tls_context("https://127.0.0.1/metrics", link)
             self.assertIs(actual, context)
-            context.load_verify_locations.assert_called_once_with(cadata=target.read_text())
+            context.load_verify_locations.assert_called_once_with(
+                cadata=target.read_bytes().decode("ascii"))
 
     def test_stop_joins_ordinary_workers_and_session_can_restart(self):
         with Fixture() as fixture:

@@ -565,7 +565,7 @@ def _poll_delay(interval, failures):
 
 
 def _join_worker(thread):
-    """Briefly drain a cancelled worker without trusting DNS to be cancellable."""
+    """Briefly drain a cancelled worker without trusting OS I/O to be cancellable."""
     if thread is not None and thread is not threading.current_thread():
         thread.join(timeout=_STOP_JOIN_TIMEOUT)
 

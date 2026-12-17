@@ -717,9 +717,10 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self._pending_metrics_target = None
             return
         if self._pending_metrics_target is not None:
-            # A cancelled DNS lookup can outlive MetricsSession.stop(). Keep
-            # its session reachable and replace only the queued destination;
-            # _tick_metrics owns the eventual handoff once that worker exits.
+            # An OS lookup or Windows response-header read can outlive
+            # MetricsSession.stop(). Keep its session reachable and replace
+            # only the queued destination; _tick_metrics owns the eventual
+            # handoff once that worker exits.
             self._pending_metrics_target = request
             self.metrics_summary_label.set_text(
                 "Previous metrics lookup is still stopping; the latest target is queued."
