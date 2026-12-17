@@ -5,6 +5,10 @@ on:
       full:
         type: boolean
         default: true
+      compatibility:
+        description: Require same-artifact qualification on macOS 26
+        type: boolean
+        default: true
     outputs:
       amd64_artifact_id:
         description: Qualified Intel Finder ZIP and receipt
@@ -197,7 +201,7 @@ jobs:
   compatibility:
     name: macOS 26 (arm64) package compatibility
     needs: macos
-    if: inputs.full && !cancelled() && (needs.macos.result == 'success' || needs.macos.outputs.arm64_artifact_id != '')
+    if: inputs.full && inputs.compatibility && !cancelled() && (needs.macos.result == 'success' || needs.macos.outputs.arm64_artifact_id != '')
     runs-on: macos-26
     timeout-minutes: 15
     env:
