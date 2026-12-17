@@ -43,6 +43,10 @@ jobs:
     name: Validate macOS before publishing
     needs: [packages]
     uses: ./.github/workflows/macos.yml
+    with:
+      # Releases must launch the exact qualified Apple Silicon package on the
+      # newest supported macOS generation before any asset is published.
+      compatibility: true
   validate:
     name: Validate tagged commit before publishing
     if: always()

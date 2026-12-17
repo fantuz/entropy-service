@@ -5,9 +5,11 @@ import ipaddress
 import json
 import math
 import os
+import random
 import selectors
 import socket
 import ssl
+import stat
 import threading
 import time
 import urllib.error
@@ -19,11 +21,13 @@ from .metrics import MAX_METRICS_BYTES, MetricsError, parse_metrics
 
 
 MAX_HEALTH_BYTES = 65536
+MAX_METRICS_CA_BYTES = 1 << 20
 _MAX_DIAL_ADDRESSES = 16
 LOCAL_HEALTH_URLS = ("http://127.0.0.1:6061",
                      "https://127.0.0.1:8443", "https://[::1]:8443",
                      "http://127.0.0.1:8080", "http://[::1]:8080")
 _DISCOVERY_IO_TIMEOUT = 1.0
+_STOP_JOIN_TIMEOUT = .2
 _CONTEXT_UNSET = object()
 _TEXT_FIELDS = ("rng_source", "rng_drbg", "rng_version", "last_reseed_at", "last_reseed_error")
 _NUMBER_FIELDS = ("reseed_age_ms", "reseed_failures_total", "reseed_interval_ms", "max_reseed_age_ms")
@@ -50,6 +54,15 @@ def normalize_url(value):
             or port is not None and not 1 <= port <= 65535):
         raise ValueError("Use HTTP(S) without credentials, query parameters or fragments")
     return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
+
+
+def normalize_metrics_url(value):
+    """Validate an exact canonical Prometheus endpoint without guessing a port."""
+    endpoint = normalize_url(value)
+    path = urlsplit(endpoint).path
+    if path != "/metrics" and not path.endswith("/metrics"):
+        raise ValueError("Enter the complete canonical metrics URL ending in /metrics")
+    return endpoint
 
 
 def listener_health_url(descriptor, secure, *, allow_private=True):
@@ -486,10 +499,75 @@ def _tls_context(url, ca_file):
     return context
 
 
+def _read_metrics_ca_file(ca_file):
+    """Read only a bounded regular file without waiting on a FIFO."""
+    if not stat.S_ISREG(os.stat(ca_file).st_mode):
+        raise ValueError("The metrics CA path must name a regular file")
+    flags = os.O_RDONLY
+    for name in ("O_BINARY", "O_CLOEXEC", "O_NONBLOCK", "O_NOCTTY"):
+        flags |= getattr(os, name, 0)
+    descriptor = os.open(ca_file, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError("The metrics CA path must name a regular file")
+        chunks = []
+        remaining = MAX_METRICS_CA_BYTES + 1
+        while remaining:
+            chunk = os.read(descriptor, remaining)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
+
+
+def _metrics_tls_context(url, ca_file):
+    """Add a bounded PEM bundle to default trust for metrics HTTPS only."""
+    if urlsplit(url).scheme != "https" or not ca_file:
+        return _tls_context(url, None)
+    certificates = _read_metrics_ca_file(ca_file)
+    if len(certificates) > MAX_METRICS_CA_BYTES:
+        raise ValueError("The metrics CA certificate exceeds 1 MiB")
+    certificates = certificates.decode("ascii")
+    if "PRIVATE KEY-----" in certificates.upper():
+        raise ValueError("The metrics CA file must not contain a private key")
+    context = _tls_context(url, None)
+    context.load_verify_locations(cadata=certificates)
+    return context
+
+
 def _ca_error(url):
     result = _empty(url, "tls-error", "The CA certificate could not be loaded. Check the --health-ca file.", "tls-unverified")
     result["checked_at"] = time.time()
     return result
+
+
+def _poll_delay(interval, failures):
+    """Return a jittered healthy cadence or bounded consecutive-error backoff.
+
+    The production five-second cadence backs off through 5, 10, 20 and 30
+    seconds. Smaller explicit test intervals retain the same proportions; an
+    interval above 30 seconds is never shortened. Error jitter is clamped
+    between the configured cadence and the final backoff cap, so a failing
+    endpoint is neither retried more aggressively than the former poller nor
+    delayed beyond its cap.
+    """
+    if failures:
+        multiplier = (1, 2, 4, 6)[min(failures, 4) - 1]
+        cap = max(interval, min(30.0, interval * 6))
+        base = min(cap, interval * multiplier)
+    else:
+        base = interval
+    delay = base * random.uniform(.8, 1.2)
+    return min(cap, max(interval, delay)) if failures else delay
+
+
+def _join_worker(thread):
+    """Briefly drain a cancelled worker without trusting OS I/O to be cancellable."""
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=_STOP_JOIN_TIMEOUT)
 
 
 def _fetch(url, timeout, control, context, *, direct=False):
@@ -659,11 +737,13 @@ class HealthSession:
             self._generation += 1
             self._stop.set()
             control = self._control
+            thread = self._thread
             self._value = _empty(self.url)
             self._observed = None
             self._revision += 1
         if control:
             control.abort()
+        _join_worker(thread)
 
     def snapshot(self):
         with self._lock:
@@ -685,16 +765,20 @@ def _empty_metrics(url, state="disconnected", error=""):
 
 
 class MetricsSession:
-    """Poll the full Prometheus view only through a numeric loopback URL.
+    """Poll a bounded Prometheus view from a base or explicit endpoint.
 
-    Remote GUI monitoring intentionally remains on the small `/live` and
-    `/ready` contract. Operators who deliberately expose private metrics can
-    continue to use Prometheus or the browser dashboard through their access
-    control layer; the desktop GUI never probes arbitrary remote `/metrics`.
+    Automatic server-GUI monitoring retains its numeric-loopback restriction.
+    An exact endpoint is accepted only when the caller explicitly opts into it;
+    this lets a client operator use an already protected remote metrics route
+    without deriving it from the entropy acquisition URL.
     """
-    def __init__(self, url, ca_file=None, interval=5.0, timeout=2.0):
-        self.url = normalize_url(url)
-        if not is_loopback_url(self.url):
+    def __init__(self, url, ca_file=None, interval=5.0, timeout=2.0, *, exact=False, allow_remote=False):
+        if allow_remote and not exact:
+            raise ValueError("Remote metrics require an explicit canonical endpoint")
+        self.url = normalize_metrics_url(url) if exact else normalize_url(url)
+        self.endpoint = self.url if exact else self.url + "/metrics"
+        self.exact = exact
+        if not allow_remote and not is_loopback_url(self.url):
             raise ValueError("Full metrics monitoring requires a numeric loopback URL")
         if ca_file is not None:
             if not isinstance(ca_file, (str, os.PathLike)) or len(os.fspath(ca_file)) > 4096 or "\0" in os.fspath(ca_file):
@@ -736,18 +820,27 @@ class MetricsSession:
                 return None, context
             self._control = control
         if context is _CONTEXT_UNSET:
+            # urllib's proxy-aware handler deliberately closes each HTTP
+            # connection. Reusing the verified SSLContext is the safe session
+            # reuse available without replacing proxy/CONNECT/TLS behavior.
             try:
-                context = _tls_context(self.url, self.ca_file)
+                context = _metrics_tls_context(self.url, self.ca_file)
             except (OSError, ValueError, ssl.SSLError):
                 value = _empty_metrics(self.url, "tls-error", "The metrics CA certificate could not be loaded.")
                 value["checked_at"] = time.time()
                 return value, context
         value = _empty_metrics(self.url)
+        scope = "configured" if self.exact else "local"
         try:
-            opener = _opener(control, context, True)
-            code, series = _read_metrics(opener, self.url + "/metrics", self.timeout, control)
+            # Loopback targets bypass ambient proxies. An explicitly configured
+            # remote endpoint follows the same system proxy and TLS trust policy
+            # as other manual GUI connections. Redirects remain disabled.
+            opener = _opener(control, context, is_loopback_url(self.endpoint))
+            code, series = _read_metrics(opener, self.endpoint, self.timeout, control)
             if code == 200:
                 value.update(state="ready", series=series)
+            elif self.exact:
+                value.update(state="unavailable", error=f"The configured metrics endpoint returned HTTP {code}.")
             else:
                 value.update(
                     state="unavailable",
@@ -757,13 +850,13 @@ class MetricsSession:
         except UntrustedHostError:
             value.update(state="untrusted-host", error="The server rejected this metrics Host (HTTP 421).")
         except MetricsError:
-            value.update(state="invalid", error="The local endpoint returned invalid Prometheus metrics.")
+            value.update(state="invalid", error=f"The {scope} endpoint returned invalid Prometheus metrics.")
         except (OSError, ValueError, http.client.HTTPException) as error:
             reason = error.reason if isinstance(error, urllib.error.URLError) else error
             if isinstance(reason, ssl.SSLError):
-                value.update(state="tls-error", error="TLS verification failed for the local metrics endpoint.")
+                value.update(state="tls-error", error=f"TLS verification failed for the {scope} metrics endpoint.")
             else:
-                value.update(state="unavailable", error="The local metrics endpoint could not be reached.")
+                value.update(state="unavailable", error=f"The {scope} metrics endpoint could not be reached.")
         finally:
             control.abort()
         value["checked_at"] = time.time()
@@ -771,6 +864,7 @@ class MetricsSession:
 
     def _run(self, generation):
         context = _CONTEXT_UNSET
+        failures = 0
         try:
             while not self._stop.is_set():
                 value, context = self._observe(generation, context)
@@ -781,7 +875,8 @@ class MetricsSession:
                     self._observed = time.monotonic()
                     self._revision += 1
                     self._control = None
-                if self._stop.wait(self.interval):
+                failures = 0 if value["state"] == "ready" else failures + 1
+                if self._stop.wait(_poll_delay(self.interval, failures)):
                     break
         finally:
             with self._lock:
@@ -793,11 +888,13 @@ class MetricsSession:
             self._generation += 1
             self._stop.set()
             control = self._control
+            thread = self._thread
             self._value = _empty_metrics(self.url)
             self._observed = None
             self._revision += 1
         if control:
             control.abort()
+        _join_worker(thread)
 
     def snapshot(self):
         with self._lock:

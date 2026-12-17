@@ -279,10 +279,21 @@ class WorkflowContracts(unittest.TestCase):
         self.assertTrue(any("scripts/native_release.py prepare --native bin/native-release" in s.get("run", "") for s in release))
 
     def test_macos_compatibility_and_publisher_use_qualified_artifact_ids(self):
-        mac = workflow("macos")["jobs"]
+        document = workflow("macos")
+        inputs = document["on"]["workflow_call"]["inputs"]
+        self.assertEqual("true", inputs["compatibility"]["default"])
+
+        build_call = workflow("build")["jobs"]["macos"]
+        release_call = workflow("release")["jobs"]["macos"]
+        self.assertEqual("false", build_call["with"]["compatibility"])
+        self.assertEqual("true", release_call["with"]["compatibility"])
+
+        mac = document["jobs"]
         compatibility = mac["compatibility"]
         self.assertEqual("macos-26", compatibility["runs-on"])
         self.assertEqual("macos", compatibility["needs"])
+        self.assertIn("inputs.compatibility", compatibility["if"])
+        self.assertNotIn("continue-on-error", compatibility)
         download = next(s["with"] for s in compatibility["steps"]
                         if s.get("uses", "").startswith("actions/download-artifact@"))
         self.assertEqual("${{ needs.macos.outputs.arm64_artifact_id }}", download["artifact-ids"])

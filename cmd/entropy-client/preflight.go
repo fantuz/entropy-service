@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/terminal"
@@ -23,6 +24,17 @@ func printPreflight(out io.Writer, cfg *config.Config, httpURL, wsURL string, da
 	r.Value("Transport", cfg.Mode)
 	r.Value("HTTP endpoint", displayEndpoint(httpURL))
 	r.Value("WebSocket endpoint", displayEndpoint(wsURL))
+	r.Value("Server metrics", displayOptionalEndpoint(cfg.ServerMetricsURL))
+
+	metricsTrust := "not applicable (HTTP or disabled)"
+	if strings.HasPrefix(cfg.ServerMetricsURL, "https://") {
+		metricsTrust = "system trust"
+		if cfg.ServerMetricsCAFile != "" {
+			metricsTrust = "system trust + configured CA certificate"
+		}
+	}
+
+	r.Value("Server metrics TLS", metricsTrust)
 	r.Value("Frame size", fmt.Sprintf("%d bytes", cfg.Slice))
 	r.Value("Capability discovery", cfg.Capabilities)
 
@@ -87,4 +99,12 @@ func displayEndpoint(raw string) string {
 	}
 
 	return u
+}
+
+func displayOptionalEndpoint(raw string) string {
+	if raw == "" {
+		return "disabled"
+	}
+
+	return displayEndpoint(raw)
 }

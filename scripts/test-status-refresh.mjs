@@ -39,12 +39,15 @@ let metricsMode = "declared";
 let metricsTextRead = false;
 let declaredBodyCancelled = false;
 let chunkReaderCancelled = false;
+let rejectedBodyCancelled = 0;
 let ready = true;
 const fetchFake = async (path, {signal}) => {
     fetchCount++;
     latestSignal = signal;
     if (path === "/metrics") {
-        if (metricsMissing) return {ok:false, status:404, text: async () => "not found"};
+        if (metricsMissing) return {ok:false, status:404,
+            body: {cancel: async () => { rejectedBodyCancelled++; }},
+            text: async () => "not found"};
         const captured = metricsBody;
         if (metricsMode === "declared-overflow") return {
             ok: true, status: 200,
@@ -180,9 +183,57 @@ listeners.get("status-refresh:click")();
 await flush();
 assert.equal(document.getElementById("metrics-value").textContent, "PRIVATE LISTENER",
     "a split public listener must explain where metrics moved");
+assert.equal(document.getElementById("metrics-link").hidden, true,
+    "the public status page must not retain a known-broken metrics link");
+assert.equal(document.getElementById("metrics-path").hidden, false,
+    "the canonical path remains visible without being presented as a working public link");
+assert.equal(document.getElementById("metrics-private-hint").hidden, false,
+    "the public status page must explain how to reach the configured metrics listener");
+assert.equal(rejectedBodyCancelled, 1,
+    "a rejected metrics body must be cancelled rather than retained");
 const afterPrivateDetection = fetchCount;
-listeners.get("status-refresh:click")();
+const [privateTimerId, privateTimer] = [...active.entries()][0];
+active.delete(privateTimerId);
+privateTimer.fn();
 await flush();
 assert.equal(fetchCount, afterPrivateDetection + 2,
-    "a known split public listener must stop polling the unavailable private metrics route");
+    "automatic polling must not repeat a known 404 metrics request");
+const afterSuppressedPoll = fetchCount;
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(fetchCount, afterSuppressedPoll + 3,
+    "manual refresh must retry metrics after a prior private-listener result");
+assert.equal(document.getElementById("metrics-value").textContent, "PRIVATE LISTENER",
+    "another 404 must retain private-listener suppression");
+assert.equal(rejectedBodyCancelled, 2,
+    "a manually retried 404 body must also be cancelled");
+const afterManual404 = fetchCount;
+const [retryTimerId, retryTimer] = [...active.entries()][0];
+active.delete(retryTimerId);
+retryTimer.fn();
+await flush();
+assert.equal(fetchCount, afterManual404 + 2,
+    "automatic polling must remain suppressed after a manual retry also returns 404");
+
+metricsMissing = false;
+const beforeRecovery = fetchCount;
+listeners.get("status-refresh:click")();
+await flush();
+assert.equal(fetchCount, beforeRecovery + 3,
+    "manual refresh must probe metrics while private-listener suppression is active");
+assert.equal(document.getElementById("metrics-value").textContent, "AVAILABLE",
+    "a successful manual retry must recover metrics rendering");
+assert.equal(document.getElementById("metrics-link").hidden, false,
+    "recovery must restore the working metrics link");
+assert.equal(document.getElementById("metrics-path").hidden, true,
+    "recovery must remove the non-link metrics path fallback");
+assert.equal(document.getElementById("metrics-private-hint").hidden, true,
+    "recovery must remove the stale private-listener hint");
+const afterRecovery = fetchCount;
+const [recoveredTimerId, recoveredTimer] = [...active.entries()][0];
+active.delete(recoveredTimerId);
+recoveredTimer.fn();
+await flush();
+assert.equal(fetchCount, afterRecovery + 3,
+    "automatic polling must resume metrics requests after recovery");
 console.log("Status dashboard scheduler: passed");

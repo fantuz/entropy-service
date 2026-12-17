@@ -157,9 +157,20 @@ panel plot every finite series whenever canonical `/metrics` is available on
 that exact origin, with a bounded 60-observation in-memory history per labeled
 series. They intentionally do not merge in compatibility aliases from
 `/metrics-1` or `/metrics-2`. Browser pages whose origin returns 404 for
-`/metrics`, and desktop GUIs connected to a remote server, retain the existing
-`/ready` health view instead of probing a different metrics address. No CORS
-access or automatic cross-origin/private-port discovery is enabled.
+`/metrics` retain the existing `/ready` health view instead of probing a
+different metrics address. Automatic browser cycles suppress repeat metrics
+requests after that 404; **Refresh now** performs one explicit retry and resumes
+automatic metrics polling after a success. Server-GUI remote health monitoring
+continues to use `/live` and `/ready` only. The client GUI can poll a separate
+remote canonical endpoint only when its operator enters the complete URL. No
+CORS access or automatic cross-origin/private-port discovery is enabled.
+
+The entropy-client metrics poller rejects URL credentials and sends no origin
+Basic/Bearer authorization or TLS client certificate. Its optional
+`-metrics-ca-file` supplements system roots for HTTPS without disabling chain or
+hostname/IP verification. Remote use therefore requires HTTPS plus a firewall,
+VPN or access-controlled route that admits the credential-free request. This is
+separate from what a general Prometheus installation or browser may support.
 
 `drbg_instance_count` normally starts at **1** for the root, then includes active children. Merely viewing metrics does not create a child generator. Generated-byte totals include internal child-seed derivation; they are not exact network-payload counters. Legacy software-buffer metrics remain zero on the numbered compatibility routes because those buffers are disabled; `/metrics` omits them. `rng_version` reports the release tag in packaged builds and `dev` in ordinary source builds.
 

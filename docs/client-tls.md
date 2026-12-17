@@ -17,8 +17,43 @@ HTTPS-to-HTTPS redirects, with a ten-request limit. Once a redirect chain uses
 HTTPS, a redirect back to plaintext is rejected before contacting that target.
 Pull redirects may change origin. The client omits the `Referer` header on
 every redirect so the previous endpoint's query stays private. Malformed
-endpoint diagnostics also omit the supplied URL. WSS does not follow HTTP redirects. Explicit `http://` and `ws://` URLs remain
-available for deployments where the operator deliberately chooses plaintext.
+endpoint diagnostics also omit the supplied URL. WSS does not follow HTTP
+redirects. Explicit `http://` and `ws://` URLs remain available for deployments
+where the operator deliberately chooses plaintext.
+
+## Metrics-only private trust
+
+The optional Prometheus monitor has a separate trust setting on every supported
+platform. `-metrics-ca-file` adds the public certificates in a PEM file to an
+in-process copy of the system roots used for the configured HTTPS
+`-metrics-url` only:
+
+```sh
+entropy-client -mode=pull \
+  -url=https://random.example.test:8443/v1/data/random \
+  -metrics-url=https://metrics.example.test/metrics \
+  -metrics-ca-file=/absolute/path/metrics-public-ca.pem
+```
+
+The regular file may contain a private CA's public certificate or the server's
+verified self-signed public certificate; it must not contain a private key. The
+monitor retains normal chain, validity, server-usage and hostname/IP
+verification and there is no insecure bypass. This option is rejected for HTTP,
+does not alter HTTPS/WSS acquisition trust and supplements rather than replaces
+system roots. The PEM input is capped at 1 MiB and is loaded once when monitoring
+starts; restart or reconnect after replacing it.
+
+The metrics URL rejects embedded credentials. Neither the CLI nor its desktop
+GUI adds origin Basic/Bearer authorization headers or configures a TLS client
+certificate. For a remote metrics endpoint, use HTTPS and a firewall, VPN or
+access-controlled route that admits this credential-free monitor. A proxy that
+requires Basic/Bearer authentication or mutual TLS is not compatible. The
+startup/preflight display, `-describe-json` and JSONL report record only whether
+the extra CA is configured; they omit its filesystem path.
+
+The metrics URL host and path remain visible in those diagnostics because they
+identify the observed service. Do not place tokens or other secrets in a path
+prefix; credentials, query strings and fragments are rejected.
 
 ## Trust a deployment on Linux
 
@@ -108,4 +143,5 @@ through Keychain Access and apply the appropriate trust setting. Do not copy a
 private key to clients. `SSL_CERT_FILE` is not the Linux-style trust override on
 macOS. The CLI retains certificate and hostname/IP verification; there is no
 insecure verification bypass. GUI health polling can separately use an explicit
-`--health-ca` public PEM file. See [macOS installation](macos.md).
+`--health-ca` public PEM file; client metrics polling uses the cross-platform
+`-metrics-ca-file` described above. See [macOS installation](macos.md).

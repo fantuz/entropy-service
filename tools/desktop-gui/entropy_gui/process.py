@@ -269,8 +269,10 @@ def describe(binary, args, role):
 class ClientSession:
     """One owned child, one pipe pump, and bounded snapshots for a UI timer."""
 
-    def __init__(self, binary, args, model=None, *, report_performance=False):
+    def __init__(self, binary, args, model=None, *, report_performance=False,
+                 suppress_metrics_polling=False):
         self.report_performance = report_performance
+        self.suppress_metrics_polling = suppress_metrics_polling
         self.binary = str(binary)
         self.args = _arguments(args, _CLIENT_RESERVED)
         self.model = model if model is not None else StreamModel()
@@ -292,8 +294,10 @@ class ClientSession:
             if self._thread and self._thread.is_alive():
                 raise RuntimeError("The previous client is still stopping")
             performance_flags = ["-report-performance=true"] if self.report_performance else []
+            metrics_flags = ["-metrics-url=", "-metrics-ca-file="] if self.suppress_metrics_polling else []
             child = _spawn_utility(self.binary,
-                                   [*self.args, "-headless=true", "-report=-", "-report-waterfall=true", *performance_flags],
+                                   [*self.args, "-headless=true", "-report=-", "-report-waterfall=true",
+                                    *performance_flags, *metrics_flags],
                                    "client")
             self.model.reset()
             with self._lock:

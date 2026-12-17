@@ -17,9 +17,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 from test_desktop_gui_gtk import OS_SOURCE, capture_window, close_window, free_port, wait_for
+from entropy_gui.metrics import MAX_METRICS_SERIES
 
 
 def _live_status(port):
@@ -155,13 +157,174 @@ def _maximum_sample_endpoint(remote_port):
             thread.join()
 
 
+@contextmanager
+def _maximum_metrics_endpoint():
+    """Serve the largest accepted exposition to the explicit client monitor."""
+    payload = b"".join(f"gui_metric_{index:03d} {index}\n".encode()
+                       for index in range(MAX_METRICS_SERIES))
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            if self.path != "/metrics":
+                self.send_error(404)
+                return
+            self.server.requests += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        server.daemon_threads = True
+        server.requests = 0
+        server.url = f"http://127.0.0.1:{server.server_port}/metrics"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def _assert_client_metrics_ca_wiring():
+    """The private CA path comes from argv and is never exposed by describe."""
+    from entropy_gui import app as desktop
+
+    endpoint = "https://metrics.example.test/metrics"
+    ca_file = "/private/root.pem"
+    window = mock.MagicMock()
+    window.role = "client"
+    window.descriptor = {
+        "settings": {"server_metrics_url": endpoint, "server_metrics_ca_configured": True},
+        "features": {},
+    }
+    window.arguments = ["-metrics-url=" + endpoint, "-metrics-ca-file=" + ca_file]
+    window.binary = "entropy-client"
+    window.model = mock.Mock()
+    window.session = None
+    window.metrics_session = None
+    window._pending_metrics_target = None
+    window.metrics_url = None
+    window._closing = window._stopping = window._inspection_busy = False
+    window.stat_labels = {name: mock.Mock() for name in ("shannon", "throughput", "assessment")}
+    window._set_metrics_target = lambda url, *args, **kwargs: desktop.DesktopWindow._set_metrics_target(
+        window, url, *args, **kwargs
+    )
+
+    with mock.patch.object(desktop, "ClientSession") as clients, \
+            mock.patch.object(desktop, "MetricsSession") as metrics:
+        metrics.return_value.endpoint = endpoint
+        desktop.DesktopWindow.start_client(window)
+
+    metrics.assert_called_once_with(endpoint, ca_file=ca_file, interval=5.0, timeout=2.0,
+                                    exact=True, allow_remote=True)
+    metrics.return_value.start.assert_called_once_with()
+    clients.assert_called_once_with("entropy-client", window.arguments, window.model,
+                                    report_performance=False, suppress_metrics_polling=True)
+    assert ca_file not in repr(window.descriptor)
+
+
+def _assert_metrics_replacement_waits_for_stop():
+    """A stuck resolver must drain before the latest target gets a worker."""
+    from entropy_gui import app as desktop
+
+    class DelayedStop:
+        def __init__(self):
+            self.running = True
+            self.stopping = False
+            self.stop_calls = 0
+
+        def stop(self):
+            self.stop_calls += 1
+            self.running = False
+            self.stopping = True
+
+        def snapshot(self):
+            return {"running": self.running, "stopping": self.stopping,
+                    "revision": 1, "state": "disconnected", "checked_at": None}
+
+        def finish(self):
+            self.stopping = False
+
+    def fake_window(session):
+        window = mock.MagicMock()
+        window.role = "client"
+        window.health_ca = None
+        window.metrics_session = session
+        window._pending_metrics_target = None
+        window.metrics_url = "http://old.example.test/metrics"
+        window._metrics_revision = -1
+        window._closing = False
+        window._set_metrics_target = lambda url, *args, **kwargs: desktop.DesktopWindow._set_metrics_target(
+            window, url, *args, **kwargs
+        )
+        return window
+
+    old = DelayedStop()
+    window = fake_window(old)
+    latest = "http://latest.example.test/metrics"
+    queued = "Previous metrics lookup is still stopping; the latest target is queued."
+    with mock.patch.object(desktop, "MetricsSession") as sessions:
+        replacement = sessions.return_value
+        replacement.endpoint = latest
+        window._set_metrics_target("http://superseded.example.test/metrics", exact=True, allow_remote=True)
+        assert window.metrics_session is old and old.stop_calls == 1
+        assert window._pending_metrics_target is not None and window.metrics_url is None
+        sessions.assert_not_called()
+        window._clear_metric_rows.assert_called_once_with()
+        window.metrics_summary_label.set_text.assert_called_once_with(queued)
+
+        window._set_metrics_target(latest, exact=True, allow_remote=True)
+        desktop.DesktopWindow._tick_metrics(window)
+        assert window.metrics_session is old and old.stop_calls == 1
+        sessions.assert_not_called()
+        assert window._clear_metric_rows.call_count == 1
+
+        old.finish()
+        desktop.DesktopWindow._tick_metrics(window)
+        sessions.assert_called_once_with(latest, ca_file=None, interval=5.0, timeout=2.0,
+                                         exact=True, allow_remote=True)
+        replacement.start.assert_called_once_with()
+        assert window.metrics_session is replacement and window._pending_metrics_target is None
+        assert window.metrics_url == latest
+        assert window._clear_metric_rows.call_count == 2
+        window.metrics_summary_label.set_text.assert_called_with(
+            f"Checking the configured metrics endpoint at {latest}…"
+        )
+
+    closing_old = DelayedStop()
+    closing = fake_window(closing_old)
+    with mock.patch.object(desktop, "MetricsSession") as sessions:
+        closing._set_metrics_target(latest, exact=True, allow_remote=True)
+        closing._closing = True
+        closing_old.finish()
+        desktop.DesktopWindow._tick_metrics(closing)
+        sessions.assert_not_called()
+        assert closing.metrics_session is closing_old
+        assert closing._pending_metrics_target is None
+
+
 def _client_options(context, application_type, binary, remote_port, artifacts):
+    _assert_client_metrics_ca_wiring()
+    _assert_metrics_replacement_waits_for_stop()
+    metrics_context = _maximum_metrics_endpoint()
+    metrics = metrics_context.__enter__()
     displayed_endpoint = f"http://127.0.0.1:{remote_port}/v1/data/random"
     endpoint_argument = (f"-url=http://fixture-user:fixture-password@127.0.0.1:{remote_port}/v1/data/random"
                          "?kept=original%20query&token=fixture-query-token#fixture-fragment")
-    arguments = ["-mode=http", endpoint_argument, "-slice=4096", "-analysis-bytes=4096",
-                 "-refresh=100ms", "-analysis-interval=100ms", "-dashboard=true"]
-    app, window = _window(context, application_type, "client", binary, arguments, "Client")
+    arguments = ["-mode=http", endpoint_argument, "-metrics-url=" + metrics.url,
+                 "-slice=4096", "-analysis-bytes=4096", "-refresh=100ms",
+                 "-analysis-interval=100ms", "-dashboard=true"]
+    try:
+        app, window = _window(context, application_type, "client", binary, arguments, "Client")
+    except BaseException:
+        metrics_context.__exit__(*sys.exc_info())
+        raise
     try:
         assert window.session is None, "Opening the client GUI must not start acquisition"
         assert not window.web_application_button.get_sensitive(), "A credentialed endpoint must not open a browser URL"
@@ -216,6 +379,11 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
         window.start_button.emit("clicked")
         wait_for(context, lambda: window.session is not None and bool(window.model.snapshot()["rows"]) and
                  not window.options_button.get_sensitive(), "edited client acquisition")
+        wait_for(context, lambda: window.metrics_session is not None and
+                 window.metrics_session.snapshot()["state"] == "ready" and
+                 len(window.metric_rows) == MAX_METRICS_SERIES,
+                 "explicit client metrics fetched and maximum series rendered")
+        assert window.metrics_url == metrics.url and metrics.requests >= 1
         state = window.session.snapshot()
         assert state["sample"]["sample_bytes"] == 8192, state
         assert window.stat_labels["threshold"].get_text() == "6.123456"
@@ -236,6 +404,8 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
                  "edited client stop and options re-enable", timeout=5)
         assert child.poll() is not None
         assert not window.session.snapshot()["forced_stop"]
+        wait_for(context, lambda: window.metrics_session is None and not window.metric_rows,
+                 "client Stop clears explicit metrics monitoring")
 
         frozen = window.model.snapshot()
         wait_for(context, lambda: window._rows == frozen["rows"] and
@@ -274,10 +444,16 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
                  window.stat_labels["assessment"].get_text() == "WARN", "new acquisition uses the new threshold")
         restarted = window.session._child
         assert restarted is not child
+        wait_for(context, lambda: window.metrics_session is not None and
+                 window.metrics_session.snapshot()["state"] == "ready" and
+                 len(window.metric_rows) == MAX_METRICS_SERIES,
+                 "restarted client metrics fetched and rendered")
         window.stop_button.emit("clicked")
         wait_for(context, lambda: not window.session.snapshot()["running"] and not window._stopping,
                  "threshold-adjusted client clean shutdown", timeout=5)
         assert restarted.poll() is not None and not window.session.snapshot()["forced_stop"]
+        wait_for(context, lambda: window.metrics_session is None and not window.metric_rows,
+                 "restarted client Stop clears metrics monitoring")
         wait_for(context, lambda: window.options_button.get_sensitive(), "options ready for a maximum-size run")
         with _maximum_sample_endpoint(remote_port) as maximum_endpoint:
             editor = _options(context, window)
@@ -316,13 +492,19 @@ def _client_options(context, application_type, binary, remote_port, artifacts):
                 "next_run_uses_new_threshold": True,
                 "32_MiB_received_and_fully_analysed": True,
                 "server_capabilities_and_performance_visible": True, "adaptive_pull_editor_and_acquisition": True,
+                "explicit_metrics_start_stop_restart": True, "maximum_metrics_series_rendered": True,
                 "saved_endpoint_credentials_and_query_hidden": True,
                 "unmodified_query_and_advanced_flags_preserved": True,
                 "editing_disabled_while_running": True, "screenshot": screenshot}
     finally:
-        if window.get_visible():
-            close_window(context, window)
-        app.quit()
+        try:
+            if window.get_visible():
+                close_window(context, window)
+        finally:
+            try:
+                app.quit()
+            finally:
+                metrics_context.__exit__(None, None, None)
 
 
 def _server_options(context, application_type, binary, remote_port, artifacts):
@@ -425,13 +607,21 @@ def _owned_server_health(context, application_type, binary):
         window.start_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "READY",
                  "owned server automatically monitored on its custom HTTP port")
+        wait_for(context, lambda: window.metrics_session is not None and
+                 window.metrics_session.snapshot()["state"] == "ready" and
+                 "rng_ready" in window.metric_rows,
+                 "owned server metrics collected and rendered from its custom private listener")
         assert window.health_session.snapshot()["url"] == expected
+        metrics = window.metrics_session.snapshot()
+        assert window.metrics_url == expected and metrics["url"] == expected
+        assert metrics["series"] and len(window.metric_rows) == len(metrics["series"])
         assert window.health_labels["rng_source"].get_text() == OS_SOURCE
         assert window.session.snapshot()["running"] and _live_status(port) == 200 and _live_status(private_port) == 200
 
         window.health_disconnect_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "DISCONNECTED" and
                  window.health_connect_button.get_sensitive(), "operator disconnect completes")
+        assert window.metrics_session is None and not window.metric_rows
         assert _live_status(port) == 200 and _live_status(private_port) == 200
         window.stop_button.emit("clicked")
         wait_for(context, window.start_button.get_sensitive, "owned server ready to restart")
@@ -439,7 +629,8 @@ def _owned_server_health(context, application_type, binary):
         wait_for(context, lambda: _live_status(port) == 200, "owned server restarted after monitor disconnect")
         assert window.health_labels["state"].get_text() == "DISCONNECTED"
         assert not window.health_session.snapshot()["running"]
-        return {"owned_private_http_preferred": True, "manual_disconnect_preserved": True}
+        return {"owned_private_http_preferred": True, "owned_private_metrics_ready": True,
+                "owned_metrics_rows_populated": True, "manual_disconnect_preserved": True}
     finally:
         close_window(context, window)
         app.quit()

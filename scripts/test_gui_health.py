@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/desktop-gui"))
 from entropy_gui import health as health_module
 from entropy_gui.health import (HealthSession, MAX_HEALTH_BYTES, _Control, _connect,
-                                fetch_health, listener_health_url, normalize_url)
+                                MetricsSession, fetch_health, listener_health_url, normalize_url)
 
 
 def health(ready=True):
@@ -118,12 +118,16 @@ class Fixture:
                 if mode == "credentials" and ready_path:
                     value["last_reseed_error"] = "failed https://operator:password@host.invalid/path?token=secret"
                 data = json.dumps(value).encode()
-                if mode == "oversized":
+                content_type = "application/json"
+                if mode == "metrics" and self.path.endswith("/metrics"):
+                    data = b"rng_ready 1\nrng_reseed_age_seconds 0.25\n"
+                    content_type = "text/plain; version=0.0.4"
+                elif mode == "oversized":
                     data = b"x" * (MAX_HEALTH_BYTES + 1)
                 elif mode == "malformed" and ready_path:
                     data = b'{"ready":true,"ready":false}'
                 self.send_response(status)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 with contextlib.suppress(BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ssl.SSLError):
@@ -529,6 +533,28 @@ class HealthTLSTests(_HealthBase):
             wrong_host = fetch_health(fixture.url, ca_file=str(self.cert))
             self.assertEqual(wrong_host["state"], "tls-error")
             self.assertFalse(wrong_host["fresh"])
+
+    def test_metrics_private_ca_requires_trust_and_the_correct_hostname(self):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(self.cert, self.key)
+        with Fixture(context) as fixture:
+            fixture.mode = "metrics"
+            trusted_url = fixture.url.replace("127.0.0.1", "localhost") + "/metrics"
+
+            def observe(url, ca_file=None):
+                session = MetricsSession(url, ca_file=ca_file, interval=60, timeout=1,
+                                         exact=True, allow_remote=True)
+                try:
+                    session.start()
+                    wait_until(lambda: session.snapshot()["state"] not in ("checking", "disconnected"))
+                    return session.snapshot()
+                finally:
+                    session.stop()
+
+            self.assertEqual(observe(trusted_url)["state"], "tls-error")
+            self.assertEqual(observe(trusted_url, self.cert)["state"], "ready")
+            self.assertEqual(observe(fixture.url + "/metrics", self.cert)["state"], "tls-error")
 
     def test_selected_ca_adds_to_the_environment_trust_roots(self):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

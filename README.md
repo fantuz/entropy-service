@@ -151,7 +151,7 @@ docker pull ghcr.io/fantuz/entropy-client:latest
 
 Browse the [server container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-service)
 and [client container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-client)
-versions. Pin `:v2.14.0` or an image digest for controlled deployments. The `:edge`
+versions. Pin `:v2.14.2` or an image digest for controlled deployments. The `:edge`
 tag follows validated development builds. The container guide includes the one-time
 existing-release publication, readiness probes, SBOMs and maintenance policy.
 
@@ -166,6 +166,10 @@ wc -c sample.bin
 # Repeated HTTP requests, 64 KiB per response.
 ./bin/entropy-client -mode=pull -url=http://127.0.0.1:8080/v1/data/random -slice=65536 -refresh=100ms
 
+# Optionally add the server's explicit private Prometheus endpoint; it is never guessed.
+./bin/entropy-client -mode=pull -url=http://127.0.0.1:8080/v1/data/random \
+  -metrics-url=http://127.0.0.1:6061/metrics -slice=65536 -refresh=100ms
+
 # Alternatively, one WebSocket connection delivering 64 KiB per message.
 ./bin/entropy-client -mode=stream -wsurl=ws://127.0.0.1:8080/stream -slice=65536 -refresh=100ms
 
@@ -176,6 +180,15 @@ wc -c sample.bin
 ./bin/entropy-client -mode=stream -slice=1048576 -refresh=50ms \
   -headless -duration=60s -shannon-threshold=7.99 -report=run-60s.jsonl
 ```
+
+For a remote metrics route, use HTTPS plus a firewall, VPN or access-controlled
+network path. `-metrics-ca-file=/path/to/public-ca.pem` adds a public CA
+certificate or self-signed public certificate to the in-process system trust
+pool for that HTTPS metrics endpoint only; it never disables certificate or
+hostname verification.
+The metrics poller does not support Basic/Bearer authorization, credentials
+embedded in URLs or client-certificate authentication.
+See [client metrics and trust](docs/client-capabilities-performance.md#optional-server-prometheus-observation).
 
 The monitor retains the raw Shannon estimate in bits/byte and shows one
 **Shannon assessment**, using your threshold for `OK`/`WARN`. It is not a

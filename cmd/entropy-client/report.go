@@ -13,6 +13,7 @@ import (
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/diag"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/output"
+	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/servermetrics"
 	"github.com/fantuz/entropy-service/internal/privatefile"
 )
 
@@ -121,34 +122,36 @@ func (r *runReport) close() error {
 }
 
 type reportSettings struct {
-	Mode                string  `json:"mode"`
-	Endpoint            string  `json:"endpoint"`
-	PayloadBytes        int64   `json:"payload_bytes"`
-	Refresh             string  `json:"refresh"`
-	RequestTimeout      string  `json:"request_timeout"`
-	AnalysisBytes       int     `json:"analysis_bytes"`
-	AnalysisInterval    string  `json:"analysis_interval"`
-	DisplayInterval     string  `json:"display_interval"`
-	ShannonThreshold    float64 `json:"shannon_threshold_bits_per_byte"`
-	Duration            string  `json:"duration"`
-	Headless            bool    `json:"headless"`
-	Matrix              bool    `json:"matrix"`
-	WriteOut            bool    `json:"writeout"`
-	OutputKind          string  `json:"output_kind"`
-	OutputLimit         int64   `json:"output_limit_bytes"`
-	Waterfall           bool    `json:"waterfall"`
-	WaterfallMode       string  `json:"waterfall_mode"`
-	WaterfallColumns    int     `json:"waterfall_columns"`
-	WaterfallRows       int     `json:"waterfall_rows"`
-	Color               string  `json:"color"`
-	Layout              string  `json:"layout"`
-	Retries             int     `json:"retries"`
-	RetryDelay          string  `json:"retry_delay"`
-	ReportPerformance   bool    `json:"report_performance,omitempty"`
-	ReportWaterfall     bool    `json:"report_waterfall,omitempty"`
-	Capabilities        string  `json:"capabilities"`
-	Adaptive            bool    `json:"adaptive"`
-	AdaptiveMaxInterval string  `json:"adaptive_max_interval"`
+	Mode                      string  `json:"mode"`
+	Endpoint                  string  `json:"endpoint"`
+	PayloadBytes              int64   `json:"payload_bytes"`
+	Refresh                   string  `json:"refresh"`
+	RequestTimeout            string  `json:"request_timeout"`
+	AnalysisBytes             int     `json:"analysis_bytes"`
+	AnalysisInterval          string  `json:"analysis_interval"`
+	DisplayInterval           string  `json:"display_interval"`
+	ShannonThreshold          float64 `json:"shannon_threshold_bits_per_byte"`
+	Duration                  string  `json:"duration"`
+	Headless                  bool    `json:"headless"`
+	Matrix                    bool    `json:"matrix"`
+	WriteOut                  bool    `json:"writeout"`
+	OutputKind                string  `json:"output_kind"`
+	OutputLimit               int64   `json:"output_limit_bytes"`
+	Waterfall                 bool    `json:"waterfall"`
+	WaterfallMode             string  `json:"waterfall_mode"`
+	WaterfallColumns          int     `json:"waterfall_columns"`
+	WaterfallRows             int     `json:"waterfall_rows"`
+	Color                     string  `json:"color"`
+	Layout                    string  `json:"layout"`
+	Retries                   int     `json:"retries"`
+	RetryDelay                string  `json:"retry_delay"`
+	ReportPerformance         bool    `json:"report_performance,omitempty"`
+	ReportWaterfall           bool    `json:"report_waterfall,omitempty"`
+	Capabilities              string  `json:"capabilities"`
+	Adaptive                  bool    `json:"adaptive"`
+	AdaptiveMaxInterval       string  `json:"adaptive_max_interval"`
+	ServerMetricsURL          string  `json:"server_metrics_url,omitempty"`
+	ServerMetricsCAConfigured bool    `json:"server_metrics_ca_configured"`
 }
 
 type startRecord struct {
@@ -196,6 +199,7 @@ func clientReportSettings(cfg *config.Config, endpoint string) reportSettings {
 		WaterfallColumns: cfg.WaterfallColumns, WaterfallRows: cfg.WaterfallRows, Color: cfg.Color,
 		Layout: cfg.Layout, Retries: cfg.Retries, RetryDelay: cfg.RetryDelay.String(),
 		ReportPerformance: cfg.ReportPerformance, ReportWaterfall: cfg.ReportWaterfall, Capabilities: cfg.Capabilities, Adaptive: cfg.Adaptive, AdaptiveMaxInterval: cfg.AdaptiveMaxInterval.String(),
+		ServerMetricsURL: cfg.ServerMetricsURL, ServerMetricsCAConfigured: cfg.ServerMetricsCAFile != "",
 	}
 }
 
@@ -267,13 +271,14 @@ type summaryRecord struct {
 	reportHeader
 	reportCounts
 
-	Termination       string  `json:"termination"`
-	Failed            bool    `json:"failed"`
-	MeasurementBegan  bool    `json:"measurement_began"`
-	ElapsedMS         float64 `json:"elapsed_ms"`
-	TotalElapsedMS    float64 `json:"total_elapsed_ms"`
-	ReceivedMiBPerSec float64 `json:"received_mib_per_second"`
-	ShannonAssessment string  `json:"last_shannon_assessment"`
+	Termination       string                  `json:"termination"`
+	Failed            bool                    `json:"failed"`
+	MeasurementBegan  bool                    `json:"measurement_began"`
+	ElapsedMS         float64                 `json:"elapsed_ms"`
+	TotalElapsedMS    float64                 `json:"total_elapsed_ms"`
+	ReceivedMiBPerSec float64                 `json:"received_mib_per_second"`
+	ShannonAssessment string                  `json:"last_shannon_assessment"`
+	ServerMetrics     *servermetrics.Snapshot `json:"server_metrics,omitempty"`
 }
 
 func (r *runReport) summary(ctx context.Context, m *monitorState, began time.Time, reason string, failed bool) error {
@@ -297,6 +302,7 @@ func (r *runReport) summary(ctx context.Context, m *monitorState, began time.Tim
 		Termination:       reason, Failed: failed, MeasurementBegan: !m.started.IsZero(),
 		ElapsedMS: elapsed.Seconds() * 1000, TotalElapsedMS: time.Since(began).Seconds() * 1000,
 		ReceivedMiBPerSec: rate, ShannonAssessment: diag.ShannonAssessment(&m.latest, m.cfg.ShannonThreshold),
+		ServerMetrics: m.serverMetricsSnapshot(),
 	})
 }
 
@@ -319,10 +325,11 @@ type performanceRecord struct {
 	reportCounts
 	performanceValues
 
-	ElapsedMS         float64 `json:"elapsed_ms"`
-	ReceivedMiBPerSec float64 `json:"received_mib_per_second"`
-	ReceiveWaitMS     float64 `json:"receive_wait_ms"`
-	AnalysisMS        float64 `json:"analysis_ms"`
+	ElapsedMS         float64                 `json:"elapsed_ms"`
+	ReceivedMiBPerSec float64                 `json:"received_mib_per_second"`
+	ReceiveWaitMS     float64                 `json:"receive_wait_ms"`
+	AnalysisMS        float64                 `json:"analysis_ms"`
+	ServerMetrics     *servermetrics.Snapshot `json:"server_metrics,omitempty"`
 }
 
 func (r *runReport) performance(ctx context.Context, m *monitorState) error {
@@ -333,5 +340,5 @@ func (r *runReport) performance(ctx context.Context, m *monitorState) error {
 		rate = float64(m.stats.TotalBytes) / (1 << 20) / elapsed.Seconds()
 	}
 
-	return r.write(ctx, performanceRecord{reportHeader: newReportHeader("performance"), reportCounts: m.counts(), performanceValues: m.performance(time.Now()), ElapsedMS: elapsed.Seconds() * 1000, ReceivedMiBPerSec: rate, ReceiveWaitMS: m.lastReceive.Seconds() * 1000, AnalysisMS: m.analysisTime.Seconds() * 1000})
+	return r.write(ctx, performanceRecord{reportHeader: newReportHeader("performance"), reportCounts: m.counts(), performanceValues: m.performance(time.Now()), ElapsedMS: elapsed.Seconds() * 1000, ReceivedMiBPerSec: rate, ReceiveWaitMS: m.lastReceive.Seconds() * 1000, AnalysisMS: m.analysisTime.Seconds() * 1000, ServerMetrics: m.serverMetricsSnapshot()})
 }

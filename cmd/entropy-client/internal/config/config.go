@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/diag"
@@ -24,6 +27,8 @@ type Config struct {
 	RequestTimeout      time.Duration
 	HTTPUrl             string
 	WSUrl               string
+	ServerMetricsURL    string
+	ServerMetricsCAFile string
 	Mode                string
 	CertFile            string
 	KeyFile             string
@@ -65,6 +70,7 @@ const (
 	ModePull              = "pull"
 	ModePush              = "push"
 	ModeStream            = "stream"
+	ModeHTTP              = "http"
 	OutputKindFile        = "file"
 	OutputKindStdout      = "stdout"
 	OutputKindDevice      = "device"
@@ -132,6 +138,8 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 
 	flags.StringVar(&cfg.HTTPUrl, "url", "http://127.0.0.1:8080/v1/data/random", "HTTP entropy endpoint (supports existing query parameters)")
 	flags.StringVar(&cfg.WSUrl, "wsurl", "ws://127.0.0.1:8080/stream", "WS entropy endpoint (supports existing query parameters)")
+	flags.StringVar(&cfg.ServerMetricsURL, "metrics-url", "", "optional canonical server metrics URL (for example http://127.0.0.1:6061/metrics); monitored on a nominal 5s cadence without affecting acquisition")
+	flags.StringVar(&cfg.ServerMetricsCAFile, "metrics-ca-file", "", "additional public CA/certificate PEM for an HTTPS metrics URL")
 
 	/*
 		flags.IntVar(&cfg.MaxWords, "words", 20, "Default number of words presented by /words endpoint (maximum 20)")
@@ -164,7 +172,7 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 // NormalizeMode preserves the established runtime/report names for all aliases.
 func (cfg *Config) NormalizeMode() error {
 	switch cfg.Mode {
-	case ModePull, "http":
+	case ModePull, ModeHTTP:
 		cfg.Mode = ModePull
 	case ModeStream, ModePush, "websocket":
 		cfg.Mode = ModeStream
@@ -215,8 +223,16 @@ func (cfg *Config) ValidateAnalysis() error {
 		return errors.New("capabilities must be auto, off or required")
 	}
 
+	if err := validateMetricsURL(cfg.ServerMetricsURL); err != nil {
+		return err
+	}
+
+	if err := validateMetricsCAFile(cfg.ServerMetricsCAFile, cfg.ServerMetricsURL); err != nil {
+		return err
+	}
+
 	if cfg.Adaptive {
-		if cfg.Mode != "pull" && cfg.Mode != "http" {
+		if cfg.Mode != ModePull && cfg.Mode != ModeHTTP {
 			return errors.New("adaptive pacing requires HTTP pull mode; WebSocket cadence is controlled by the server")
 		}
 
@@ -287,6 +303,63 @@ func (cfg *Config) ValidateAnalysis() error {
 
 	if cfg.DisplayInterval < time.Millisecond {
 		return errors.New("display-interval must be at least 1ms")
+	}
+
+	return nil
+}
+
+func validateMetricsURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+
+	if len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\t ") {
+		return errors.New("metrics-url must be a complete HTTP(S) URL without whitespace")
+	}
+
+	if strings.ContainsAny(raw, "?#") {
+		return errors.New("metrics-url must be a complete HTTP(S) URL without credentials, query parameters or fragments")
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != ModeHTTP && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("metrics-url must be a complete HTTP(S) URL without credentials, query parameters or fragments")
+	}
+
+	if !strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/metrics") {
+		return errors.New("metrics-url must identify the canonical /metrics endpoint")
+	}
+
+	if u.RawPath != "" {
+		return errors.New("metrics-url must not contain an encoded path")
+	}
+
+	if port := u.Port(); port != "" {
+		number, err := strconv.Atoi(port)
+		if err != nil || number < 1 || number > 65535 {
+			return errors.New("metrics-url contains an invalid port")
+		}
+	}
+
+	return nil
+}
+
+func validateMetricsCAFile(path, rawURL string) error {
+	if path == "" {
+		return nil
+	}
+
+	if len(path) > 4096 || strings.ContainsRune(path, '\x00') {
+		return errors.New("metrics-ca-file must identify a CA certificate file")
+	}
+
+	if rawURL == "" {
+		return errors.New("metrics-ca-file requires metrics-url")
+	}
+
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" {
+		return errors.New("metrics-ca-file requires an HTTPS metrics-url")
 	}
 
 	return nil

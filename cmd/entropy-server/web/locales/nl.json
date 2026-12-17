@@ -381,6 +381,7 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "Druk op afspelen zodra een clip klaar is. Downloaden bewaart hetzelfde WAV-bestand.",
   "Previous": "Vorige",
   "Prometheus metrics": "Prometheus-metrieken",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "Metrieken gebruiken de geconfigureerde -private-http-listener (standaard lokale poort 6061). Open deze pagina via die listener.",
   "PRIVATE LISTENER": "PRIVÉLUISTERPOORT",
   "PRIVATE BY DEFAULT": "STANDAARD PRIVÉ",
   "QR code encoding a server-generated hexadecimal sample": "QR-code met een op de server gegenereerd hexadecimaal sample",

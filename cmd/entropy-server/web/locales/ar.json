@@ -381,6 +381,7 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "اضغط تشغيل عندما يجهز المقطع. يحفظ التنزيل ملف WAV نفسه.",
   "Previous": "السابق",
   "Prometheus metrics": "مقاييس Prometheus",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "تستخدم المقاييس مستمع ‎-private-http‎ المُعدّ (المنفذ المحلي الافتراضي 6061). افتح هذه الصفحة على ذلك المستمع.",
   "PRIVATE LISTENER": "مستمع خاص",
   "PRIVATE BY DEFAULT": "خاص افتراضيًا",
   "QR code encoding a server-generated hexadecimal sample": "رمز QR يشفّر عينة سداسية عشرية مُولَّدة على الخادم",

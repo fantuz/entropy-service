@@ -604,6 +604,7 @@
   "Previous byte (grouped)": "Byte precedente (raggruppato)",
   "Project README · plain text": "README del progetto · testo semplice",
   "Prometheus metrics": "Metriche Prometheus",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "Le metriche usano il listener -private-http configurato (porta locale predefinita 6061). Apri questa pagina su quel listener.",
   "PRIVATE LISTENER": "LISTENER PRIVATO",
   "PRIVATE BY DEFAULT": "PRIVATO PER IMPOSTAZIONE PREDEFINITA",
   "Public source text; normally permits browser CORS.": "Testo sorgente pubblico; normalmente consente CORS nel browser.",

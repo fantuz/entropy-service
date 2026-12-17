@@ -60,9 +60,12 @@ Host allowlist are not authentication. **Open web application** continues to
 use the selected URL; it does not expose or guess a private remote endpoint.
 
 When the selected health URL is a numeric loopback address, the server GUI
-also polls that **same origin's** canonical `/metrics` endpoint every five
-seconds. The collapsed **Prometheus indicators** panel gives every labeled
-series its own current value and 60-point, in-memory sparkline; deprecated
+also scrapes that **same origin's** canonical `/metrics` endpoint immediately,
+then on a jittered nominal five-second healthy cadence. Consecutive errors use
+nominal 5, 10, 20 and 30-second backoff delays, with jitter and a 30-second cap;
+one success resets the sequence. The collapsed **Prometheus indicators** panel
+gives every labeled series its own current value and 60-point, in-memory
+sparkline; deprecated
 compatibility aliases are not requested. Responses are limited to 128 KiB,
 1,024 lines and 96 series. Histories are volatile, counter decreases begin a
 new plot epoch, and failed or stale scrapes clear the plotted values without
@@ -72,6 +75,40 @@ unavailable”; connect to the private listener for the full view. Combined mode
 can return the full view on that selected public origin. The GUI never guesses
 another port or probes `/metrics` on a remote host, avoiding both accidental
 exposure and mixing observations from different local server instances.
+
+The client view keeps server metrics separate from entropy acquisition. Its
+optional **Server Prometheus endpoint** accepts an exact canonical URL ending
+in `/metrics`; an empty value disables polling. **Server metrics CA
+certificate** optionally adds a public CA certificate or self-signed public
+certificate PEM to an in-process copy of system trust for an HTTPS metrics URL.
+It is rejected for HTTP, never disables certificate or hostname/IP verification
+and does not change the acquisition endpoint's trust. The Options editor
+necessarily displays and edits the local path, and retains it in the local
+startup arguments. Utility descriptors, diagnostics and JSONL reports expose
+only whether it is configured, not the path. The CA must be a regular file and
+is loaded for each monitoring session; restart the client run after rotating it.
+
+The GUI never derives the metrics URL from the HTTP or WebSocket acquisition
+endpoint. An explicitly configured remote endpoint is allowed, but the poller
+rejects URL credentials and sends no origin Basic/Bearer authorization headers
+or TLS client certificate. Use HTTPS plus a firewall, VPN or access-controlled
+route that admits the client without those unsupported credentials; a proxy
+requiring Basic/Bearer authentication or mutual TLS will reject it. There is no
+insecure TLS bypass. The native poller follows no redirects, retains the same
+response/cardinality bounds, uses normal system proxy selection for remote
+targets and stops with the owned client run. A failed scrape does not stop
+acquisition or change the randomness assessment.
+
+Both client and server metrics panels scrape immediately, then use the jittered
+nominal five-second healthy cadence and capped 5/10/20/30-second failure
+backoff described above. To avoid duplicate requests, a GUI-owned client
+receives final empty metrics URL and CA overrides while the GUI performs the
+full-series polling itself; standalone `entropy-client` retains its configured
+metrics observation and terminal/JSONL summary.
+
+The configured metrics host and path are diagnostic data and remain visible in
+the Options editor, preflight and JSONL settings. Do not place secrets in a path
+prefix; URL credentials, query strings and fragments are rejected.
 
 | Server — local process and live health | Client — live waterfall |
 | --- | --- |
@@ -676,9 +713,11 @@ connection. Each of `/live` and `/ready` has its own two-second network budget;
 trust-store initialization does not consume it. Both requests run sequentially
 inside the single polling worker.
 
-OS DNS resolution and local certificate loading can take longer;
-Disconnect clears the displayed state immediately, while reconnect waits for
-the previous worker to finish instead of accumulating background lookups.
+OS DNS resolution and local certificate loading can take longer. On Windows,
+Python may also leave a response-header read blocked until its bounded network
+deadline even after the socket is closed from another thread. Disconnect clears
+the displayed state immediately; reconnect waits for the previous worker to
+finish instead of accumulating background I/O workers.
 
 ## Process controls and shutdown
 
@@ -797,7 +836,8 @@ memory budget in MiB. The selected server binary validates the values before
 they can be applied to a new run.
 
 Client Options now includes **Server capability discovery**, **Adaptive HTTP pull
-pacing**, and its maximum interval. Start checks advertised operator limits
+pacing**, its maximum interval and an optional exact **Server Prometheus
+endpoint**. Start checks advertised operator limits
 before acquisition; oversized requests report the actual server maximum without
 changing the requested sample. Discovery is automatic for recognized routes,
 optional for legacy/custom servers, and remains separate from offline validation.

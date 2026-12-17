@@ -73,6 +73,7 @@ func TestStatusMetricsMessagesArePresentInEveryCatalog(t *testing.T) {
 		"All Prometheus time series",
 		"When this origin can access canonical /metrics, the dashboard plots every metric and bounded label series. Otherwise it retains the curated existing readiness summary above. Listener separation is not authentication.",
 		"FULL METRICS REQUIRE SAME-ORIGIN /METRICS",
+		"Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.",
 		"Each chart keeps at most 60 browser-local observations. Counter plots show cumulative values; use Prometheus queries for durable storage, rates, alerting and aggregation.",
 		"Metric history for {series}",
 		"Prometheus metric",

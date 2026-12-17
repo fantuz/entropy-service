@@ -12,7 +12,10 @@ import (
 	"github.com/fantuz/entropy-service/internal/capabilities"
 )
 
-const discoveryOff = "off"
+const (
+	discoveryOff         = "off"
+	discoveryUnavailable = "unavailable"
+)
 
 type discoveryResult struct {
 	Status   string                 `json:"status"`
@@ -25,7 +28,7 @@ func discoverCapabilities(ctx context.Context, cfg *config.Config, endpoint stri
 		return result, nil
 	}
 
-	result.Status = "unavailable"
+	result.Status = discoveryUnavailable
 	required := cfg.Capabilities == config.CapabilitiesRequired
 
 	target, ok := client.CapabilityEndpoint(endpoint, required)

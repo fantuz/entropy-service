@@ -91,6 +91,10 @@ jobs:
     uses: ./.github/workflows/macos.yml
     with:
       full: ${{ needs.plan.outputs.mode == 'full' }}
+      # Stable Intel and Apple Silicon jobs remain required here. The hosted
+      # macOS 26 ARM64 pool can cancel an unassigned job before any step starts;
+      # same-artifact macOS 26 qualification remains a strict release gate.
+      compatibility: false
   build:
     # Inspect failed and skipped dependencies, but release the runner on cancellation.
     if: ${{ !cancelled() }}

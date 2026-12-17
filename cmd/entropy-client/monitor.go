@@ -14,6 +14,7 @@ import (
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/client"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/diag"
+	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/servermetrics"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/terminal"
 )
 
@@ -51,6 +52,7 @@ type monitorState struct {
 	dashboard     *diag.Dashboard
 	waterfall     *diag.Waterfall
 	screen        []byte
+	serverMetrics *servermetrics.Monitor
 }
 
 type writeoutSink interface {
@@ -238,7 +240,8 @@ func (m *monitorState) renderTo(out io.Writer, profile terminal.Profile) {
 	fmt.Fprintf(&summary, "Sample age         : %.3f ms\n", time.Since(m.sampleAt).Seconds()*1000)
 	fmt.Fprintln(&summary, "Statistics cover the last analysed sample.")
 
-	if !profile.Interactive || profile.Rows == 0 || profile.Rows >= 34 {
+	showPerformance := !profile.Interactive || profile.Rows == 0 || profile.Rows >= 34
+	if showPerformance {
 		for line := range strings.SplitSeq(strings.TrimSuffix(m.performanceText(), "\n"), "\n") {
 			if profile.Interactive {
 				line = terminal.Fit(line, profile.Columns)
@@ -246,6 +249,9 @@ func (m *monitorState) renderTo(out io.Writer, profile terminal.Profile) {
 
 			fmt.Fprintln(&summary, line)
 		}
+	} else if metrics := m.serverMetricsSnapshot(); metrics != nil {
+		line := strings.TrimSuffix(serverMetricsText(*metrics), "\n")
+		fmt.Fprintln(&summary, terminal.Fit(line, profile.Columns))
 	}
 
 	if m.cfg.WriteOut {
@@ -323,6 +329,22 @@ func runMonitor(parent context.Context, m *monitorState, report *runReport, http
 	}
 
 	defer cancel()
+
+	if cfg.ServerMetricsURL != "" {
+		monitor, err := servermetrics.NewWithOptions(cfg.ServerMetricsURL, servermetrics.Options{
+			CAFile: cfg.ServerMetricsCAFile,
+		})
+		if err != nil {
+			return reasonStartupError, fmt.Errorf("configure server metrics: %w", err)
+		}
+
+		if err := monitor.Start(ctx); err != nil {
+			return reasonStartupError, fmt.Errorf("start server metrics: %w", err)
+		}
+
+		m.serverMetrics = monitor
+		defer monitor.Stop()
+	}
 
 	diag.ClientRateMeter.Reset()
 	atomic.StoreUint64(&diag.BytesFetched, 0)

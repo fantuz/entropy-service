@@ -23,8 +23,8 @@ func TestClientParserIsolatedDefaultsAndRepeatedCalls(t *testing.T) {
 		t.Fatalf("defaults: %+v", first)
 	}
 
-	changed, err := parseConfig([]string{"-headless", "-mode=stream", "-slice=64", "-retries=2", "-duration=3s"}, io.Discard)
-	if err != nil || !changed.Headless || changed.Mode != "stream" || changed.Slice != 64 || changed.Retries != 2 || changed.Duration != 3*time.Second {
+	changed, err := parseConfig([]string{"-headless", "-mode=stream", "-slice=64", "-retries=2", "-duration=3s", "-metrics-url=https://127.0.0.1:6061/metrics", "-metrics-ca-file=private-ca.pem"}, io.Discard)
+	if err != nil || !changed.Headless || changed.Mode != "stream" || changed.Slice != 64 || changed.Retries != 2 || changed.Duration != 3*time.Second || changed.ServerMetricsURL != "https://127.0.0.1:6061/metrics" || changed.ServerMetricsCAFile != "private-ca.pem" {
 		t.Fatalf("flags: %+v %v", changed, err)
 	}
 
@@ -57,7 +57,7 @@ func TestClientParserHelpAndRejectedArguments(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, want := range []string{"Entropy Client", "entropy-client [options]", "-output", "-retries", "raw stdout on Linux and macOS"} {
+		for _, want := range []string{"Entropy Client", "entropy-client [options]", "-output", "-retries", "-metrics-url", "-metrics-ca-file", "raw stdout on Linux and macOS"} {
 			if !strings.Contains(output.String(), want) {
 				t.Fatalf("missing %s from help", want)
 			}

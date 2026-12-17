@@ -381,6 +381,7 @@
   "Press play once a clip is ready. Download saves the same WAV file.": "クリップの準備ができたら再生してください。ダウンロードでは同じWAVファイルを保存します。",
   "Previous": "前へ",
   "Prometheus metrics": "Prometheusメトリクス",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "メトリクスは設定された -private-http リスナー（既定のローカルポート 6061）を使用します。そのリスナーでこのページを開いてください。",
   "PRIVATE LISTENER": "プライベートリスナー",
   "PRIVATE BY DEFAULT": "デフォルトで非公開",
   "QR code encoding a server-generated hexadecimal sample": "サーバーが生成した16進サンプルを符号化したQRコード",

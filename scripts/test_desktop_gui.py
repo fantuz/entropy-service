@@ -277,6 +277,28 @@ class ProcessTests(unittest.TestCase):
         self.assertLessEqual(len(state["stderr"]), MAX_STDERR_BYTES)
         self.assertEqual(state["rows"], (bytes([199]), bytes([198]), bytes([197])))
 
+    def test_gui_metrics_polling_adds_final_cli_disable_override(self):
+        data = encode(start_record()) + encode(summary_record())
+        binary = self.binary(
+            "import os,sys\n"
+            "assert '-metrics-url=https://127.0.0.1:6061/metrics' in sys.argv\n"
+            "assert '-metrics-ca-file=private metrics CA.pem' in sys.argv\n"
+            "assert sys.argv[-2:]==['-metrics-url=','-metrics-ca-file=']\n"
+            "os.write(1," + repr(data) + ")\n"
+        )
+        session = ClientSession(
+            binary,
+            ["-metrics-url=https://127.0.0.1:6061/metrics", "-metrics-ca-file=private metrics CA.pem"],
+            report_performance=True,
+            suppress_metrics_polling=True,
+        )
+        self.addCleanup(session.stop)
+        session.start()
+        wait_until(lambda: bool(session.snapshot()["summary"]))
+        wait_until(lambda: not session.snapshot()["running"])
+        self.assertEqual(session.snapshot()["returncode"], 0)
+        self.assertFalse(session.snapshot()["error"])
+
     def test_truncated_or_invalid_reports_stop_acquisition(self):
         for data, message in ((b'{"schema_version":1', "Truncated"), (b'bad json\n', "Invalid JSON"),
                               (b'x' * (MAX_RECORD_BYTES + 1), "64 KiB")):

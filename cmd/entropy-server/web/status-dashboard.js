@@ -87,6 +87,7 @@
         } catch { return {error: "UNREACHABLE"}; }
         // A degraded server deliberately answers /ready with JSON and HTTP 503.
         if (!response.ok && path !== "/ready") {
+            try { await response.body?.cancel("unused error response"); } catch { /* Preserve the HTTP status. */ }
             if (path === "/metrics" && response.status === 404) return {error: "PRIVATE LISTENER"};
             return {error: "UNREACHABLE"};
         }
@@ -118,11 +119,20 @@
             try {
                 window.EntropyStatusKPIs.update(metrics.body);
                 window.EntropyStatusMetrics.update(metrics.body);
+                metricsPrivate = false;
+                document.getElementById("metrics-link").hidden = false;
+                document.getElementById("metrics-path").hidden = true;
+                document.getElementById("metrics-private-hint").hidden = true;
                 setStatus("metrics", "ready", "AVAILABLE");
             } catch { metrics.error = "INVALID RESPONSE"; }
         }
         if (metrics.error) {
-            if (metrics.error === "PRIVATE LISTENER") metricsPrivate = true;
+            if (metrics.error === "PRIVATE LISTENER") {
+                metricsPrivate = true;
+                document.getElementById("metrics-link").hidden = true;
+                document.getElementById("metrics-path").hidden = false;
+                document.getElementById("metrics-private-hint").hidden = false;
+            }
             window.EntropyStatusKPIs.unavailable();
             window.EntropyStatusMetrics.unavailable();
             setStatus("metrics", "error", metrics.error);
@@ -131,7 +141,7 @@
         setText(document.getElementById("status-updated"), "Last checked {time}", {time: new Date().toLocaleTimeString()});
     }
 
-    async function update() {
+    async function update(retryMetrics = false) {
         clearTimeout(timer);
         timer = null;
         if (active || !onPage || document.hidden) return;
@@ -141,7 +151,8 @@
         refresh.disabled = true;
         deadline = setTimeout(() => request.abort(), 4000);
         try {
-            const metrics = metricsPrivate ? Promise.resolve({error: "PRIVATE LISTENER"}) : read("/metrics", request.signal);
+            const metrics = metricsPrivate && !retryMetrics ?
+                Promise.resolve({error: "PRIVATE LISTENER"}) : read("/metrics", request.signal);
             const results = await Promise.all([read("/live", request.signal), read("/ready", request.signal), metrics]);
             if (active === request) render(...results);
         } finally {
@@ -187,7 +198,7 @@
     }
 
     intervalInput.addEventListener("change", changeInterval);
-    refresh.addEventListener("click", update);
+    refresh.addEventListener("click", () => { void update(true); });
     document.addEventListener("visibilitychange", syncVisibility);
     window.addEventListener("pagehide", () => { onPage = false; syncVisibility(); });
     window.addEventListener("pageshow", () => { onPage = true; syncVisibility(); });

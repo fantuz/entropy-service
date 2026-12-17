@@ -604,6 +604,7 @@
   "Previous byte (grouped)": "Předchozí bajt (seskupený)",
   "Project README · plain text": "README projektu · prostý text",
   "Prometheus metrics": "Metriky Prometheus",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "Metriky používají nakonfigurovaný listener -private-http (výchozí místní port 6061). Otevřete tuto stránku na tomto listeneru.",
   "PRIVATE LISTENER": "SOUKROMÝ NASLOUCHAČ",
   "PRIVATE BY DEFAULT": "VE VÝCHOZÍM NASTAVENÍ SOUKROMÉ",
   "Public source text; normally permits browser CORS.": "Veřejný zdrojový text; obvykle povoluje CORS v prohlížeči.",
