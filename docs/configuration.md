@@ -263,6 +263,7 @@ Client timing options accept **Go durations**, such as `50ms` or `1s`. Byte coun
 | `-adaptive` | `false` | Adjust HTTP pull pacing to observed performance while keeping the requested payload size. Unavailable in WebSocket mode. |
 | `-adaptive-max-interval` | `5s` | Longest interval between adaptive requests. Set between `-refresh` and `1m`. |
 | `-request-timeout` | `3s` | Per-request HTTP pull timeout, from `1ms` to `30s`. Zero selects the default. Adaptive pacing leaves this budget unchanged. |
+| `-metrics-url` | empty | Optional exact canonical Prometheus URL ending in `/metrics`. Polls every five seconds for a bounded, non-fatal server summary; never inferred from the acquisition endpoint. |
 | `-writeout` | `false` | Linux-only, uncredited pool mixing via `/dev/urandom`. Normally unnecessary; device errors fail the run. See [value, safeguards and limits](client-writeout.md). |
 | `-output` | empty | Export raw bytes to a new private file. On Linux and macOS, `-output=- -headless` writes raw bytes to redirected stdout. Stdout cannot also carry JSONL. See [exports and SSH examples](client-output.md). |
 | `-output-device` | empty | Explicit Linux `/dev/random`, `/dev/urandom` or `/dev/null`; validated device identity, no entropy credit. Choose one destination across this flag, `-output` and `-writeout`. |
@@ -282,6 +283,15 @@ Transport URLs are listed separately to keep the table readable:
 - `-wsurl`: `ws://127.0.0.1:8080/stream`
 
 `-url` and `-wsurl` accept endpoints with existing query parameters. The client preserves other parameters, including repeated values, while `-slice` and `-refresh` replace any existing `bytes` and `refresh` values. Malformed query strings are rejected. Only the selected transport's endpoint is configured and used. The CLI consumes `/stream` raw messages, not `/bytes` compact envelopes.
+
+`-metrics-url` is independent from both acquisition URLs. For example,
+`-metrics-url=http://127.0.0.1:6061/metrics` observes the default local private
+listener. The client never guesses port 6061, follows a redirect or turns a
+scrape failure into an acquisition failure. Responses are limited to 128 KiB;
+the CLI retains a compact canonical summary and the desktop client GUI plots
+the bounded full-series view. A deliberately remote endpoint must already be
+protected by an operator-controlled firewall, VPN or authenticated reverse
+proxy; private-listener routing is not authentication.
 
 For example, this requests 64 KiB with a 100 ms refresh setting, overriding the values already in the URL:
 
@@ -479,7 +489,10 @@ Without `-report`, no report is created; `-headless` alone runs quietly.
 With a writable report, normal duration expiry, Ctrl+C/SIGTERM and transport
 failures produce a final summary. A failed report write, sync or close is a
 command error; a broken destination or forced kill cannot guarantee a final
-record. `WARN` is an assessment, not a nonzero exit code.
+record. When `-metrics-url` is configured, `performance` and final-summary
+records include an additive `server_metrics` object with scrape state, series
+count and selected canonical readiness/reseed counters; unavailable monitoring
+remains non-fatal. `WARN` is an assessment, not a nonzero exit code.
 
 ```sh
 ./bin/entropy-client -mode=pull -slice=1048576 -refresh=50ms \

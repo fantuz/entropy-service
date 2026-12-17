@@ -151,7 +151,7 @@ docker pull ghcr.io/fantuz/entropy-client:latest
 
 Browse the [server container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-service)
 and [client container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-client)
-versions. Pin `:v2.14.0` or an image digest for controlled deployments. The `:edge`
+versions. Pin `:v2.14.1` or an image digest for controlled deployments. The `:edge`
 tag follows validated development builds. The container guide includes the one-time
 existing-release publication, readiness probes, SBOMs and maintenance policy.
 
@@ -165,6 +165,10 @@ wc -c sample.bin
 
 # Repeated HTTP requests, 64 KiB per response.
 ./bin/entropy-client -mode=pull -url=http://127.0.0.1:8080/v1/data/random -slice=65536 -refresh=100ms
+
+# Optionally add the server's explicit private Prometheus endpoint; it is never guessed.
+./bin/entropy-client -mode=pull -url=http://127.0.0.1:8080/v1/data/random \
+  -metrics-url=http://127.0.0.1:6061/metrics -slice=65536 -refresh=100ms
 
 # Alternatively, one WebSocket connection delivering 64 KiB per message.
 ./bin/entropy-client -mode=stream -wsurl=ws://127.0.0.1:8080/stream -slice=65536 -refresh=100ms

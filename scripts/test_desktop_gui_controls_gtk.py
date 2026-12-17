@@ -425,13 +425,21 @@ def _owned_server_health(context, application_type, binary):
         window.start_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "READY",
                  "owned server automatically monitored on its custom HTTP port")
+        wait_for(context, lambda: window.metrics_session is not None and
+                 window.metrics_session.snapshot()["state"] == "ready" and
+                 "rng_ready" in window.metric_rows,
+                 "owned server metrics collected and rendered from its custom private listener")
         assert window.health_session.snapshot()["url"] == expected
+        metrics = window.metrics_session.snapshot()
+        assert window.metrics_url == expected and metrics["url"] == expected
+        assert metrics["series"] and len(window.metric_rows) == len(metrics["series"])
         assert window.health_labels["rng_source"].get_text() == OS_SOURCE
         assert window.session.snapshot()["running"] and _live_status(port) == 200 and _live_status(private_port) == 200
 
         window.health_disconnect_button.emit("clicked")
         wait_for(context, lambda: window.health_labels["state"].get_text() == "DISCONNECTED" and
                  window.health_connect_button.get_sensitive(), "operator disconnect completes")
+        assert window.metrics_session is None and not window.metric_rows
         assert _live_status(port) == 200 and _live_status(private_port) == 200
         window.stop_button.emit("clicked")
         wait_for(context, window.start_button.get_sensitive, "owned server ready to restart")
@@ -439,7 +447,8 @@ def _owned_server_health(context, application_type, binary):
         wait_for(context, lambda: _live_status(port) == 200, "owned server restarted after monitor disconnect")
         assert window.health_labels["state"].get_text() == "DISCONNECTED"
         assert not window.health_session.snapshot()["running"]
-        return {"owned_private_http_preferred": True, "manual_disconnect_preserved": True}
+        return {"owned_private_http_preferred": True, "owned_private_metrics_ready": True,
+                "owned_metrics_rows_populated": True, "manual_disconnect_preserved": True}
     finally:
         close_window(context, window)
         app.quit()

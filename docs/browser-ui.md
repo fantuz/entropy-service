@@ -495,7 +495,12 @@ default view. Under the default split, a page opened through public HTTP/HTTPS
 retains liveness, readiness and the readiness-derived fields, while the metrics
 card explicitly reports **PRIVATE LISTENER** and the Prometheus KPI panels
 remain unavailable. This is an intentional route boundary, not a server
-failure. Setting `-private-http=` restores the legacy combined route surface,
+failure. After detecting that split, the page leaves the canonical path visible
+but disables its same-origin link and identifies the configured
+`-private-http` listener, whose default local port is `6061`. It does not guess
+or redirect to a private URL because the bind is configurable and a loopback
+address in a remote browser refers to the browser host, not necessarily the
+server. Setting `-private-http=` restores the legacy combined route surface,
 where canonical metrics are available from those public origins too.
 
 When canonical `/metrics` is available on the page's own origin, an all-series

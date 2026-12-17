@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,6 +23,40 @@ func TestAnalysisLimits(t *testing.T) {
 		cfg := Config{AnalysisBytes: limit, DisplayInterval: time.Millisecond}
 		if err := cfg.ValidateAnalysis(); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestServerMetricsURLIsExplicitAndCanonical(t *testing.T) {
+	for _, endpoint := range []string{
+		"",
+		"http://127.0.0.1:6061/metrics",
+		"https://[::1]:9443/metrics",
+		"https://metrics.example.test/entropy/metrics",
+		"http://127.0.0.1/metrics/",
+	} {
+		cfg := Config{ServerMetricsURL: endpoint, DisplayInterval: time.Second}
+		if err := cfg.ValidateAnalysis(); err != nil {
+			t.Fatalf("valid endpoint %q rejected: %v", endpoint, err)
+		}
+	}
+
+	for _, endpoint := range []string{
+		"127.0.0.1:6061/metrics",
+		"ftp://127.0.0.1/metrics",
+		"http://user:secret@127.0.0.1/metrics",
+		"http://127.0.0.1/metrics?format=text",
+		"http://127.0.0.1/metrics#fragment",
+		"http://127.0.0.1/ready",
+		"http://127.0.0.1/%6detrics",
+		"http://127.0.0.1:bad/metrics",
+		"http://127.0.0.1:99999/metrics",
+		"http://127.0.0.1/metrics\nignored",
+		strings.Repeat("x", 2049),
+	} {
+		cfg := Config{ServerMetricsURL: endpoint, DisplayInterval: time.Second}
+		if err := cfg.ValidateAnalysis(); err == nil {
+			t.Fatalf("invalid endpoint accepted: %q", endpoint)
 		}
 	}
 }

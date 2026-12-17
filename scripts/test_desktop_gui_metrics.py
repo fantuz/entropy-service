@@ -14,7 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/desktop-gui"))
 
-from entropy_gui.health import HealthSession, MetricsSession
+from entropy_gui.health import HealthSession, MetricsSession, normalize_metrics_url
 from entropy_gui.metrics import (MAX_METRIC_LINE_BYTES, MAX_METRICS_BYTES,
                                  MAX_METRICS_SERIES, MetricsError, parse_metrics)
 
@@ -72,6 +72,12 @@ class Fixture:
                     fixture.release.wait(5)
                 if fixture.mode == "missing":
                     self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if fixture.mode == "redirect":
+                    self.send_response(302)
+                    self.send_header("Location", fixture.url + "/redirected")
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
@@ -161,6 +167,39 @@ class SessionTests(unittest.TestCase):
     def test_remote_url_is_rejected_without_a_network_probe(self):
         with self.assertRaisesRegex(ValueError, "numeric loopback"):
             MetricsSession("http://example.invalid:6061")
+        with self.assertRaisesRegex(ValueError, "explicit canonical endpoint"):
+            MetricsSession("http://example.invalid:6061", allow_remote=True)
+
+    def test_explicit_endpoint_allows_remote_without_guessing_or_connecting(self):
+        endpoint = "https://metrics.example.test/entropy/metrics"
+        session = MetricsSession(endpoint, exact=True, allow_remote=True)
+        self.assertEqual(session.endpoint, endpoint)
+        self.assertEqual(session.snapshot()["state"], "disconnected")
+        for invalid in ("https://metrics.example.test", "https://metrics.example.test/metric",
+                        "https://metrics.example.test/metrics?token=secret"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                normalize_metrics_url(invalid)
+
+    def test_explicit_endpoint_is_fetched_exactly_and_does_not_follow_redirects(self):
+        with Fixture() as fixture:
+            endpoint = fixture.url + "/metrics"
+            session = MetricsSession(endpoint, interval=.5, timeout=1, exact=True, allow_remote=True)
+            session.start()
+            self.addCleanup(session.stop)
+            wait_until(lambda: session.snapshot()["state"] == "ready")
+            self.assertEqual(fixture.requests, ["/metrics"])
+            session.stop()
+            wait_until(lambda: not session.snapshot()["running"])
+        with Fixture() as fixture:
+            fixture.mode = "redirect"
+            session = MetricsSession(fixture.url + "/metrics", interval=.5, timeout=1,
+                                     exact=True, allow_remote=True)
+            session.start()
+            self.addCleanup(session.stop)
+            wait_until(lambda: session.snapshot()["state"] == "invalid")
+            self.assertEqual(fixture.requests, ["/metrics"])
+            session.stop()
+            wait_until(lambda: not session.snapshot()["running"])
 
     def test_missing_or_invalid_metrics_do_not_degrade_health(self):
         with Fixture() as fixture:

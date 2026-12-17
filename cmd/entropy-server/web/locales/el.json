@@ -604,6 +604,7 @@
   "Previous byte (grouped)": "Προηγούμενο byte (ομαδοποιημένο)",
   "Project README · plain text": "README έργου · απλό κείμενο",
   "Prometheus metrics": "Μετρικές Prometheus",
+  "Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.": "Οι μετρικές χρησιμοποιούν τον ρυθμισμένο listener -private-http (προεπιλεγμένη τοπική θύρα 6061). Ανοίξτε αυτή τη σελίδα σε αυτόν τον listener.",
   "PRIVATE LISTENER": "ΙΔΙΩΤΙΚΟΣ ΑΚΡΟΑΤΗΣ",
   "PRIVATE BY DEFAULT": "ΙΔΙΩΤΙΚΟ ΑΠΟ ΠΡΟΕΠΙΛΟΓΗ",
   "Public source text; normally permits browser CORS.": "Δημόσιο πηγαίο κείμενο· συνήθως επιτρέπει CORS προγράμματος περιήγησης.",

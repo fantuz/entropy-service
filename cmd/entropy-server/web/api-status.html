@@ -37,7 +37,8 @@
         <section class="status-card" id="metrics-card" data-state="waiting">
           <h2><span data-i18n="Prometheus metrics">Prometheus metrics</span></h2>
           <div class="status-value" id="metrics-value" role="status"><span data-i18n="Checking…">Checking…</span></div>
-          <div class="status-detail"><a href="/metrics">GET /metrics</a> · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></div>
+          <div class="status-detail"><a id="metrics-link" href="/metrics">GET /metrics</a><code id="metrics-path" hidden>GET /metrics</code> · <span data-i18n="PRIVATE BY DEFAULT">PRIVATE BY DEFAULT</span></div>
+          <div id="metrics-private-hint" class="status-detail" hidden data-i18n="Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.">Metrics use the configured -private-http listener (default local port 6061). Open this page on that listener.</div>
         </section>
       </div>
       <section aria-labelledby="capacity-title" class="status-kpis">

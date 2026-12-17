@@ -2,10 +2,12 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
+	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/servermetrics"
 )
 
 // The acquisition goroutine reads only interval; smoothing/recovery belong to
@@ -104,5 +106,44 @@ func (m *monitorState) performance(now time.Time) performanceValues {
 
 func (m *monitorState) performanceText() string {
 	p := m.performance(time.Now())
-	return fmt.Sprintf("Acquisition FPS    : %.2f requested / %.2f effective / %.2f average received\nPacing             : %s; %.3f ms interval\nReceive / analysis : %.3f / %.3f ms (receive includes server wait and transfer)\nOutput write       : %.3f ms\n", p.RequestedFPS, p.EffectiveTargetFPS, p.AverageReceivedFPS, p.PacingStatus, p.EffectiveIntervalMS, m.lastReceive.Seconds()*1000, m.analysisTime.Seconds()*1000, m.outputTime.Seconds()*1000)
+	text := fmt.Sprintf("Acquisition FPS    : %.2f requested / %.2f effective / %.2f average received\nPacing             : %s; %.3f ms interval\nReceive / analysis : %.3f / %.3f ms (receive includes server wait and transfer)\nOutput write       : %.3f ms\n", p.RequestedFPS, p.EffectiveTargetFPS, p.AverageReceivedFPS, p.PacingStatus, p.EffectiveIntervalMS, m.lastReceive.Seconds()*1000, m.analysisTime.Seconds()*1000, m.outputTime.Seconds()*1000)
+
+	if metrics := m.serverMetricsSnapshot(); metrics != nil {
+		text += serverMetricsText(*metrics)
+	}
+
+	return text
+}
+
+func (m *monitorState) serverMetricsSnapshot() *servermetrics.Snapshot {
+	if m.serverMetrics == nil {
+		return nil
+	}
+
+	snapshot := m.serverMetrics.Snapshot()
+
+	return &snapshot
+}
+
+func serverMetricsText(snapshot servermetrics.Snapshot) string {
+	detail := strings.ToUpper(snapshot.State)
+	if snapshot.State == servermetrics.StateReady {
+		detail = fmt.Sprintf("AVAILABLE; %d series", snapshot.Series)
+		if snapshot.Ready != nil {
+			ready := "degraded"
+			if *snapshot.Ready == 1 {
+				ready = "ready"
+			}
+
+			detail += "; rng " + ready
+		}
+
+		if snapshot.ReseedAgeSeconds != nil {
+			detail += fmt.Sprintf("; seed age %.3fs", *snapshot.ReseedAgeSeconds)
+		}
+	} else if snapshot.Error != "" {
+		detail += "; " + snapshot.Error
+	}
+
+	return "Server metrics     : " + detail + "\n"
 }

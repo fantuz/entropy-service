@@ -55,7 +55,7 @@ func TestCapabilityDiscoveryCompatibilityAndRequiredMode(t *testing.T) {
 			t.Fatalf("mode=%s: %v", mode, err)
 		}
 
-		if mode == "auto" && result.Status != "unavailable" {
+		if mode == "auto" && result.Status != discoveryUnavailable {
 			t.Fatal("old server should retain acquisition support")
 		}
 	}

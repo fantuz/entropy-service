@@ -32,6 +32,8 @@ _CLIENT_FIELDS = (
                 hint="Only used in push mode."),
     OptionField("capabilities", "Server capability discovery", "Connection", "choice", ("auto", "off", "required"),
                 "Auto checks recognized entropy-service routes once before acquisition; required fails if discovery is unavailable."),
+    OptionField("metrics-url", "Server Prometheus endpoint", "Connection",
+                hint="Optional exact canonical URL ending in /metrics. Empty disables polling; it is never inferred from the acquisition endpoint."),
     OptionField("adaptive", "Adaptive HTTP pull pacing", "Sampling", "bool",
                 hint="Opt in: slow requests under load, then recover gradually. Payload, analysis and failure policies are preserved; unavailable in push mode."),
     OptionField("adaptive-max-interval", "Maximum adaptive interval", "Sampling", hint="Go duration from the request interval to 1m; default 5s."),
@@ -122,6 +124,7 @@ _BOOL_FLAGS = {
 _CLIENT_DEFAULTS = {
     "capabilities": "auto", "adaptive": False, "adaptive-max-interval": "5s",
     "mode": "pull", "url": "http://127.0.0.1:8080/v1/data/random", "wsurl": "ws://127.0.0.1:8080/stream",
+    "metrics-url": "",
     "slice": "2097152", "refresh": "1s", "request-timeout": "3s", "analysis-bytes": "1048576", "analysis-interval": "250ms",
     "shannon-threshold": "7.999", "waterfall-mode": "byte", "duration": "0s", "retries": "0", "retry-delay": "1s",
 }
@@ -137,7 +140,7 @@ _SERVER_DEFAULTS = {
     "http-max-requests": "128", "http-memory-mib": "512", "ws-max-connections": "128", "ws-memory-mib": "1024",
 }
 _DESCRIPTION_SETTINGS = {
-    "client": {"capabilities":"capabilities", "adaptive":"adaptive", "adaptive-max-interval":"adaptive_max_interval", "mode": "mode", "slice": "payload_bytes", "refresh": "refresh", "analysis-bytes": "analysis_bytes",
+    "client": {"capabilities":"capabilities", "metrics-url": "server_metrics_url", "adaptive":"adaptive", "adaptive-max-interval":"adaptive_max_interval", "mode": "mode", "slice": "payload_bytes", "refresh": "refresh", "analysis-bytes": "analysis_bytes",
                "analysis-interval": "analysis_interval", "shannon-threshold": "shannon_threshold_bits_per_byte", "request-timeout": "request_timeout",
                "duration": "duration", "retries": "retries", "retry-delay": "retry_delay", "waterfall-mode": "waterfall_mode"},
     "server": {"device": "seed_source", "drbg": "drbg", "http": "http_address",

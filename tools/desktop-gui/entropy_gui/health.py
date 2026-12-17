@@ -52,6 +52,15 @@ def normalize_url(value):
     return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), "", ""))
 
 
+def normalize_metrics_url(value):
+    """Validate an exact canonical Prometheus endpoint without guessing a port."""
+    endpoint = normalize_url(value)
+    path = urlsplit(endpoint).path
+    if path != "/metrics" and not path.endswith("/metrics"):
+        raise ValueError("Enter the complete canonical metrics URL ending in /metrics")
+    return endpoint
+
+
 def listener_health_url(descriptor, secure, *, allow_private=True):
     """Map validated listener settings to the preferred loopback health URL.
 
@@ -685,16 +694,20 @@ def _empty_metrics(url, state="disconnected", error=""):
 
 
 class MetricsSession:
-    """Poll the full Prometheus view only through a numeric loopback URL.
+    """Poll a bounded Prometheus view from a base or explicit endpoint.
 
-    Remote GUI monitoring intentionally remains on the small `/live` and
-    `/ready` contract. Operators who deliberately expose private metrics can
-    continue to use Prometheus or the browser dashboard through their access
-    control layer; the desktop GUI never probes arbitrary remote `/metrics`.
+    Automatic server-GUI monitoring retains its numeric-loopback restriction.
+    An exact endpoint is accepted only when the caller explicitly opts into it;
+    this lets a client operator use an already protected remote metrics route
+    without deriving it from the entropy acquisition URL.
     """
-    def __init__(self, url, ca_file=None, interval=5.0, timeout=2.0):
-        self.url = normalize_url(url)
-        if not is_loopback_url(self.url):
+    def __init__(self, url, ca_file=None, interval=5.0, timeout=2.0, *, exact=False, allow_remote=False):
+        if allow_remote and not exact:
+            raise ValueError("Remote metrics require an explicit canonical endpoint")
+        self.url = normalize_metrics_url(url) if exact else normalize_url(url)
+        self.endpoint = self.url if exact else self.url + "/metrics"
+        self.exact = exact
+        if not allow_remote and not is_loopback_url(self.url):
             raise ValueError("Full metrics monitoring requires a numeric loopback URL")
         if ca_file is not None:
             if not isinstance(ca_file, (str, os.PathLike)) or len(os.fspath(ca_file)) > 4096 or "\0" in os.fspath(ca_file):
@@ -743,11 +756,17 @@ class MetricsSession:
                 value["checked_at"] = time.time()
                 return value, context
         value = _empty_metrics(self.url)
+        scope = "configured" if self.exact else "local"
         try:
-            opener = _opener(control, context, True)
-            code, series = _read_metrics(opener, self.url + "/metrics", self.timeout, control)
+            # Loopback targets bypass ambient proxies. An explicitly configured
+            # remote endpoint follows the same system proxy and TLS trust policy
+            # as other manual GUI connections. Redirects remain disabled.
+            opener = _opener(control, context, is_loopback_url(self.endpoint))
+            code, series = _read_metrics(opener, self.endpoint, self.timeout, control)
             if code == 200:
                 value.update(state="ready", series=series)
+            elif self.exact:
+                value.update(state="unavailable", error=f"The configured metrics endpoint returned HTTP {code}.")
             else:
                 value.update(
                     state="unavailable",
@@ -757,13 +776,13 @@ class MetricsSession:
         except UntrustedHostError:
             value.update(state="untrusted-host", error="The server rejected this metrics Host (HTTP 421).")
         except MetricsError:
-            value.update(state="invalid", error="The local endpoint returned invalid Prometheus metrics.")
+            value.update(state="invalid", error=f"The {scope} endpoint returned invalid Prometheus metrics.")
         except (OSError, ValueError, http.client.HTTPException) as error:
             reason = error.reason if isinstance(error, urllib.error.URLError) else error
             if isinstance(reason, ssl.SSLError):
-                value.update(state="tls-error", error="TLS verification failed for the local metrics endpoint.")
+                value.update(state="tls-error", error=f"TLS verification failed for the {scope} metrics endpoint.")
             else:
-                value.update(state="unavailable", error="The local metrics endpoint could not be reached.")
+                value.update(state="unavailable", error=f"The {scope} metrics endpoint could not be reached.")
         finally:
             control.abort()
         value["checked_at"] = time.time()

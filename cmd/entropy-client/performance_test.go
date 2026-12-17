@@ -13,6 +13,7 @@ import (
 
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/client"
 	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/config"
+	"github.com/fantuz/entropy-service/cmd/entropy-client/internal/servermetrics"
 )
 
 func TestAdaptiveControllerBoundsHysteresisAndRecovery(t *testing.T) {
@@ -97,6 +98,22 @@ func TestPerformanceRatesUseAllFramesAndMeasuredDuration(t *testing.T) {
 	p := m.performance(began.Add(2 * time.Second))
 	if p.RequestedFPS != 10 || p.AverageReceivedFPS != 5 || p.PacingStatus != "below target" || p.RequestedMiBPerSecond != 10 {
 		t.Fatalf("misleading acquisition rates: %+v", p)
+	}
+}
+
+func TestPerformanceTextReportsConfiguredServerMetrics(t *testing.T) {
+	metrics, err := servermetrics.New("http://127.0.0.1:6061/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := monitorState{
+		cfg:           &config.Config{Refresh: time.Second},
+		started:       time.Now(),
+		serverMetrics: metrics,
+	}
+	if text := m.performanceText(); !strings.Contains(text, "Server metrics") || !strings.Contains(text, "CHECKING") {
+		t.Fatalf("configured metrics state missing from performance view: %q", text)
 	}
 }
 

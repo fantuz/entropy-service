@@ -73,6 +73,19 @@ can return the full view on that selected public origin. The GUI never guesses
 another port or probes `/metrics` on a remote host, avoiding both accidental
 exposure and mixing observations from different local server instances.
 
+The client view keeps server metrics separate from entropy acquisition. Its
+optional **Server Prometheus endpoint** accepts an exact canonical URL ending
+in `/metrics`; an empty value disables polling. The GUI never derives this URL
+from the HTTP or WebSocket acquisition endpoint. An explicitly configured
+remote endpoint is allowed so an operator can use a listener already protected
+by a firewall, VPN or authenticated reverse proxy. The native poller follows no
+redirects, uses system TLS trust, retains the same response/cardinality bounds
+and stops with the owned client run. A failed scrape does not stop acquisition
+or change the randomness assessment. To avoid duplicate requests, a GUI-owned
+client receives a final empty metrics override while the GUI performs the one
+full-series scrape itself; standalone `entropy-client` retains its configured
+five-second metrics observation and terminal/JSONL summary.
+
 | Server — local process and live health | Client — live waterfall |
 | --- | --- |
 | [![Server GUI running its local process with READY health](images/desktop-gui-server-live.webp)](images/desktop-gui-server-live.webp) | [![Client GUI receiving samples with a filled byte-hue waterfall](images/desktop-gui-client-live.webp)](images/desktop-gui-client-live.webp) |
@@ -797,7 +810,8 @@ memory budget in MiB. The selected server binary validates the values before
 they can be applied to a new run.
 
 Client Options now includes **Server capability discovery**, **Adaptive HTTP pull
-pacing**, and its maximum interval. Start checks advertised operator limits
+pacing**, its maximum interval and an optional exact **Server Prometheus
+endpoint**. Start checks advertised operator limits
 before acquisition; oversized requests report the actual server maximum without
 changing the requested sample. Discovery is automatic for recognized routes,
 optional for legacy/custom servers, and remains separate from offline validation.

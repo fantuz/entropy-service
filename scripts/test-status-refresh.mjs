@@ -180,6 +180,12 @@ listeners.get("status-refresh:click")();
 await flush();
 assert.equal(document.getElementById("metrics-value").textContent, "PRIVATE LISTENER",
     "a split public listener must explain where metrics moved");
+assert.equal(document.getElementById("metrics-link").hidden, true,
+    "the public status page must not retain a known-broken metrics link");
+assert.equal(document.getElementById("metrics-path").hidden, false,
+    "the canonical path remains visible without being presented as a working public link");
+assert.equal(document.getElementById("metrics-private-hint").hidden, false,
+    "the public status page must explain how to reach the configured metrics listener");
 const afterPrivateDetection = fetchCount;
 listeners.get("status-refresh:click")();
 await flush();

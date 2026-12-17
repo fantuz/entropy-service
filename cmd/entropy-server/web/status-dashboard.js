@@ -122,7 +122,12 @@
             } catch { metrics.error = "INVALID RESPONSE"; }
         }
         if (metrics.error) {
-            if (metrics.error === "PRIVATE LISTENER") metricsPrivate = true;
+            if (metrics.error === "PRIVATE LISTENER") {
+                metricsPrivate = true;
+                document.getElementById("metrics-link").hidden = true;
+                document.getElementById("metrics-path").hidden = false;
+                document.getElementById("metrics-private-hint").hidden = false;
+            }
             window.EntropyStatusKPIs.unavailable();
             window.EntropyStatusMetrics.unavailable();
             setStatus("metrics", "error", metrics.error);

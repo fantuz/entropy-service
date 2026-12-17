@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +174,63 @@ func TestTimedReportsForBothTransports(t *testing.T) {
 
 			if err := privatefile.Check(path); err != nil {
 				t.Fatalf("report permissions: %v", err)
+			}
+		})
+	}
+}
+
+func TestOptionalServerMetricsAreReportedButNeverGateAcquisition(t *testing.T) {
+	for _, metricsStatus := range []int{http.StatusOK, http.StatusNotFound} {
+		t.Run(http.StatusText(metricsStatus), func(t *testing.T) {
+			payload := bytes.Repeat([]byte{42}, 256)
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				if request.URL.Path == "/metrics" {
+					if metricsStatus != http.StatusOK {
+						http.Error(w, "private listener unavailable", metricsStatus)
+
+						return
+					}
+
+					w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+					_, _ = fmt.Fprint(w, "rng_ready 1\nrng_reseed_age_seconds 0.25\n")
+
+					return
+				}
+
+				_, _ = w.Write(payload)
+			}))
+			defer server.Close()
+
+			path := filepath.Join(t.TempDir(), "metrics.jsonl")
+			cfg := experimentConfig(modePull, server.URL+"/random", path)
+			cfg.ServerMetricsURL = server.URL + "/metrics"
+			cfg.Duration = 250 * time.Millisecond
+			cfg.ReportPerformance = true
+
+			if err := runConfigured(t.Context(), cfg); err != nil {
+				t.Fatal(err)
+			}
+
+			records := readReport(t, path)
+			start := decodeRecord[startRecord](t, records[0])
+
+			if start.Settings.ServerMetricsURL != cfg.ServerMetricsURL {
+				t.Fatalf("metrics configuration missing from report: %+v", start.Settings)
+			}
+
+			summary := decodeRecord[summaryRecord](t, records[len(records)-1])
+			if summary.Failed || summary.ReceivedFrames == 0 || summary.ServerMetrics == nil {
+				t.Fatalf("metrics observation changed acquisition: %+v", summary)
+			}
+
+			wantState := "ready"
+			if metricsStatus != http.StatusOK {
+				wantState = discoveryUnavailable
+			}
+
+			if summary.ServerMetrics.State != wantState {
+				t.Fatalf("unexpected metrics state: %+v", summary.ServerMetrics)
 			}
 		})
 	}
