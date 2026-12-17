@@ -331,7 +331,9 @@ func runMonitor(parent context.Context, m *monitorState, report *runReport, http
 	defer cancel()
 
 	if cfg.ServerMetricsURL != "" {
-		monitor, err := servermetrics.New(cfg.ServerMetricsURL)
+		monitor, err := servermetrics.NewWithOptions(cfg.ServerMetricsURL, servermetrics.Options{
+			CAFile: cfg.ServerMetricsCAFile,
+		})
 		if err != nil {
 			return reasonStartupError, fmt.Errorf("configure server metrics: %w", err)
 		}

@@ -57,3 +57,17 @@ func TestPreflightSharesConfiguredPullTimeout(t *testing.T) {
 		t.Fatalf("longer preflight budget should succeed: got %q, %v", got, err)
 	}
 }
+
+func TestPreflightReportsPrivateMetricsTrustWithoutPath(t *testing.T) {
+	cfg := experimentConfig(modePull, "", "")
+	cfg.ServerMetricsURL = "https://metrics.example.test/metrics"
+	cfg.ServerMetricsCAFile = "/do-not-print/metrics-root.pem"
+
+	var out strings.Builder
+	printPreflight(&out, cfg, "https://example.test/random", "wss://example.test/stream", []byte{1}, terminal.Profile{})
+
+	text := out.String()
+	if !strings.Contains(text, "system trust + configured CA certificate") || strings.Contains(text, "do-not-print") || strings.Contains(text, "metrics-root.pem") {
+		t.Fatalf("unsafe metrics trust summary: %s", text)
+	}
+}

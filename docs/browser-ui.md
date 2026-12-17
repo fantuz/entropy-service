@@ -515,10 +515,13 @@ display state, not durable Prometheus storage.
 The canonical route deliberately omits deprecated aliases and disabled-buffer
 gauges, so the all-series view does not manufacture duplicate charts from
 `/metrics-1` or `/metrics-2`. When `/metrics` on the page's origin returns 404,
-the page stops probing that unavailable route until the document is reloaded;
-`/live` and `/ready` polling continues normally. The resulting limited display
-is a curated view of the existing readiness response, not a new sanitized API
-or an authentication boundary.
+automatic cycles stop probing that unavailable route while `/live` and `/ready`
+polling continues normally. **Refresh now** still performs one explicit
+`/metrics` retry. Another 404 keeps automatic metrics requests suppressed; a
+successful manual retry restores the link, full plots and automatic same-origin
+metrics polling. Reloading the page also starts with a fresh probe. The
+resulting limited display is a curated view of the existing readiness response,
+not a new sanitized API or an authentication boundary.
 
 For a default-split dashboard on another host to include the Prometheus panels,
 expose the private listener deliberately and open the dashboard on that same

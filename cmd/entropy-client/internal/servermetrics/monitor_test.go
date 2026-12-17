@@ -3,6 +3,7 @@ package servermetrics
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -152,8 +153,254 @@ func TestStopCancelsBlockedScrape(t *testing.T) {
 	server.Close()
 }
 
+func TestPollScheduleBackoffJitterAndRecovery(t *testing.T) {
+	center := func(limit int64) int64 { return limit / 2 }
+	schedule := pollSchedule{randomN: center}
+
+	successes := []bool{false, false, false, false, false, true, false}
+	want := []time.Duration{
+		PollInterval,
+		2 * PollInterval,
+		4 * PollInterval,
+		maxPollBackoff,
+		maxPollBackoff,
+		PollInterval,
+		PollInterval,
+	}
+
+	for index, success := range successes {
+		if got := schedule.next(success); got != want[index] {
+			t.Fatalf("delay %d = %s, want %s", index, got, want[index])
+		}
+	}
+
+	for name, test := range map[string]struct {
+		randomN func(int64) int64
+		want    time.Duration
+	}{
+		"low":  {randomN: func(_ int64) int64 { return 0 }, want: PollInterval},
+		"high": {randomN: func(limit int64) int64 { return limit - 1 }, want: 6 * time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			schedule := pollSchedule{randomN: test.randomN}
+			got := schedule.next(false)
+
+			if got != test.want {
+				t.Fatalf("first failure delay = %s, want %s", got, test.want)
+			}
+		})
+	}
+
+	healthyLow := pollSchedule{randomN: func(_ int64) int64 { return 0 }}
+	if got := healthyLow.next(true); got != 4*time.Second {
+		t.Fatalf("healthy low-jitter delay = %s, want 4s", got)
+	}
+
+	high := func(limit int64) int64 { return limit - 1 }
+	capped := pollSchedule{randomN: high}
+
+	highDelays := []time.Duration{6 * time.Second, 12 * time.Second, 24 * time.Second, maxPollBackoff}
+	for index, want := range highDelays {
+		if got := capped.next(false); got != want {
+			t.Fatalf("high-jitter error delay %d = %s, want %s", index, got, want)
+		}
+	}
+
+	longInterval := 45 * time.Second
+
+	configured := pollSchedule{interval: longInterval, randomN: high}
+	if got := configured.next(false); got != longInterval {
+		t.Fatalf("long polling interval was shortened to %s, want %s", got, longInterval)
+	}
+}
+
+func TestWaitForPollHonorsCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if waitForPoll(ctx, time.Hour) {
+		t.Fatal("poll wait completed after cancellation")
+	}
+}
+
+func TestScrapeChecksTimeAtCompletion(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprint(w, validMetrics)
+	}))
+	defer server.Close()
+
+	monitor, err := New(server.URL + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := make(chan Snapshot, 1)
+	go func() { result <- monitor.scrape(t.Context()) }()
+
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("scrape did not reach the server")
+	}
+
+	releasedAt := time.Now().UTC()
+
+	close(release)
+
+	select {
+	case snapshot := <-result:
+		if snapshot.CheckedAt.Before(releasedAt) {
+			t.Fatalf("CheckedAt %s precedes response completion %s", snapshot.CheckedAt, releasedAt)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("scrape did not complete")
+	}
+}
+
+type recordingBody struct {
+	reader      io.Reader
+	read        int
+	readAtClose int
+	sawEOF      bool
+	closed      bool
+}
+
+func (b *recordingBody) Read(buffer []byte) (int, error) {
+	count, err := b.reader.Read(buffer)
+
+	b.read += count
+	if err == io.EOF {
+		b.sawEOF = true
+	}
+
+	return count, err
+}
+
+func (b *recordingBody) Close() error {
+	b.readAtClose = b.read
+	b.closed = true
+
+	return nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestScrapeDrainsRejectedResponseWithinBound(t *testing.T) {
+	tests := map[string]struct {
+		size    int
+		wantEOF bool
+	}{
+		"reusable small response": {size: 4096, wantEOF: true},
+		"bounded large response":  {size: 2 * maxResponseSize, wantEOF: false},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			body := &recordingBody{reader: strings.NewReader(strings.Repeat("x", test.size))}
+			monitor := &Monitor{
+				endpoint: "http://metrics.test/metrics",
+				client: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+					return &http.Response{
+						StatusCode:    http.StatusServiceUnavailable,
+						Header:        make(http.Header),
+						Body:          body,
+						ContentLength: int64(test.size),
+						Request:       request,
+					}, nil
+				})},
+			}
+
+			snapshot := monitor.scrape(t.Context())
+			if snapshot.State != StateUnavailable {
+				t.Fatalf("unexpected snapshot: %+v", snapshot)
+			}
+
+			wantRead := min(test.size, maxResponseSize+1)
+			if !body.closed || body.read != wantRead || body.readAtClose != wantRead || body.sawEOF != test.wantEOF {
+				t.Fatalf("response cleanup = closed:%t read:%d at-close:%d EOF:%t, want read:%d EOF:%t", body.closed, body.read, body.readAtClose, body.sawEOF, wantRead, test.wantEOF)
+			}
+		})
+	}
+}
+
+func TestSnapshotDeepCopiesValues(t *testing.T) {
+	ready, age, failures, generated := 1.0, 2.0, 3.0, 4.0
+	monitor := &Monitor{snapshot: Snapshot{
+		State:               StateReady,
+		Ready:               &ready,
+		ReseedAgeSeconds:    &age,
+		ReseedFailuresTotal: &failures,
+		BytesGeneratedTotal: &generated,
+	}}
+
+	first := monitor.Snapshot()
+
+	second := monitor.Snapshot()
+	if first.Ready == second.Ready || first.ReseedAgeSeconds == second.ReseedAgeSeconds ||
+		first.ReseedFailuresTotal == second.ReseedFailuresTotal || first.BytesGeneratedTotal == second.BytesGeneratedTotal {
+		t.Fatal("Snapshot returned shared value pointers")
+	}
+
+	*first.Ready = 10
+	*first.ReseedAgeSeconds = 20
+	*first.ReseedFailuresTotal = 30
+	*first.BytesGeneratedTotal = 40
+
+	unchanged := monitor.Snapshot()
+	if *unchanged.Ready != 1 || *unchanged.ReseedAgeSeconds != 2 ||
+		*unchanged.ReseedFailuresTotal != 3 || *unchanged.BytesGeneratedTotal != 4 {
+		t.Fatalf("caller mutation changed stored snapshot: %+v", unchanged)
+	}
+}
+
+func TestPrometheusLabelValidation(t *testing.T) {
+	valid := []string{
+		`metric{} 1`,
+		`metric{ } 1`,
+		`metric{label="value"} 1`,
+		`metric{ label = "value", other_2="with spaces", } 1`,
+		`metric{label="quote \" slash \\ newline \n snowman ☃"} 1`,
+	}
+	for _, line := range valid {
+		if _, _, labelled, ok := parseSeriesLine(line); !ok || !labelled {
+			t.Errorf("valid labelled series rejected: %q", line)
+		}
+	}
+
+	invalid := []string{
+		`metric{garbage} 1`,
+		`metric{label=value} 1`,
+		`metric{1label="value"} 1`,
+		`metric{bad:name="value"} 1`,
+		`metric{__name__="other"} 1`,
+		`metric{label="x",label="y"} 1`,
+		`metric{label="bad\t"} 1`,
+		`metric{label="unterminated} 1`,
+		`metric{label="x" other="y"} 1`,
+		`metric{label="x",,other="y"} 1`,
+		`metric{label="x"}tail 1`,
+		"metric{label=\"raw\nnewline\"} 1",
+		"metric{label=\"\xff\"} 1",
+	}
+	for _, line := range invalid {
+		if _, _, _, ok := parseSeriesLine(line); ok {
+			t.Errorf("invalid labelled series accepted: %q", line)
+		}
+	}
+}
+
 func TestEndpointValidationAndParser(t *testing.T) {
-	for _, endpoint := range []string{"", "http://host/ready", "ws://host/metrics", "http://user:secret@host/metrics", "http://host/metrics?q=x", "http://host:99999/metrics"} {
+	for _, endpoint := range []string{"", "http://host/ready", "ws://host/metrics", "http://user:secret@host/metrics", "http://host/metrics?q=x", "http://host/metrics?", "http://host/metrics#", "http://host:99999/metrics"} {
 		if _, err := New(endpoint); err == nil {
 			t.Fatalf("invalid endpoint accepted: %q", endpoint)
 		}

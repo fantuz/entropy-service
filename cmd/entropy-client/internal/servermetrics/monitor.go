@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"net/url"
@@ -17,12 +18,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	PollInterval    = 5 * time.Second
-	requestTimeout  = 2 * time.Second
-	maxResponseSize = 128 << 10
+	PollInterval       = 5 * time.Second
+	requestTimeout     = 2 * time.Second
+	maxPollBackoff     = 30 * time.Second
+	maxResponseSize    = 128 << 10
+	pollJitterFraction = 5 // Up to a fifth in either direction; backoff still honors its final cap.
 )
 
 const (
@@ -52,6 +56,7 @@ type Monitor struct {
 	endpoint  string
 	client    *http.Client
 	transport *http.Transport
+	randomN   func(int64) int64
 
 	mu       sync.RWMutex
 	snapshot Snapshot
@@ -85,12 +90,13 @@ func New(endpoint string) (*Monitor, error) {
 				return errors.New("metrics redirects are disabled")
 			},
 		},
+		randomN:  rand.Int64N,
 		snapshot: Snapshot{State: StateChecking},
 	}, nil
 }
 
 func validateEndpoint(raw string) error {
-	if raw == "" || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\t ") {
+	if raw == "" || len(raw) > 2048 || strings.ContainsAny(raw, "\x00\r\n\t ?#") {
 		return errors.New("invalid server metrics URL")
 	}
 
@@ -111,7 +117,9 @@ func validateEndpoint(raw string) error {
 	return nil
 }
 
-// Start begins one immediate scrape followed by fixed five-second polling.
+// Start begins one immediate scrape followed by jittered polling. Successful
+// scrapes retain a nominal five-second cadence; repeated failures back off to
+// 30 seconds so an unavailable endpoint cannot synchronize or overload clients.
 func (m *Monitor) Start(parent context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -133,8 +141,11 @@ func (m *Monitor) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	defer m.transport.CloseIdleConnections()
 
-	ticker := time.NewTicker(PollInterval)
-	defer ticker.Stop()
+	schedule := pollSchedule{
+		interval:     PollInterval,
+		backoffLimit: maxPollBackoff,
+		randomN:      m.randomN,
+	}
 
 	for {
 		snapshot := m.scrape(ctx)
@@ -144,16 +155,81 @@ func (m *Monitor) run(ctx context.Context, done chan struct{}) {
 
 		m.store(snapshot)
 
-		select {
-		case <-ctx.Done():
+		if !waitForPoll(ctx, schedule.next(snapshot.State == StateReady)) {
 			return
-		case <-ticker.C:
 		}
 	}
 }
 
-func (m *Monitor) scrape(parent context.Context) Snapshot {
-	result := Snapshot{State: StateUnavailable, CheckedAt: time.Now().UTC()}
+type pollSchedule struct {
+	failures     int
+	interval     time.Duration
+	backoffLimit time.Duration
+	randomN      func(int64) int64
+}
+
+func (s *pollSchedule) next(success bool) time.Duration {
+	if success {
+		s.failures = 0
+	} else if s.failures < 64 { // Enough doublings to saturate any time.Duration interval.
+		s.failures++
+	}
+
+	interval := s.interval
+	if interval <= 0 {
+		interval = PollInterval
+	}
+
+	limit := s.backoffLimit
+	if limit <= 0 {
+		limit = maxPollBackoff
+	}
+	// Backoff must never shorten an injected polling interval above the
+	// production limit.
+	limit = max(limit, interval)
+
+	base := interval
+	for failure := 1; failure < s.failures && base < limit; failure++ {
+		base = scaledDuration(base, 2, limit)
+	}
+
+	spread := base / pollJitterFraction
+
+	jittered := base - spread + time.Duration(s.randomN(int64(2*spread)+1))
+	if !success {
+		// An outage must not be polled faster than the configured healthy
+		// interval, even when the first jitter sample is negative.
+		jittered = max(interval, jittered)
+	}
+
+	return min(limit, jittered)
+}
+
+func scaledDuration(duration time.Duration, factor int64, limit time.Duration) time.Duration {
+	if duration >= limit/time.Duration(factor) {
+		return limit
+	}
+
+	return time.Duration(factor) * duration
+}
+
+func waitForPoll(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (m *Monitor) scrape(parent context.Context) (result Snapshot) {
+	result.State = StateUnavailable
+	// This defer is registered first so CheckedAt includes response draining and
+	// close work performed by the later defers.
+	defer func() { result.CheckedAt = time.Now().UTC() }()
 
 	ctx, cancel := context.WithTimeout(parent, requestTimeout)
 	defer cancel()
@@ -174,7 +250,15 @@ func (m *Monitor) scrape(parent context.Context) Snapshot {
 
 		return result
 	}
-	defer response.Body.Close()
+
+	// Every response shares one read budget. Early rejection paths consume a
+	// small response through EOF for keep-alive reuse, while an attacker cannot
+	// make cleanup read more than the accepted metrics size plus one byte.
+	limitedBody := &io.LimitedReader{R: response.Body, N: maxResponseSize + 1}
+	defer func() {
+		_, _ = io.Copy(io.Discard, limitedBody)
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode != http.StatusOK {
 		result.Error = fmt.Sprintf("metrics endpoint returned HTTP %d", response.StatusCode)
@@ -195,7 +279,7 @@ func (m *Monitor) scrape(parent context.Context) Snapshot {
 		return result
 	}
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseSize+1))
+	body, err := io.ReadAll(limitedBody)
 	if err != nil {
 		result.Error = "metrics response could not be read"
 
@@ -269,6 +353,10 @@ func parse(data []byte) (int, map[string]float64, error) {
 }
 
 func parseSeriesLine(line string) (string, float64, bool, bool) {
+	if !utf8.ValidString(line) {
+		return "", 0, false, false
+	}
+
 	boundary := strings.IndexAny(line, "{ \t")
 	if boundary <= 0 {
 		return "", 0, false, false
@@ -311,22 +399,114 @@ func parseSeriesLine(line string) (string, float64, bool, bool) {
 }
 
 func labelSetEnd(line string, start int) (int, bool) {
-	quoted, escaped := false, false
+	if start < 0 || start >= len(line) || line[start] != '{' {
+		return 0, false
+	}
 
-	for index := start + 1; index < len(line); index++ {
-		switch character := line[index]; {
-		case escaped:
-			escaped = false
-		case quoted && character == '\\':
-			escaped = true
-		case character == '"':
-			quoted = !quoted
-		case character == '}' && !quoted:
+	labels := make(map[string]struct{})
+
+	index := skipLabelSpace(line, start+1)
+	if index < len(line) && line[index] == '}' {
+		return index + 1, true
+	}
+
+	for index < len(line) {
+		nameStart := index
+		if !validLabelNameStart(line[index]) {
+			return 0, false
+		}
+
+		index++
+		for index < len(line) && validLabelNameContinue(line[index]) {
+			index++
+		}
+
+		name := line[nameStart:index]
+		if name == "__name__" { // The series prefix already supplies the reserved metric-name label.
+			return 0, false
+		}
+
+		if _, duplicate := labels[name]; duplicate {
+			return 0, false
+		}
+
+		labels[name] = struct{}{}
+
+		index = skipLabelSpace(line, index)
+		if index >= len(line) || line[index] != '=' {
+			return 0, false
+		}
+
+		index = skipLabelSpace(line, index+1)
+		if index >= len(line) || line[index] != '"' {
+			return 0, false
+		}
+
+		index++
+		closed := false
+
+		for index < len(line) {
+			switch line[index] {
+			case '"':
+				index++
+				closed = true
+			case '\\':
+				index++
+				if index >= len(line) || line[index] != '\\' && line[index] != '"' && line[index] != 'n' {
+					return 0, false
+				}
+
+				index++
+			case '\n':
+				return 0, false
+			default:
+				index++
+			}
+
+			if closed {
+				break
+			}
+		}
+
+		if !closed {
+			return 0, false
+		}
+
+		index = skipLabelSpace(line, index)
+		if index >= len(line) {
+			return 0, false
+		}
+
+		switch line[index] {
+		case '}':
 			return index + 1, true
+		case ',':
+			index = skipLabelSpace(line, index+1)
+			if index < len(line) && line[index] == '}' { // Prometheus permits a trailing comma.
+				return index + 1, true
+			}
+		default:
+			return 0, false
 		}
 	}
 
 	return 0, false
+}
+
+func skipLabelSpace(line string, index int) int {
+	for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
+		index++
+	}
+
+	return index
+}
+
+func validLabelNameStart(character byte) bool {
+	return character == '_' || character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z'
+}
+
+func validLabelNameContinue(character byte) bool {
+	return validLabelNameStart(character) || character >= '0' && character <= '9'
 }
 
 func validMetricName(name string) bool {
@@ -361,7 +541,23 @@ func (m *Monitor) Snapshot() Snapshot {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.snapshot
+	snapshot := m.snapshot
+	snapshot.Ready = copyFloat64(snapshot.Ready)
+	snapshot.ReseedAgeSeconds = copyFloat64(snapshot.ReseedAgeSeconds)
+	snapshot.ReseedFailuresTotal = copyFloat64(snapshot.ReseedFailuresTotal)
+	snapshot.BytesGeneratedTotal = copyFloat64(snapshot.BytesGeneratedTotal)
+
+	return snapshot
+}
+
+func copyFloat64(value *float64) *float64 {
+	if value == nil {
+		return nil
+	}
+
+	cloned := *value
+
+	return &cloned
 }
 
 // Stop cancels an in-flight request and waits for the bounded polling worker.

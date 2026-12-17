@@ -263,7 +263,8 @@ Client timing options accept **Go durations**, such as `50ms` or `1s`. Byte coun
 | `-adaptive` | `false` | Adjust HTTP pull pacing to observed performance while keeping the requested payload size. Unavailable in WebSocket mode. |
 | `-adaptive-max-interval` | `5s` | Longest interval between adaptive requests. Set between `-refresh` and `1m`. |
 | `-request-timeout` | `3s` | Per-request HTTP pull timeout, from `1ms` to `30s`. Zero selects the default. Adaptive pacing leaves this budget unchanged. |
-| `-metrics-url` | empty | Optional exact canonical Prometheus URL ending in `/metrics`. Polls every five seconds for a bounded, non-fatal server summary; never inferred from the acquisition endpoint. |
+| `-metrics-url` | empty | Optional exact canonical Prometheus URL ending in `/metrics`. Scrapes immediately, then on a jittered nominal five-second cadence for a bounded, non-fatal server summary; never inferred from the acquisition endpoint. Consecutive failures use nominal 5/10/20/30-second backoff. |
+| `-metrics-ca-file` | empty | Public CA certificate or self-signed public certificate PEM to add for an HTTPS `-metrics-url`. System roots, certificate verification and hostname/IP checks remain enabled. Rejected with HTTP or without `-metrics-url`. |
 | `-writeout` | `false` | Linux-only, uncredited pool mixing via `/dev/urandom`. Normally unnecessary; device errors fail the run. See [value, safeguards and limits](client-writeout.md). |
 | `-output` | empty | Export raw bytes to a new private file. On Linux and macOS, `-output=- -headless` writes raw bytes to redirected stdout. Stdout cannot also carry JSONL. See [exports and SSH examples](client-output.md). |
 | `-output-device` | empty | Explicit Linux `/dev/random`, `/dev/urandom` or `/dev/null`; validated device identity, no entropy credit. Choose one destination across this flag, `-output` and `-writeout`. |
@@ -289,9 +290,38 @@ Transport URLs are listed separately to keep the table readable:
 listener. The client never guesses port 6061, follows a redirect or turns a
 scrape failure into an acquisition failure. Responses are limited to 128 KiB;
 the CLI retains a compact canonical summary and the desktop client GUI plots
-the bounded full-series view. A deliberately remote endpoint must already be
-protected by an operator-controlled firewall, VPN or authenticated reverse
-proxy; private-listener routing is not authentication.
+the bounded full-series view. The first scrape starts immediately. Healthy
+polling uses a nominal five-second delay with scheduling jitter; consecutive
+errors use nominal 5, 10, 20 and 30-second delays, also jittered and capped at
+30 seconds. One success resets the failure backoff.
+
+`-metrics-ca-file` accepts a regular file containing at most 1 MiB of PEM
+certificates and supplements an in-process copy of the operating system roots
+for this HTTPS metrics monitor; it does not replace system trust, configure
+acquisition HTTPS/WSS or disable normal chain and hostname/IP verification. Use
+a public CA certificate or self-signed public certificate, never a private key.
+Startup output, `-describe-json` and JSONL settings expose only
+`server_metrics_ca_configured`; they do not record the path. Trust is loaded
+when monitoring starts, so restart the CLI or reconnect/restart the GUI after
+rotating that file.
+
+Invalid CA-file configuration fails standalone CLI startup before acquisition.
+The desktop GUI owns its full-series monitor separately, so it reports the
+metrics TLS error without stopping the child acquisition process.
+
+The metrics monitor rejects credentials embedded in its URL and has no option
+to send origin Basic/Bearer authorization headers or a TLS client certificate.
+For a remote server, use HTTPS and an operator-controlled firewall, VPN or
+access-controlled route that admits the client without those unsupported
+credentials. A proxy that requires Basic/Bearer authentication or mutual TLS
+will reject this monitor. There is no insecure TLS bypass. Plain HTTP remains
+appropriate only for deliberately protected local paths such as loopback;
+private-listener routing is not authentication.
+
+The configured metrics URL itself is diagnostic data: preflight output,
+`-describe-json` and JSONL settings retain its host and path. URL credentials,
+queries and fragments are rejected, but operators must still avoid tenant
+tokens or other secrets in path prefixes.
 
 For example, this requests 64 KiB with a 100 ms refresh setting, overriding the values already in the URL:
 
@@ -492,7 +522,9 @@ command error; a broken destination or forced kill cannot guarantee a final
 record. When `-metrics-url` is configured, `performance` and final-summary
 records include an additive `server_metrics` object with scrape state, series
 count and selected canonical readiness/reseed counters; unavailable monitoring
-remains non-fatal. `WARN` is an assessment, not a nonzero exit code.
+remains non-fatal. The `run_start.settings` object records whether a private
+metrics CA was configured, but not its filesystem path. `WARN` is an assessment,
+not a nonzero exit code.
 
 ```sh
 ./bin/entropy-client -mode=pull -slice=1048576 -refresh=50ms \

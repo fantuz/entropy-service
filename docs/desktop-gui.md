@@ -60,9 +60,12 @@ Host allowlist are not authentication. **Open web application** continues to
 use the selected URL; it does not expose or guess a private remote endpoint.
 
 When the selected health URL is a numeric loopback address, the server GUI
-also polls that **same origin's** canonical `/metrics` endpoint every five
-seconds. The collapsed **Prometheus indicators** panel gives every labeled
-series its own current value and 60-point, in-memory sparkline; deprecated
+also scrapes that **same origin's** canonical `/metrics` endpoint immediately,
+then on a jittered nominal five-second healthy cadence. Consecutive errors use
+nominal 5, 10, 20 and 30-second backoff delays, with jitter and a 30-second cap;
+one success resets the sequence. The collapsed **Prometheus indicators** panel
+gives every labeled series its own current value and 60-point, in-memory
+sparkline; deprecated
 compatibility aliases are not requested. Responses are limited to 128 KiB,
 1,024 lines and 96 series. Histories are volatile, counter decreases begin a
 new plot epoch, and failed or stale scrapes clear the plotted values without
@@ -75,16 +78,37 @@ exposure and mixing observations from different local server instances.
 
 The client view keeps server metrics separate from entropy acquisition. Its
 optional **Server Prometheus endpoint** accepts an exact canonical URL ending
-in `/metrics`; an empty value disables polling. The GUI never derives this URL
-from the HTTP or WebSocket acquisition endpoint. An explicitly configured
-remote endpoint is allowed so an operator can use a listener already protected
-by a firewall, VPN or authenticated reverse proxy. The native poller follows no
-redirects, uses system TLS trust, retains the same response/cardinality bounds
-and stops with the owned client run. A failed scrape does not stop acquisition
-or change the randomness assessment. To avoid duplicate requests, a GUI-owned
-client receives a final empty metrics override while the GUI performs the one
-full-series scrape itself; standalone `entropy-client` retains its configured
-five-second metrics observation and terminal/JSONL summary.
+in `/metrics`; an empty value disables polling. **Server metrics CA
+certificate** optionally adds a public CA certificate or self-signed public
+certificate PEM to an in-process copy of system trust for an HTTPS metrics URL.
+It is rejected for HTTP, never disables certificate or hostname/IP verification
+and does not change the acquisition endpoint's trust. The Options editor
+necessarily displays and edits the local path, and retains it in the local
+startup arguments. Utility descriptors, diagnostics and JSONL reports expose
+only whether it is configured, not the path. The CA must be a regular file and
+is loaded for each monitoring session; restart the client run after rotating it.
+
+The GUI never derives the metrics URL from the HTTP or WebSocket acquisition
+endpoint. An explicitly configured remote endpoint is allowed, but the poller
+rejects URL credentials and sends no origin Basic/Bearer authorization headers
+or TLS client certificate. Use HTTPS plus a firewall, VPN or access-controlled
+route that admits the client without those unsupported credentials; a proxy
+requiring Basic/Bearer authentication or mutual TLS will reject it. There is no
+insecure TLS bypass. The native poller follows no redirects, retains the same
+response/cardinality bounds, uses normal system proxy selection for remote
+targets and stops with the owned client run. A failed scrape does not stop
+acquisition or change the randomness assessment.
+
+Both client and server metrics panels scrape immediately, then use the jittered
+nominal five-second healthy cadence and capped 5/10/20/30-second failure
+backoff described above. To avoid duplicate requests, a GUI-owned client
+receives final empty metrics URL and CA overrides while the GUI performs the
+full-series polling itself; standalone `entropy-client` retains its configured
+metrics observation and terminal/JSONL summary.
+
+The configured metrics host and path are diagnostic data and remain visible in
+the Options editor, preflight and JSONL settings. Do not place secrets in a path
+prefix; URL credentials, query strings and fragments are rejected.
 
 | Server — local process and live health | Client — live waterfall |
 | --- | --- |

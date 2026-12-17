@@ -122,35 +122,36 @@ func (r *runReport) close() error {
 }
 
 type reportSettings struct {
-	Mode                string  `json:"mode"`
-	Endpoint            string  `json:"endpoint"`
-	PayloadBytes        int64   `json:"payload_bytes"`
-	Refresh             string  `json:"refresh"`
-	RequestTimeout      string  `json:"request_timeout"`
-	AnalysisBytes       int     `json:"analysis_bytes"`
-	AnalysisInterval    string  `json:"analysis_interval"`
-	DisplayInterval     string  `json:"display_interval"`
-	ShannonThreshold    float64 `json:"shannon_threshold_bits_per_byte"`
-	Duration            string  `json:"duration"`
-	Headless            bool    `json:"headless"`
-	Matrix              bool    `json:"matrix"`
-	WriteOut            bool    `json:"writeout"`
-	OutputKind          string  `json:"output_kind"`
-	OutputLimit         int64   `json:"output_limit_bytes"`
-	Waterfall           bool    `json:"waterfall"`
-	WaterfallMode       string  `json:"waterfall_mode"`
-	WaterfallColumns    int     `json:"waterfall_columns"`
-	WaterfallRows       int     `json:"waterfall_rows"`
-	Color               string  `json:"color"`
-	Layout              string  `json:"layout"`
-	Retries             int     `json:"retries"`
-	RetryDelay          string  `json:"retry_delay"`
-	ReportPerformance   bool    `json:"report_performance,omitempty"`
-	ReportWaterfall     bool    `json:"report_waterfall,omitempty"`
-	Capabilities        string  `json:"capabilities"`
-	Adaptive            bool    `json:"adaptive"`
-	AdaptiveMaxInterval string  `json:"adaptive_max_interval"`
-	ServerMetricsURL    string  `json:"server_metrics_url,omitempty"`
+	Mode                      string  `json:"mode"`
+	Endpoint                  string  `json:"endpoint"`
+	PayloadBytes              int64   `json:"payload_bytes"`
+	Refresh                   string  `json:"refresh"`
+	RequestTimeout            string  `json:"request_timeout"`
+	AnalysisBytes             int     `json:"analysis_bytes"`
+	AnalysisInterval          string  `json:"analysis_interval"`
+	DisplayInterval           string  `json:"display_interval"`
+	ShannonThreshold          float64 `json:"shannon_threshold_bits_per_byte"`
+	Duration                  string  `json:"duration"`
+	Headless                  bool    `json:"headless"`
+	Matrix                    bool    `json:"matrix"`
+	WriteOut                  bool    `json:"writeout"`
+	OutputKind                string  `json:"output_kind"`
+	OutputLimit               int64   `json:"output_limit_bytes"`
+	Waterfall                 bool    `json:"waterfall"`
+	WaterfallMode             string  `json:"waterfall_mode"`
+	WaterfallColumns          int     `json:"waterfall_columns"`
+	WaterfallRows             int     `json:"waterfall_rows"`
+	Color                     string  `json:"color"`
+	Layout                    string  `json:"layout"`
+	Retries                   int     `json:"retries"`
+	RetryDelay                string  `json:"retry_delay"`
+	ReportPerformance         bool    `json:"report_performance,omitempty"`
+	ReportWaterfall           bool    `json:"report_waterfall,omitempty"`
+	Capabilities              string  `json:"capabilities"`
+	Adaptive                  bool    `json:"adaptive"`
+	AdaptiveMaxInterval       string  `json:"adaptive_max_interval"`
+	ServerMetricsURL          string  `json:"server_metrics_url,omitempty"`
+	ServerMetricsCAConfigured bool    `json:"server_metrics_ca_configured"`
 }
 
 type startRecord struct {
@@ -198,7 +199,7 @@ func clientReportSettings(cfg *config.Config, endpoint string) reportSettings {
 		WaterfallColumns: cfg.WaterfallColumns, WaterfallRows: cfg.WaterfallRows, Color: cfg.Color,
 		Layout: cfg.Layout, Retries: cfg.Retries, RetryDelay: cfg.RetryDelay.String(),
 		ReportPerformance: cfg.ReportPerformance, ReportWaterfall: cfg.ReportWaterfall, Capabilities: cfg.Capabilities, Adaptive: cfg.Adaptive, AdaptiveMaxInterval: cfg.AdaptiveMaxInterval.String(),
-		ServerMetricsURL: cfg.ServerMetricsURL,
+		ServerMetricsURL: cfg.ServerMetricsURL, ServerMetricsCAConfigured: cfg.ServerMetricsCAFile != "",
 	}
 }
 

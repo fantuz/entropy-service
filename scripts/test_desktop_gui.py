@@ -281,13 +281,14 @@ class ProcessTests(unittest.TestCase):
         data = encode(start_record()) + encode(summary_record())
         binary = self.binary(
             "import os,sys\n"
-            "assert '-metrics-url=http://127.0.0.1:6061/metrics' in sys.argv\n"
-            "assert sys.argv[-1]=='-metrics-url='\n"
+            "assert '-metrics-url=https://127.0.0.1:6061/metrics' in sys.argv\n"
+            "assert '-metrics-ca-file=private metrics CA.pem' in sys.argv\n"
+            "assert sys.argv[-2:]==['-metrics-url=','-metrics-ca-file=']\n"
             "os.write(1," + repr(data) + ")\n"
         )
         session = ClientSession(
             binary,
-            ["-metrics-url=http://127.0.0.1:6061/metrics"],
+            ["-metrics-url=https://127.0.0.1:6061/metrics", "-metrics-ca-file=private metrics CA.pem"],
             report_performance=True,
             suppress_metrics_polling=True,
         )

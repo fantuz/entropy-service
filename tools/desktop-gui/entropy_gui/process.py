@@ -294,7 +294,7 @@ class ClientSession:
             if self._thread and self._thread.is_alive():
                 raise RuntimeError("The previous client is still stopping")
             performance_flags = ["-report-performance=true"] if self.report_performance else []
-            metrics_flags = ["-metrics-url="] if self.suppress_metrics_polling else []
+            metrics_flags = ["-metrics-url=", "-metrics-ca-file="] if self.suppress_metrics_polling else []
             child = _spawn_utility(self.binary,
                                    [*self.args, "-headless=true", "-report=-", "-report-waterfall=true",
                                     *performance_flags, *metrics_flags],

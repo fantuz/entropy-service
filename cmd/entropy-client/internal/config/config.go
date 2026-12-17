@@ -28,6 +28,7 @@ type Config struct {
 	HTTPUrl             string
 	WSUrl               string
 	ServerMetricsURL    string
+	ServerMetricsCAFile string
 	Mode                string
 	CertFile            string
 	KeyFile             string
@@ -137,7 +138,8 @@ func parseConfig(args []string, output io.Writer) (*Config, error) {
 
 	flags.StringVar(&cfg.HTTPUrl, "url", "http://127.0.0.1:8080/v1/data/random", "HTTP entropy endpoint (supports existing query parameters)")
 	flags.StringVar(&cfg.WSUrl, "wsurl", "ws://127.0.0.1:8080/stream", "WS entropy endpoint (supports existing query parameters)")
-	flags.StringVar(&cfg.ServerMetricsURL, "metrics-url", "", "optional canonical server metrics URL (for example http://127.0.0.1:6061/metrics); monitored every 5s without affecting acquisition")
+	flags.StringVar(&cfg.ServerMetricsURL, "metrics-url", "", "optional canonical server metrics URL (for example http://127.0.0.1:6061/metrics); monitored on a nominal 5s cadence without affecting acquisition")
+	flags.StringVar(&cfg.ServerMetricsCAFile, "metrics-ca-file", "", "additional public CA/certificate PEM for an HTTPS metrics URL")
 
 	/*
 		flags.IntVar(&cfg.MaxWords, "words", 20, "Default number of words presented by /words endpoint (maximum 20)")
@@ -222,6 +224,10 @@ func (cfg *Config) ValidateAnalysis() error {
 	}
 
 	if err := validateMetricsURL(cfg.ServerMetricsURL); err != nil {
+		return err
+	}
+
+	if err := validateMetricsCAFile(cfg.ServerMetricsCAFile, cfg.ServerMetricsURL); err != nil {
 		return err
 	}
 
@@ -311,6 +317,10 @@ func validateMetricsURL(raw string) error {
 		return errors.New("metrics-url must be a complete HTTP(S) URL without whitespace")
 	}
 
+	if strings.ContainsAny(raw, "?#") {
+		return errors.New("metrics-url must be a complete HTTP(S) URL without credentials, query parameters or fragments")
+	}
+
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != ModeHTTP && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("metrics-url must be a complete HTTP(S) URL without credentials, query parameters or fragments")
@@ -329,6 +339,27 @@ func validateMetricsURL(raw string) error {
 		if err != nil || number < 1 || number > 65535 {
 			return errors.New("metrics-url contains an invalid port")
 		}
+	}
+
+	return nil
+}
+
+func validateMetricsCAFile(path, rawURL string) error {
+	if path == "" {
+		return nil
+	}
+
+	if len(path) > 4096 || strings.ContainsRune(path, '\x00') {
+		return errors.New("metrics-ca-file must identify a CA certificate file")
+	}
+
+	if rawURL == "" {
+		return errors.New("metrics-ca-file requires metrics-url")
+	}
+
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" {
+		return errors.New("metrics-ca-file requires an HTTPS metrics-url")
 	}
 
 	return nil

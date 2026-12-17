@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -205,7 +206,7 @@ func TestOptionalServerMetricsAreReportedButNeverGateAcquisition(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "metrics.jsonl")
 			cfg := experimentConfig(modePull, server.URL+"/random", path)
 			cfg.ServerMetricsURL = server.URL + "/metrics"
-			cfg.Duration = 250 * time.Millisecond
+			cfg.Duration = time.Second
 			cfg.ReportPerformance = true
 
 			if err := runConfigured(t.Context(), cfg); err != nil {
@@ -233,6 +234,59 @@ func TestOptionalServerMetricsAreReportedButNeverGateAcquisition(t *testing.T) {
 				t.Fatalf("unexpected metrics state: %+v", summary.ServerMetrics)
 			}
 		})
+	}
+}
+
+func TestPrivateCAMetricsTrustIsReportedWithoutDisclosingPath(t *testing.T) {
+	metrics := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		_, _ = io.WriteString(w, "rng_ready 1\nrng_reseed_age_seconds 0.25\n")
+	}))
+	defer metrics.Close()
+
+	caFile := filepath.Join(t.TempDir(), "operator-private-metrics-root.pem")
+
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: metrics.Certificate().Raw})
+	if err := os.WriteFile(caFile, certificate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := bytes.Repeat([]byte{42}, 256)
+
+	acquisition := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer acquisition.Close()
+
+	reportPath := filepath.Join(t.TempDir(), "private-metrics.jsonl")
+	cfg := experimentConfig(modePull, acquisition.URL+"/random", reportPath)
+	cfg.ServerMetricsURL = metrics.URL + "/metrics"
+	cfg.ServerMetricsCAFile = caFile
+	cfg.Duration = time.Second
+
+	if err := runConfigured(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	records := readReport(t, reportPath)
+
+	start := decodeRecord[startRecord](t, records[0])
+	if !start.Settings.ServerMetricsCAConfigured || start.Settings.ServerMetricsURL != cfg.ServerMetricsURL {
+		t.Fatalf("private metrics trust configuration missing from report: %+v", start.Settings)
+	}
+
+	summary := decodeRecord[summaryRecord](t, records[len(records)-1])
+	if summary.Failed || summary.ServerMetrics == nil || summary.ServerMetrics.State != "ready" {
+		t.Fatalf("private CA metrics monitor did not become ready: %+v", summary)
+	}
+
+	contents, err := os.ReadFile(reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes.Contains(contents, []byte(caFile)) || bytes.Contains(contents, []byte(filepath.Base(caFile))) {
+		t.Fatal("report disclosed the private metrics CA path")
 	}
 }
 

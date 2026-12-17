@@ -14,18 +14,32 @@ Prometheus server. Opening `/api-status.html` on any origin where canonical
 60-observation browser history. Under the default split this is the private
 origin; combined `-private-http=` mode also makes the public origins eligible.
 The desktop server GUI does the same when its selected health URL is a numeric
-loopback origin, polling same-origin `/metrics` every five seconds. Neither view
-scrapes the numbered compatibility aliases, persists history, evaluates alert
-rules or performs aggregation. Continue using Prometheus for durable storage,
-queries and alerting.
+loopback origin. It scrapes immediately, then uses a jittered nominal
+five-second healthy cadence; consecutive errors use nominal 5/10/20/30-second
+backoff delays with jitter and a 30-second cap. Neither view scrapes the numbered
+compatibility aliases, persists history, evaluates alert rules or performs
+aggregation. Continue using Prometheus for durable storage, queries and
+alerting.
 
 On an origin where `/metrics` returns 404, the browser retains the existing
 `/ready`-derived summary and reports that full metrics require a same-origin
-endpoint; after that first 404 it does not repeatedly probe `/metrics`. Remote
-desktop health monitoring likewise remains on `/live` and `/ready` and does not
-probe a different metrics origin. This is a presentation and routing
-distinction, not authentication or a claim that public readiness metadata is
-confidential.
+endpoint; after that first 404 automatic cycles do not repeatedly probe
+`/metrics`. The manual **Refresh now** control retries it once, allowing a
+listener configuration change to recover the full view without reloading. A
+repeated 404 leaves automatic metrics polling suppressed. Remote desktop health
+monitoring likewise remains on `/live` and `/ready` and does not probe a
+different metrics origin. This is a presentation and routing distinction, not
+authentication or a claim that public readiness metadata is confidential.
+
+`entropy-client` and its client GUI can instead poll an exact operator-selected
+canonical endpoint. For HTTPS with a private CA, `-metrics-ca-file` adds a
+public CA certificate or self-signed public certificate while retaining system
+roots and normal hostname/IP verification. These pollers reject URL credentials
+and provide no origin Basic/Bearer authorization headers or TLS client-certificate
+authentication. Remote monitoring therefore needs HTTPS plus a firewall, VPN
+or access-controlled route that admits the client without those credentials;
+there is no insecure TLS bypass. See
+[optional server Prometheus observation](client-capabilities-performance.md#optional-server-prometheus-observation).
 
 The canonical endpoint adds two gauge families:
 

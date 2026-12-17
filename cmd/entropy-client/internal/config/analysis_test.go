@@ -46,7 +46,9 @@ func TestServerMetricsURLIsExplicitAndCanonical(t *testing.T) {
 		"ftp://127.0.0.1/metrics",
 		"http://user:secret@127.0.0.1/metrics",
 		"http://127.0.0.1/metrics?format=text",
+		"http://127.0.0.1/metrics?",
 		"http://127.0.0.1/metrics#fragment",
+		"http://127.0.0.1/metrics#",
 		"http://127.0.0.1/ready",
 		"http://127.0.0.1/%6detrics",
 		"http://127.0.0.1:bad/metrics",
@@ -57,6 +59,28 @@ func TestServerMetricsURLIsExplicitAndCanonical(t *testing.T) {
 		cfg := Config{ServerMetricsURL: endpoint, DisplayInterval: time.Second}
 		if err := cfg.ValidateAnalysis(); err == nil {
 			t.Fatalf("invalid endpoint accepted: %q", endpoint)
+		}
+	}
+}
+
+func TestServerMetricsCARequiresExplicitHTTPSMetrics(t *testing.T) {
+	valid := Config{
+		ServerMetricsURL:    "https://metrics.example.test/metrics",
+		ServerMetricsCAFile: "private CA.pem",
+		DisplayInterval:     time.Second,
+	}
+	if err := valid.ValidateAnalysis(); err != nil {
+		t.Fatalf("valid private metrics CA rejected: %v", err)
+	}
+
+	for _, cfg := range []Config{
+		{ServerMetricsCAFile: "ca.pem", DisplayInterval: time.Second},
+		{ServerMetricsURL: "http://127.0.0.1:6061/metrics", ServerMetricsCAFile: "ca.pem", DisplayInterval: time.Second},
+		{ServerMetricsURL: "https://127.0.0.1:6061/metrics", ServerMetricsCAFile: "bad\x00path", DisplayInterval: time.Second},
+		{ServerMetricsURL: "https://127.0.0.1:6061/metrics", ServerMetricsCAFile: strings.Repeat("x", 4097), DisplayInterval: time.Second},
+	} {
+		if err := cfg.ValidateAnalysis(); err == nil {
+			t.Fatalf("invalid private metrics CA accepted: %+v", cfg)
 		}
 	}
 }

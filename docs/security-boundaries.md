@@ -356,9 +356,14 @@ enabled, but should not be exposed by an untrusted tunnel or proxy.
 
 The browser and desktop dashboards do not create another data boundary. The
 browser plots the complete canonical scrape only when same-origin `/metrics` is
-available. The desktop GUI does so only for the exact numeric-loopback origin
-selected for health; it never guesses another port or probes remote metrics.
-Their bounded in-memory plots are presentation features, not access control,
+available. The desktop **server** GUI does so only for the exact
+numeric-loopback origin selected for health; it never guesses another port or
+probes remote metrics. The desktop **client** GUI permits a separately entered
+exact endpoint, but sends no origin Basic/Bearer authorization or TLS client
+certificate and rejects URL credentials. Its optional public CA PEM adds to
+system trust without disabling certificate or hostname/IP verification. Remote
+use needs HTTPS plus an independently access-controlled network path. These
+bounded in-memory plots are presentation features, not access control,
 sanitization, durable monitoring or evidence that the displayed process is the
 only service on the host.
 

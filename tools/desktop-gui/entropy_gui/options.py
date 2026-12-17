@@ -34,6 +34,8 @@ _CLIENT_FIELDS = (
                 "Auto checks recognized entropy-service routes once before acquisition; required fails if discovery is unavailable."),
     OptionField("metrics-url", "Server Prometheus endpoint", "Connection",
                 hint="Optional exact canonical URL ending in /metrics. Empty disables polling; it is never inferred from the acquisition endpoint."),
+    OptionField("metrics-ca-file", "Server metrics CA certificate", "Connection", "path",
+                hint="Optional private CA/certificate PEM for an HTTPS metrics endpoint. Empty uses system trust."),
     OptionField("adaptive", "Adaptive HTTP pull pacing", "Sampling", "bool",
                 hint="Opt in: slow requests under load, then recover gradually. Payload, analysis and failure policies are preserved; unavailable in push mode."),
     OptionField("adaptive-max-interval", "Maximum adaptive interval", "Sampling", hint="Go duration from the request interval to 1m; default 5s."),
@@ -124,7 +126,7 @@ _BOOL_FLAGS = {
 _CLIENT_DEFAULTS = {
     "capabilities": "auto", "adaptive": False, "adaptive-max-interval": "5s",
     "mode": "pull", "url": "http://127.0.0.1:8080/v1/data/random", "wsurl": "ws://127.0.0.1:8080/stream",
-    "metrics-url": "",
+    "metrics-url": "", "metrics-ca-file": "",
     "slice": "2097152", "refresh": "1s", "request-timeout": "3s", "analysis-bytes": "1048576", "analysis-interval": "250ms",
     "shannon-threshold": "7.999", "waterfall-mode": "byte", "duration": "0s", "retries": "0", "retry-delay": "1s",
 }

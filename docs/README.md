@@ -6,7 +6,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 
 | Document | Contents |
 | --- | --- |
-| [v2.14.2 release notes](releases/v2.14.2.md) | Optional server Prometheus observation in the client and client GUI, and a corrected private-listener metrics hint on the browser status page. |
+| [v2.14.2 release notes](releases/v2.14.2.md) | Private-CA client metrics, bounded retry scheduling, explicit remote-access limits and recoverable browser metrics refresh. |
 | [v2.14.1 release notes](releases/v2.14.1.md) | Corrected architecture and platform references, release-link integrity, expanded coverage evidence, dependency maintenance and cross-platform CI hardening. |
 | [v2.14.0 release notes](releases/v2.14.0.md) | Compact Randomness lab inside the server, simultaneous camera and microphone inspection, reference overlays, bit planes and local-file paging in Source Lab. |
 | [v2.13.1 release notes](releases/v2.13.1.md) | Bounded headless HTTP PULL reuse, ARMEB qualification tooling and post-v2.13.0 desktop/interface refinements. |

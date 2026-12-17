@@ -4,17 +4,22 @@
 import contextlib
 import http.server
 import json
+import os
 from pathlib import Path
+import socket
 import sys
+import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/desktop-gui"))
 
-from entropy_gui.health import HealthSession, MetricsSession, normalize_metrics_url
+from entropy_gui import health as health_module
+from entropy_gui.health import HealthSession, MetricsSession, _poll_delay, normalize_metrics_url
 from entropy_gui.metrics import (MAX_METRIC_LINE_BYTES, MAX_METRICS_BYTES,
                                  MAX_METRICS_SERIES, MetricsError, parse_metrics)
 
@@ -44,6 +49,8 @@ class Fixture:
     def __init__(self):
         self.mode = "ready"
         self.requests = []
+        self.request_modes = []
+        self.request_times = []
         self.entered = threading.Event()
         self.release = threading.Event()
         fixture = self
@@ -67,6 +74,8 @@ class Fixture:
                 if self.path != "/metrics":
                     self.send_error(404)
                     return
+                fixture.request_modes.append(fixture.mode)
+                fixture.request_times.append(time.monotonic())
                 if fixture.mode == "hold":
                     fixture.entered.set()
                     fixture.release.wait(5)
@@ -147,7 +156,45 @@ class ParserTests(unittest.TestCase):
             parse_metrics(payload)
 
 
+class PollingPolicyTests(unittest.TestCase):
+    def test_healthy_jitter_and_failure_backoff_are_bounded(self):
+        with mock.patch("entropy_gui.health.random.uniform", return_value=1.0):
+            self.assertEqual(_poll_delay(5, 0), 5)
+            self.assertEqual([_poll_delay(5, failures) for failures in range(1, 7)],
+                             [5, 10, 20, 30, 30, 30])
+            for actual, expected in zip((_poll_delay(.05, failures) for failures in range(1, 5)),
+                                        (.05, .1, .2, .3)):
+                self.assertAlmostEqual(actual, expected)
+            self.assertEqual(_poll_delay(60, 4), 60)
+        with mock.patch("entropy_gui.health.random.uniform", return_value=.8):
+            self.assertEqual(_poll_delay(5, 0), 4)
+            self.assertEqual(_poll_delay(5, 1), 5)
+            self.assertEqual(_poll_delay(5, 2), 8)
+        with mock.patch("entropy_gui.health.random.uniform", return_value=1.2):
+            self.assertEqual(_poll_delay(5, 0), 6)
+            self.assertEqual(_poll_delay(5, 4), 30)
+            self.assertEqual(_poll_delay(60, 4), 60)
+
+
 class SessionTests(unittest.TestCase):
+    def assert_metrics_ca_rejected(self, ca_file, *, timeout=2.0):
+        with mock.patch("entropy_gui.health.ssl.create_default_context") as create_context, \
+                mock.patch("entropy_gui.health._opener") as opener:
+            session = MetricsSession("https://127.0.0.1/metrics", ca_file=ca_file,
+                                     interval=60, timeout=1, exact=True, allow_remote=True)
+            began = time.monotonic()
+            try:
+                session.start()
+                wait_until(lambda: session.snapshot()["state"] == "tls-error", timeout=timeout)
+                state = session.snapshot()
+            finally:
+                session.stop()
+        self.assertEqual(state["error"], "The metrics CA certificate could not be loaded.")
+        self.assertNotIn(os.fspath(ca_file), state["error"])
+        create_context.assert_not_called()
+        opener.assert_not_called()
+        return time.monotonic() - began
+
     def test_local_session_collects_every_series_at_bounded_interval(self):
         with Fixture() as fixture:
             # Keep a large margin between the assertion window and the next
@@ -224,11 +271,173 @@ class SessionTests(unittest.TestCase):
             session = MetricsSession(fixture.url, interval=60, timeout=5)
             session.start()
             self.assertTrue(fixture.entered.wait(2))
+            with self.assertRaisesRegex(RuntimeError, "still running or stopping"):
+                session.start()
             began = time.monotonic()
             session.stop()
-            wait_until(lambda: not session.snapshot()["running"], timeout=2)
+            wait_until(lambda: not session.snapshot()["stopping"], timeout=2)
             self.assertLess(time.monotonic() - began, 1.5)
+            self.assertFalse(session._thread.is_alive())
             self.assertEqual(session.snapshot()["state"], "disconnected")
+
+    def test_metrics_ca_file_is_bounded_before_tls_loading_or_network_io(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ca_file = Path(directory) / "oversized.pem"
+            ca_file.write_bytes(b"x" * (health_module.MAX_METRICS_CA_BYTES + 1))
+            with mock.patch("entropy_gui.health.ssl.create_default_context") as create_context, \
+                    mock.patch("entropy_gui.health._opener") as opener:
+                session = MetricsSession("https://127.0.0.1/metrics", ca_file=ca_file,
+                                         interval=.05, timeout=1, exact=True, allow_remote=True)
+                try:
+                    session.start()
+                    wait_until(lambda: session.snapshot()["state"] == "tls-error")
+                finally:
+                    session.stop()
+            create_context.assert_not_called()
+            opener.assert_not_called()
+
+    def test_metrics_ca_file_rejects_private_keys_before_tls_loading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ca_file = Path(directory) / "certificate-and-key.pem"
+            ca_file.write_text("-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----\n"
+                               "-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----\n")
+            with mock.patch("entropy_gui.health.ssl.create_default_context") as create_context, \
+                    mock.patch("entropy_gui.health._opener") as opener:
+                session = MetricsSession("https://127.0.0.1/metrics", ca_file=ca_file,
+                                         interval=.05, timeout=1, exact=True, allow_remote=True)
+                try:
+                    session.start()
+                    wait_until(lambda: session.snapshot()["state"] == "tls-error")
+                finally:
+                    session.stop()
+            create_context.assert_not_called()
+            opener.assert_not_called()
+
+    def test_metrics_ca_file_rejects_directory_and_device_without_io(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.assert_metrics_ca_rejected(directory)
+        if os.name == "posix":
+            self.assert_metrics_ca_rejected(os.devnull)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO paths require Unix")
+    def test_metrics_ca_fifo_is_rejected_promptly_without_io(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fifo = Path(directory) / "metrics-ca.fifo"
+            os.mkfifo(fifo)
+            elapsed = self.assert_metrics_ca_rejected(fifo)
+        self.assertLess(elapsed, 1.5)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "nonblocking FIFO opens require Unix")
+    def test_metrics_ca_fifo_swap_is_rejected_after_nonblocking_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            regular = Path(directory) / "regular.pem"
+            regular.write_bytes(b"certificate")
+            regular_stat = os.stat(regular)
+            fifo = Path(directory) / "metrics-ca.fifo"
+            os.mkfifo(fifo)
+            with mock.patch("entropy_gui.health.os.stat", return_value=regular_stat):
+                elapsed = self.assert_metrics_ca_rejected(fifo)
+        self.assertLess(elapsed, 1.5)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "symbolic links are unavailable")
+    def test_metrics_ca_allows_a_symlink_to_a_regular_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "metrics-ca.pem"
+            target.write_text("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n")
+            link = Path(directory) / "metrics-ca-link.pem"
+            try:
+                link.symlink_to(target)
+            except OSError as error:
+                self.skipTest(f"symbolic links are unavailable: {error}")
+            context = mock.Mock()
+            with mock.patch("entropy_gui.health._tls_context", return_value=context):
+                actual = health_module._metrics_tls_context("https://127.0.0.1/metrics", link)
+            self.assertIs(actual, context)
+            context.load_verify_locations.assert_called_once_with(cadata=target.read_text())
+
+    def test_stop_joins_ordinary_workers_and_session_can_restart(self):
+        with Fixture() as fixture:
+            session = MetricsSession(fixture.url, interval=.05, timeout=1)
+            self.addCleanup(session.stop)
+            for _cycle in range(2):
+                session.start()
+                wait_until(lambda: session.snapshot()["state"] == "ready")
+                session.stop()
+                self.assertFalse(session._thread.is_alive())
+                self.assertFalse(session.snapshot()["running"])
+                self.assertEqual(session.snapshot()["state"], "disconnected")
+
+    def test_uncancellable_resolver_keeps_restart_blocked_but_not_shutdown(self):
+        entered = threading.Event()
+        release = threading.Event()
+        original = socket.getaddrinfo
+
+        def delayed_resolution(*args, **kwargs):
+            entered.set()
+            release.wait(3)
+            return original(*args, **kwargs)
+
+        with Fixture() as fixture, mock.patch("entropy_gui.health.socket.getaddrinfo",
+                                               side_effect=delayed_resolution):
+            session = MetricsSession(fixture.url, interval=.05, timeout=1)
+            try:
+                session.start()
+                self.assertTrue(entered.wait(1))
+                began = time.monotonic()
+                session.stop()
+                self.assertLess(time.monotonic() - began, .8)
+                self.assertTrue(session.snapshot()["stopping"])
+                with self.assertRaisesRegex(RuntimeError, "still running or stopping"):
+                    session.start()
+                release.set()
+                wait_until(lambda: not session.snapshot()["stopping"])
+                session.start()
+                wait_until(lambda: session.snapshot()["state"] == "ready")
+            finally:
+                release.set()
+                session.stop()
+
+    def test_worker_reuses_context_until_an_explicit_restart(self):
+        with Fixture() as fixture:
+            session = MetricsSession(fixture.url, interval=.05, timeout=1)
+            original = health_module._tls_context
+            with mock.patch("entropy_gui.health._tls_context", wraps=original) as build:
+                try:
+                    session.start()
+                    wait_until(lambda: len(fixture.request_times) >= 2)
+                    self.assertEqual(build.call_count, 1)
+                    session.stop()
+                    self.assertFalse(session._thread.is_alive())
+                    session.start()
+                    wait_until(lambda: session.snapshot()["state"] == "ready")
+                    self.assertEqual(build.call_count, 2)
+                finally:
+                    session.stop()
+
+    def test_consecutive_error_backoff_resets_after_a_success(self):
+        with Fixture() as fixture, \
+                mock.patch("entropy_gui.health.random.uniform", return_value=1.0), \
+                mock.patch("entropy_gui.health._poll_delay", wraps=_poll_delay) as delays:
+            fixture.mode = "invalid"
+            session = MetricsSession(fixture.url, interval=.05, timeout=1)
+            self.addCleanup(session.stop)
+            session.start()
+            wait_until(lambda: fixture.request_modes.count("invalid") >= 2)
+            wait_until(lambda: len(delays.call_args_list) >= 2)
+            self.assertEqual([call.args[1] for call in delays.call_args_list[:2]], [1, 2])
+
+            fixture.mode = "ready"
+            wait_until(lambda: session.snapshot()["state"] == "ready")
+            wait_until(lambda: any(call.args[1] == 0 for call in delays.call_args_list))
+            reset_at = len(delays.call_args_list)
+
+            fixture.mode = "invalid"
+            wait_until(lambda: session.snapshot()["state"] == "invalid")
+            wait_until(lambda: any(call.args[1] > 0 for call in delays.call_args_list[reset_at:]))
+            first_failure = next(call.args[1] for call in delays.call_args_list[reset_at:]
+                                 if call.args[1] > 0)
+            self.assertEqual(first_failure, 1)
 
 
 if __name__ == "__main__":

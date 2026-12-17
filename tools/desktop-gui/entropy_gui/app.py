@@ -39,6 +39,7 @@ LABELS = {
     "reseed_bytes": "Reseed bytes", "reseed_failure_policy": "Reseed failure policy",
     "source_timeout": "Source read timeout", "max_bytes": "Maximum sample bytes",
     "mode": "Transport", "endpoint": "Endpoint", "server_metrics_url": "Server Prometheus endpoint",
+    "server_metrics_ca_configured": "Private metrics CA configured",
     "refresh": "Request interval",
     "payload_bytes": "Bytes per response", "analysis_bytes": "Analysis prefix bytes",
     "analysis_interval": "Analysis interval", "display_interval": "Terminal display interval",
@@ -122,6 +123,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.health_labels = {}
         self.health_ca = health_ca
         self.metrics_session = None
+        self._pending_metrics_target = None
         self.metrics_url = None
         self.metrics_summary_label = None
         self.metrics_grid = None
@@ -558,7 +560,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.metrics_expander = Gtk.Expander(label=self._metrics_heading(), expanded=False)
         self.metrics_expander.set_tooltip_text(
             "Every labeled series returned by the selected canonical /metrics endpoint is plotted separately. "
-            "Polling is bounded to once every five seconds."
+            "Healthy polling uses a jittered nominal five-second cadence."
         )
         self.metrics_expander.set_child(metrics_body)
         parent.append(self.metrics_expander)
@@ -709,9 +711,34 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if hasattr(self, "metrics_expander"):
             self.metrics_expander.set_label(self._metrics_heading())
 
-    def _set_metrics_target(self, url, message=None, *, exact=False, allow_remote=False):
+    def _set_metrics_target(self, url, message=None, *, exact=False, allow_remote=False, ca_file=None):
+        request = (url, message, exact, allow_remote, ca_file)
+        if self._closing:
+            self._pending_metrics_target = None
+            return
+        if self._pending_metrics_target is not None:
+            # A cancelled DNS lookup can outlive MetricsSession.stop(). Keep
+            # its session reachable and replace only the queued destination;
+            # _tick_metrics owns the eventual handoff once that worker exits.
+            self._pending_metrics_target = request
+            self.metrics_summary_label.set_text(
+                "Previous metrics lookup is still stopping; the latest target is queued."
+            )
+            return
         if self.metrics_session is not None:
-            self.metrics_session.stop()
+            state = self.metrics_session.snapshot()
+            if not state.get("stopping", False):
+                self.metrics_session.stop()
+                state = self.metrics_session.snapshot()
+            if state["running"] or state.get("stopping", False):
+                self._pending_metrics_target = request
+                self.metrics_url = None
+                self._metrics_revision = -1
+                self._clear_metric_rows()
+                self.metrics_summary_label.set_text(
+                    "Previous metrics lookup is still stopping; the latest target is queued."
+                )
+                return
         self.metrics_session = None
         self.metrics_url = None
         self._metrics_revision = -1
@@ -719,7 +746,9 @@ class DesktopWindow(Gtk.ApplicationWindow):
         target = url if exact else self._local_metrics_target(url)
         if target:
             try:
-                metrics_ca = self.health_ca if urlsplit(target).scheme == "https" else None
+                metrics_ca = None
+                if urlsplit(target).scheme == "https":
+                    metrics_ca = ca_file if self.role == "client" else self.health_ca
                 session = MetricsSession(target, ca_file=metrics_ca, interval=5.0, timeout=2.0,
                                          exact=exact, allow_remote=allow_remote)
                 session.start()
@@ -749,6 +778,17 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if self.metrics_session is None:
             return
         state = self.metrics_session.snapshot()
+        if self._pending_metrics_target is not None:
+            if self._closing:
+                self._pending_metrics_target = None
+                return
+            if state["running"] or state.get("stopping", False):
+                return
+            url, message, exact, allow_remote, ca_file = self._pending_metrics_target
+            self._pending_metrics_target = None
+            self.metrics_session = None
+            self._set_metrics_target(url, message, exact=exact, allow_remote=allow_remote, ca_file=ca_file)
+            return
         revision = (state["revision"], state["state"], state.get("checked_at"))
         if revision != self._metrics_revision:
             self._metrics_revision = revision
@@ -989,7 +1029,11 @@ class DesktopWindow(Gtk.ApplicationWindow):
                       ("Network configuration", ("http_address", "private_http_address", "https_address", "trusted_hosts",
                                                   "public_max_connections", "private_max_connections", "debug_max_connections"))]
         else:
-            groups = [("Connection & sampling", ("mode", "endpoint", "server_metrics_url", "payload_bytes", "refresh", "analysis_bytes", "analysis_interval", "shannon_threshold_bits_per_byte"))]
+            groups = [("Connection & sampling", (
+                "mode", "endpoint", "server_metrics_url", "server_metrics_ca_configured",
+                "payload_bytes", "refresh", "analysis_bytes", "analysis_interval",
+                "shannon_threshold_bits_per_byte",
+            ))]
             if not self.model.snapshot()["sample"]:
                 self.stat_labels["threshold"].set_text(f"{settings.get('shannon_threshold_bits_per_byte', 0):.6f}")
             mode = settings.get("waterfall_mode", "byte")
@@ -1021,6 +1065,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if self.session and self.session.snapshot()["running"]:
             return
         metrics_url = self.descriptor.get("settings", {}).get("server_metrics_url", "")
+        metrics_ca = initial_values("client", self.arguments, self.descriptor)["metrics-ca-file"] or None
         try:
             self.session = ClientSession(self.binary, self.arguments, self.model,
                                          report_performance="report_performance" in self.descriptor["features"],
@@ -1031,7 +1076,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.status_label.set_text("Client could not start: " + str(error))
             return
         if metrics_url:
-            self._set_metrics_target(metrics_url, exact=True, allow_remote=True)
+            self._set_metrics_target(metrics_url, exact=True, allow_remote=True, ca_file=metrics_ca)
         else:
             self._set_metrics_target(
                 None,
@@ -1292,6 +1337,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
 
     def _on_close(self, _window):
         self._closing = True
+        self._pending_metrics_target = None
         self._update_web_application()
         if self.health_session:
             self.health_session.stop()
@@ -1352,6 +1398,7 @@ class DesktopApplication(Gtk.Application):
         if window is None:
             return
         window._closing = True
+        window._pending_metrics_target = None
         try:
             if window.health_session:
                 window.health_session.stop()

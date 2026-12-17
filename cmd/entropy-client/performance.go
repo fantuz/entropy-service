@@ -132,7 +132,7 @@ func serverMetricsText(snapshot servermetrics.Snapshot) string {
 		if snapshot.Ready != nil {
 			ready := "degraded"
 			if *snapshot.Ready == 1 {
-				ready = "ready"
+				ready = servermetrics.StateReady
 			}
 
 			detail += "; rng " + ready

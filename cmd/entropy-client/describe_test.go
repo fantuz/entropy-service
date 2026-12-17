@@ -34,14 +34,15 @@ func TestClientDescriptionRedactsAndLabelsRequestedOptions(t *testing.T) {
 
 			cfg := experimentConfig(mode, endpoint, "/private/report-path")
 			cfg.OutputPath = "/private/output-path"
-			cfg.ServerMetricsURL = "http://127.0.0.1:6061/metrics"
+			cfg.ServerMetricsURL = "https://127.0.0.1:6061/metrics"
+			cfg.ServerMetricsCAFile = "/private/metrics-ca-name.pem"
 
 			var out bytes.Buffer
 			if err := writeClientDescription(&out, cfg, endpoint); err != nil {
 				t.Fatal(err)
 			}
 
-			for _, private := range []string{"person", password, "hidden", "private", "token", "output-path", "report-path"} {
+			for _, private := range []string{"person", password, "hidden", "private", "token", "output-path", "report-path", "metrics-ca-name"} {
 				if strings.Contains(out.String(), private) {
 					t.Fatalf("description disclosed %q", private)
 				}
@@ -54,7 +55,7 @@ func TestClientDescriptionRedactsAndLabelsRequestedOptions(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if got.SchemaVersion != 1 || got.Type != "configuration" || got.Role != "client" || got.Live || !got.Features["https"] || !got.Features["output"] || got.Settings.OutputKind != "file" || got.Settings.ServerMetricsURL != cfg.ServerMetricsURL {
+			if got.SchemaVersion != 1 || got.Type != "configuration" || got.Role != "client" || got.Live || !got.Features["https"] || !got.Features["output"] || got.Settings.OutputKind != "file" || got.Settings.ServerMetricsURL != cfg.ServerMetricsURL || !got.Settings.ServerMetricsCAConfigured {
 				t.Fatalf("incorrect configured-only description: %+v", got)
 			}
 

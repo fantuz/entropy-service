@@ -107,11 +107,15 @@ class StartupOptionsTests(unittest.TestCase):
 
     def test_optional_client_metrics_endpoint_round_trips_without_inference(self):
         endpoint = "https://metrics.example.test/entropy/metrics"
-        description = {"settings": {"server_metrics_url": endpoint}}
+        ca_file = "C:/Private trust/metrics root.pem"
+        description = {"settings": {"server_metrics_url": endpoint,
+                                    "server_metrics_ca_configured": True}}
         self.assertEqual(initial_values("client", [], description)["metrics-url"], endpoint)
+        self.assertEqual(initial_values("client", [], description)["metrics-ca-file"], "")
         self.assertEqual(initial_values("client", ["-metrics-url="], description)["metrics-url"], "")
-        self.assertEqual(edited_arguments("client", [], {"metrics-url": endpoint}),
-                         ["-metrics-url=" + endpoint])
+        arguments = edited_arguments("client", [], {"metrics-url": endpoint, "metrics-ca-file": ca_file})
+        self.assertEqual(arguments, ["-metrics-url=" + endpoint, "-metrics-ca-file=" + ca_file])
+        self.assertEqual(initial_values("client", arguments, description)["metrics-ca-file"], ca_file)
         self.assertEqual(initial_values("client", ["-url=http://127.0.0.1:8080/v1/data/random"])["metrics-url"], "")
 
     def test_explicit_experimental_cpu_backend_is_preserved(self):
@@ -130,7 +134,7 @@ class StartupOptionsTests(unittest.TestCase):
     def test_field_allowlists_and_immutable_metadata(self):
         client = fields_for("client")
         self.assertEqual(len({field.name for field in client}), len(client))
-        self.assertTrue({"mode", "url", "wsurl", "metrics-url", "slice", "shannon-threshold"} <=
+        self.assertTrue({"mode", "url", "wsurl", "metrics-url", "metrics-ca-file", "slice", "shannon-threshold"} <=
                         {field.name for field in client})
         self.assertTrue({"device", "drbg", "cert-file", "key-file", "on-reseed-failure", "private-http",
                          "trusted-hosts", "enable-lab", "public-max-connections", "private-max-connections",
