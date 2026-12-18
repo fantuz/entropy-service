@@ -29,3 +29,10 @@
 ## Reviewer notes
 
 <!-- Areas needing careful review, compatibility concerns, follow-up work. -->
+
+## Source and readiness evidence
+
+Identify the source class and failure policy. Record readiness, stream behavior,
+resource recovery and remaining qualification limits. Share sanitized counts only.
+
+- [ ] I compared the applicable [engineering practices](https://github.com/fantuz/entropy-service/blob/main/docs/development-practices.md) with the change and recorded evidence, exceptions and remaining risks for the current revision.

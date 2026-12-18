@@ -1,5 +1,9 @@
 # Contributing to Entropy Service
 
+Start with the [engineering agreement](docs/development-practices.md) for seed
+lifecycle, failure policy and bounded byte delivery. Coding agents also read
+[AGENTS.md](AGENTS.md).
+
 Thanks for considering improvements. Contributions in Go, browser UX, documentation, reproducible benchmarks and tests are welcome. Please keep changes focused and preserve the distinction between demonstrated behavior and unverified cryptographic claims.
 
 ## Environment
