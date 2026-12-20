@@ -432,29 +432,38 @@ def server_configuration(context, application_type, binary):
         }
         window._show_metrics(metric_state)
         assert tuple(window.metric_rows) == ("rng_bytes_generated_total", "rng_ready")
+        # A series name can be shortened in the middle; its tooltip keeps all of it.
+        assert window.metrics_grid.get_child_at(0, 1).get_tooltip_text() == \
+            "rng_bytes_generated_total\ncounter · Generated"
         window._show_metrics({**metric_state, "checked_at": metrics_checked_at + 1,
                               "series": ({"id": "rng_bytes_generated_total", "raw": "2", "value": 2.0,
                                           "type": "counter", "help": "Generated"},
                                          metric_state["series"][0])})
         assert tuple(window.metric_history["rng_bytes_generated_total"]) == (2.0,), "counter reset retained old epoch"
 
+        import cairo
+
         class FinitePlotContext:
-            def set_source_rgba(self, *_args):
-                pass
-            def rectangle(self, *_args):
-                pass
-            def fill(self):
-                pass
-            def set_line_width(self, *_args):
-                pass
-            def move_to(self, x, y):
-                assert math.isfinite(x) and math.isfinite(y)
-            line_to = move_to
-            def stroke(self):
-                pass
+            """Real Cairo drawing that also rejects any non-finite plot coordinate."""
+            def __init__(self):
+                self._context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, 320, 32))
+                self.points = 0
+
+            def __getattr__(self, name):
+                method = getattr(self._context, name)
+                if name not in ("move_to", "line_to", "arc"):
+                    return method
+
+                def checked(*arguments):
+                    assert all(math.isfinite(value) for value in arguments), (name, arguments)
+                    self.points += 1
+                    return method(*arguments)
+                return checked
         window.metric_history["rng_ready"].clear()
         window.metric_history["rng_ready"].extend((-1e308, 1e308))
-        window._draw_metric_history(FinitePlotContext(), 320, 32, "rng_ready")
+        plot = FinitePlotContext()
+        window._draw_metric_history(plot, 320, 32, "rng_ready")
+        assert plot.points >= 4, "The extreme-value history was not plotted"
         window._show_metrics({"state": "unavailable", "checked_at": metrics_checked_at + 2,
                               "series": (), "error": "offline"})
         assert not window.metric_rows and "unavailable" in window.metrics_summary_label.get_text().lower()
@@ -855,6 +864,10 @@ def live_server_health(context, application_type, binary, port, artifacts):
             assert degraded["health"]["generation_allowed"] is False
             assert window.health_labels["reseed_failures_total"].get_text() == "2"
             assert not window.health_labels["state"].has_css_class("status-ok")
+            # Reachable but not ready is a caution; a lost listener is a failure.
+            assert window.health_labels["state"].has_css_class("status-degraded")
+            assert not window.health_labels["state"].has_css_class("status-warn")
+            degraded_screenshot = capture_window(context, window, artifacts / "server-health-degraded.png")
             fixture.mode = "drop"
             wait_for(context, lambda: window.health_labels["state"].get_text() == "UNAVAILABLE", "connection loss clears fresh health")
             assert not window.health_session.snapshot()["fresh"]
@@ -862,6 +875,8 @@ def live_server_health(context, application_type, binary, port, artifacts):
             for key in ("rng_source", "rng_drbg", "reseed_age_ms", "generation_allowed"):
                 assert window.health_labels[key].get_text() == "—", key
             assert not window.health_labels["state"].has_css_class("status-ok")
+            assert window.health_labels["state"].has_css_class("status-warn")
+            assert not window.health_labels["state"].has_css_class("status-degraded")
             fixture.mode = "healthy"
             wait_for(context, lambda: window.health_labels["state"].get_text() == "READY", "live health recovery")
             assert window.health_labels["state"].has_css_class("status-ok")
@@ -871,7 +886,8 @@ def live_server_health(context, application_type, binary, port, artifacts):
             window.health_disconnect_button.emit("clicked")
             assert time.monotonic() - began < .5, "Disconnect blocked the GTK thread"
             assert window.health_labels["state"].get_text() == "DISCONNECTED"
-            assert not window.health_labels["state"].has_css_class("status-ok")
+            assert not any(window.health_labels["state"].has_css_class(name)
+                           for name in ("status-ok", "status-degraded", "status-warn")), "A neutral pill kept a state color"
             fixture.mode = "healthy"
             fixture.release.set()
             wait_for(context, lambda: window.health_connect_button.get_sensitive(), "stopped health request drained")
@@ -887,7 +903,7 @@ def live_server_health(context, application_type, binary, port, artifacts):
         return {"real_server_ready": True, "reseed_degraded": True,
                 "listener_loss_clears_health": True, "recovery": True,
                 "inflight_disconnect_ignores_late_reply": True, "health_close_cleanup": True,
-                "screenshot": screenshot}
+                "state_pill_colors": True, "screenshot": screenshot, "degraded_screenshot": degraded_screenshot}
     finally:
         if window.get_visible():
             close_window(context, window)
@@ -932,6 +948,8 @@ def client_waterfall(context, application_type, gdk, binary, port, artifacts):
         assert re.fullmatch(r"[0-8]\.\d{6}", window.stat_labels["shannon"].get_text())
         assert window.stat_labels["threshold"].get_text() == "8.000000"
         assert window.stat_labels["assessment"].has_css_class("status-warn")
+        assert window._shown_assessment == "WARN"
+        assert not window.status_label.has_css_class("status-warn"), "Receiving is not an error"
         assert float(window.stat_labels["throughput"].get_text()) > 0
         assert window._surface.get_width() <= 256 and window._surface.get_height() <= 128
         assert len(set(bytes(window._pixels)[offset:offset + 3] for offset in range(0, len(window._pixels), 4))) > 16
@@ -1280,6 +1298,10 @@ def main():
     if not Gtk.init_check() or Gdk.Display.get_default() is None:
         parser.error("no GTK display; use a macOS/Windows desktop session or xvfb-run -a on Linux")
     args.artifacts.mkdir(parents=True, exist_ok=True)
+    # Keep a developer's saved appearance out of the suite, and the suite's
+    # choices out of the developer's account.
+    config = tempfile.TemporaryDirectory(prefix="entropy-gui-config-")
+    os.environ["ENTROPY_GUI_CONFIG_DIR"] = config.name
     context = GLib.MainContext.default()
     callback_errors = []
     old_hook = sys.excepthook
@@ -1306,6 +1328,10 @@ def main():
             result["local_server_discovery"] = local_server_discovery(context, DesktopApplication, args.server.resolve())
             print("Native GTK: inspection_close", flush=True)
             result["inspection_close"] = close_during_inspection(context, DesktopApplication)
+            from test_desktop_gui_appearance_gtk import appearance_and_cues
+            print("Native GTK: appearance", flush=True)
+            result["appearance"] = appearance_and_cues(context, DesktopApplication, args.server.resolve(),
+                                                       args.client.resolve(), args.artifacts)
             with entropy_server(args.server.resolve(), args.artifacts / "fixture-server.log") as port:
                 from test_desktop_gui_controls_gtk import controls_and_owned_server
                 print("Native GTK: controls", flush=True)
@@ -1323,6 +1349,8 @@ def main():
                     result["fullscreen_outcomes"] = fullscreen_outcomes(context, DesktopApplication, Gdk, args.client.resolve(), port)
     finally:
         sys.excepthook = old_hook
+        os.environ.pop("ENTROPY_GUI_CONFIG_DIR", None)
+        config.cleanup()
     assert not callback_errors, callback_errors
     result["passed"] = True
     (args.artifacts / "results.json").write_text(json.dumps(result, indent=2) + "\n")

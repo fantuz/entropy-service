@@ -21,6 +21,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
+from . import appearance
 from .model import StreamModel, client_failure_text, performance_text, received_throughput, safe_text
 from .process import ClientSession, describe
 from .health import LOCAL_HEALTH_URLS, HealthSession, MetricsSession, is_loopback_url, listener_health_url
@@ -62,20 +63,9 @@ LABELS = {
     "waterfall_rows": "Terminal history rows (0 = automatic)", "color": "Terminal color policy",
     "layout": "Terminal layout",
 }
-CSS = b"""
-.gui-content { padding: 20px; }
-.gui-title { font-size: 20px; font-weight: bold; }
-.gui-subtitle { opacity: 0.75; }
-.gui-card { padding: 14px; border-radius: 10px; background: alpha(@theme_fg_color, 0.045); }
-.gui-heading { font-weight: bold; margin-bottom: 8px; }
-.gui-number { font-family: monospace; font-size: 20px; font-weight: bold; }
-.gui-status { padding: 4px 0; }
-.gui-web-actions { padding: 4px 8px; border-radius: 8px; background: alpha(@theme_fg_color, 0.045); }
-.gui-workspace > separator { min-height: 10px; background: alpha(@theme_fg_color, 0.12); border-radius: 4px; }
-.gui-workspace > separator:hover, .gui-workspace > separator:focus { background: alpha(@theme_fg_color, 0.3); }
-.status-ok { color: #238636; }
-.status-warn { color: #da3633; }
-"""
+STATUS_CLASSES = ("status-ok", "status-degraded", "status-warn")
+APPEARANCE_HELP = ("System follows the GTK theme preference. GTK on Windows and macOS may not read "
+                   "the operating system's setting; choose Light or Dark there.")
 
 
 def label(text, css=None):
@@ -83,6 +73,29 @@ def label(text, css=None):
     if css:
         widget.add_css_class(css)
     return widget
+
+
+def set_status_class(widget, name=None):
+    """Give a state label exactly one of the status colors, or none."""
+    for css in STATUS_CLASSES:
+        if css != name:
+            widget.remove_css_class(css)
+    if name:
+        widget.add_css_class(name)
+
+
+def themed_icon_available(name):
+    """True only if the icon theme can really supply this icon.
+
+    A theme can list a symbolic SVG that this GTK runtime cannot load, for
+    example without the SVG image loader. GTK then substitutes its
+    broken-image glyph, which has_icon() alone does not reveal.
+    """
+    icons = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+    if not icons.has_icon(name):
+        return False
+    found = icons.lookup_icon(name, None, 16, 1, Gtk.TextDirection.NONE, 0)
+    return found.get_icon_name() == name
 
 
 def byte_hue(value):
@@ -103,9 +116,19 @@ def launch_web_application(target):
 
 
 class DesktopWindow(Gtk.ApplicationWindow):
-    def __init__(self, application, role, binary, arguments, health_url=None, health_ca=None):
+    def __init__(self, application, role, binary, arguments, health_url=None, health_ca=None, theme=None):
         super().__init__(application=application)
         self.role, self.binary, self.arguments = role, binary, initial_arguments(role, arguments)
+        self.css_errors = []
+        self.appearance_status = ""
+        self.system_dark = self.system_is_dark()
+        self.original_prefer_dark = self.prefers_dark_theme()
+        self.css_provider = Gtk.CssProvider()
+        self.css_provider.connect("parsing-error", self._css_error)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css_provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        # --theme applies to this run only; the saved choice is left untouched.
+        self.apply_appearance(appearance.normalize(theme) or appearance.load_mode())
         self.model = StreamModel(history_limit=HISTORY_ROWS)
         self.session = None
         self.descriptor = None
@@ -119,6 +142,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.client_log_expander = None
         self._client_log_text = ""
         self.stat_labels = {}
+        self.stat_cards = {}
+        self._shown_assessment = None
         self.health_session = None
         self.health_labels = {}
         self.health_ca = health_ca
@@ -161,9 +186,15 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.connect("close-request", self._on_close)
 
         self.header = Gtk.HeaderBar()
-        title = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        title.append(label(f"Entropy {role.title()}", "gui-heading"))
-        title.append(label(f"{ {'win32': 'Windows', 'darwin': 'macOS'}.get(sys.platform, 'Linux') } desktop interface", "gui-subtitle"))
+        title = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        for text, css in ((f"Entropy {role.title()}", "gui-window-title"),
+                          (f"{ {'win32': 'Windows', 'darwin': 'macOS'}.get(sys.platform, 'Linux') } desktop interface", "gui-subtitle")):
+            line = label(text, css)
+            # A centered title keeps both lines together at every header height.
+            line.set_xalign(.5)
+            line.set_wrap(False)
+            line.set_ellipsize(Pango.EllipsizeMode.END)
+            title.append(line)
         self.header.set_title_widget(title)
         self.set_titlebar(self.header)
         self.start_button = Gtk.Button(label="Start", sensitive=False)
@@ -179,8 +210,16 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.options_button.connect("clicked", lambda _button: self.open_options())
         self.header.pack_end(self.options_button)
         if role == "client":
-            fullscreen = Gtk.Button(icon_name="view-fullscreen-symbolic", tooltip_text="Fullscreen waterfall (F11)")
+            # A runtime that cannot supply this themed icon would otherwise show
+            # a broken-image glyph; a word is always readable.
+            if themed_icon_available("view-fullscreen-symbolic"):
+                fullscreen = Gtk.Button(icon_name="view-fullscreen-symbolic")
+            else:
+                fullscreen = Gtk.Button(label="Fullscreen")
+            fullscreen.set_tooltip_text("Fullscreen waterfall (F11)")
+            fullscreen.update_property([Gtk.AccessibleProperty.LABEL], ["Fullscreen waterfall"])
             fullscreen.connect("clicked", lambda _button: self.set_fullscreen(not self._fullscreen))
+            self.fullscreen_button = fullscreen
             self.header.pack_end(fullscreen)
         keys = Gtk.EventControllerKey()
         # Fullscreen Escape must run before a focused divider's own cancel
@@ -216,15 +255,26 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.middle_pane = self._pane_scroller(startup_box)
             self.bottom_pane = self._pane_scroller(self.server_log_expander)
         else:
-            stats = Gtk.Grid(column_spacing=24, row_spacing=4)
-            for column, (key, heading, initial) in enumerate((
+            stats = Gtk.Box(spacing=10, homogeneous=True)
+            for key, heading, initial in (
                     ("shannon", "Shannon · bits/byte", "—"), ("threshold", "Threshold", "—"),
-                    ("assessment", "Status", "WAIT"), ("throughput", "Avg received · MiB/s", "—"))):
-                stats.attach(label(heading, "gui-subtitle"), column, 0, 1, 1)
+                    ("assessment", "Status", "WAIT"), ("throughput", "Avg received · MiB/s", "—")):
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                card.add_css_class("gui-card")
+                card.add_css_class("metric-card")
+                caption = label(heading, "gui-caption")
+                caption.set_wrap(False)
+                caption.set_ellipsize(Pango.EllipsizeMode.END)
+                caption.set_tooltip_text(heading)
+                card.append(caption)
                 value = label(initial, "gui-number")
                 value.set_hexpand(True)
-                stats.attach(value, column, 1, 1, 1)
+                value.set_wrap(False)
+                value.set_ellipsize(Pango.EllipsizeMode.END)
+                card.append(value)
+                stats.append(card)
                 self.stat_labels[key] = value
+                self.stat_cards[key] = card
             body.append(stats)
             self.performance_label = label("Server capabilities and performance appear after Start", "gui-subtitle")
             self.performance_label.set_selectable(True)
@@ -242,6 +292,10 @@ class DesktopWindow(Gtk.ApplicationWindow):
             overlay = Gtk.Overlay(hexpand=True, vexpand=True)
             overlay.set_child(self.drawing_area)
             self.placeholder = Gtk.Label(label="Start the client to view analysed sample prefixes")
+            # The plot keeps its own background; theme text colors would vanish on it.
+            self.placeholder.add_css_class("gui-waterfall-placeholder")
+            self.placeholder.set_wrap(True)
+            self.placeholder.set_justify(Gtk.Justification.CENTER)
             self.placeholder.set_can_target(False)
             overlay.add_overlay(self.placeholder)
             self.middle_pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, hexpand=True, vexpand=True)
@@ -251,7 +305,11 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.palette_dropdown = Gtk.DropDown.new_from_strings(["Byte hue", "RGB triplets", "Grayscale"])
             self.palette_dropdown.connect("notify::selected", self._select_palette)
             self.controls.append(self.palette_dropdown)
-            self.controls.append(label("Preview · 256 bytes/sample · 128 rows · F11 / Escape", "gui-subtitle"))
+            hint = label("Preview · 256 bytes/sample · 128 rows · F11 / Escape", "gui-subtitle")
+            # Without this a wrapping label takes a narrow natural width and
+            # breaks into two lines beside an empty row.
+            hint.set_hexpand(True)
+            self.controls.append(hint)
             self.middle_pane.append(self.controls)
             self.settings_expander = Gtk.Expander(label="Startup options · read only")
             self.settings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -270,6 +328,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.client_log_view = Gtk.TextView(editable=False, monospace=True, cursor_visible=False)
             self.client_log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
             diagnostics = Gtk.ScrolledWindow()
+            diagnostics.add_css_class("gui-log")
             diagnostics.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             diagnostics.set_min_content_height(80)
             diagnostics.set_vexpand(True)
@@ -377,7 +436,111 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.web_application_note.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.web_application_note.set_width_chars(8)
         self.web_application_box.append(self.web_application_note)
+        caption = label("Appearance", "gui-subtitle")
+        caption.set_wrap(False)
+        self.web_application_box.append(caption)
+        self.appearance_choice = Gtk.DropDown.new_from_strings(
+            [appearance.LABELS[mode] for mode in appearance.MODES])
+        self.appearance_choice.set_selected(appearance.MODES.index(self.appearance_mode))
+        self.appearance_choice.set_valign(Gtk.Align.CENTER)
+        self.appearance_choice.update_property([Gtk.AccessibleProperty.LABEL], ["Appearance"])
+        self.appearance_choice.set_tooltip_text(APPEARANCE_HELP)
+        self.appearance_choice.connect("notify::selected", self._appearance_selected)
+        self.web_application_box.append(self.appearance_choice)
         body.append(self.web_application_box)
+
+    @staticmethod
+    def prefers_dark_theme():
+        settings = Gtk.Settings.get_default()
+        try:
+            return bool(settings.get_property("gtk-application-prefer-dark-theme"))
+        except (AttributeError, TypeError):
+            return False
+
+    @classmethod
+    def system_is_dark(cls):
+        """Read GTK's own preference; newer GTK reports a color scheme too."""
+        settings = Gtk.Settings.get_default()
+        if settings is None:
+            return False
+        try:
+            scheme = settings.get_property("gtk-interface-color-scheme")
+            nick = str(getattr(scheme, "value_nick", scheme)).lower()
+            if "dark" in nick:
+                return True
+            if "light" in nick:
+                return False
+        except (AttributeError, TypeError, ValueError):
+            pass
+        if cls.prefers_dark_theme():
+            return True
+        try:
+            theme = (settings.get_property("gtk-theme-name") or "").lower()
+        except (AttributeError, TypeError):
+            return False
+        return theme.endswith("dark")
+
+    def _css_error(self, _provider, _section, error):
+        self.css_errors.append(error.message)
+
+    @staticmethod
+    def mark_themed(window, variant):
+        for name in ("entropy-light", "entropy-dark"):
+            window.remove_css_class(name)
+        window.add_css_class("entropy-themed")
+        window.add_css_class("entropy-" + variant)
+
+    def _set_prefer_dark(self, wanted):
+        settings = Gtk.Settings.get_default()
+        if settings is not None and self.prefers_dark_theme() != wanted:
+            try:
+                settings.set_property("gtk-application-prefer-dark-theme", wanted)
+            except TypeError:
+                pass
+
+    def apply_appearance(self, mode):
+        """Restyle this window and its Options editor; nothing is saved here."""
+        mode = appearance.normalize(mode) or appearance.DEFAULT_MODE
+        self.appearance_mode = mode
+        variant = appearance.resolve(mode, self.system_dark)
+        self.appearance_variant = variant
+        # Unstyled GTK parts such as file choosers and text cursors follow too.
+        self._set_prefer_dark(self.original_prefer_dark if mode == "system" else variant == "dark")
+        del self.css_errors[:]
+        self.css_provider.load_from_data(appearance.stylesheet(variant).encode())
+        for window in (self, getattr(self, "settings_window", None)):
+            if window is not None:
+                self.mark_themed(window, variant)
+        drawing_area = getattr(self, "drawing_area", None)
+        if drawing_area is not None:
+            drawing_area.queue_draw()
+        for row in getattr(self, "metric_rows", {}).values():
+            row["chart"].queue_draw()
+
+    def _appearance_selected(self, dropdown, _property):
+        mode = appearance.MODES[dropdown.get_selected()]
+        if mode == self.appearance_mode or self._closing:
+            return
+        self.apply_appearance(mode)
+        if appearance.save_mode(mode):
+            self.appearance_status = "Saved for this user account."
+        else:
+            self.appearance_status = "Could not save this choice; it applies to this session only."
+            self.status_label.set_text("Appearance: " + self.appearance_status)
+        self.appearance_choice.set_tooltip_text(self.appearance_status + " " + APPEARANCE_HELP)
+
+    def _pulse(self, card):
+        """Briefly highlight a card whose state changed, unless animations are off."""
+        settings = Gtk.Settings.get_default()
+        if self._closing or settings is None or not settings.get_property("gtk-enable-animations"):
+            return
+        card.add_css_class("flash")
+        GLib.timeout_add(140, self._end_pulse, card)
+
+    def _end_pulse(self, card):
+        if not self._destroyed:
+            card.remove_css_class("flash")
+        return GLib.SOURCE_REMOVE
 
     def _web_application_target(self):
         try:
@@ -421,11 +584,14 @@ class DesktopWindow(Gtk.ApplicationWindow):
 
     def _build_local_server_panel(self, body):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.process_state_label = label("Local server · not started", "gui-heading")
+        self.process_state_label = label("Local server · not started", "state-pill")
+        self.process_state_label.set_wrap(False)
+        self.process_state_label.set_halign(Gtk.Align.START)
         box.append(self.process_state_label)
         self.server_log_view = Gtk.TextView(editable=False, monospace=True, cursor_visible=False)
         self.server_log_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True)
+        scroller.add_css_class("gui-log")
         scroller.set_min_content_height(90)
         scroller.set_child(self.server_log_view)
         self.server_log_expander = Gtk.Expander(label="Local server logs", expanded=True, vexpand=True)
@@ -444,6 +610,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             except ValueError as error:
                 self.status_label.set_text("Options could not be opened: " + safe_text(str(error)))
                 return
+            self.mark_themed(self.settings_window, self.appearance_variant)
             self.settings_window.connect("close-request", self._settings_closed)
         self.settings_window.present()
         if focus_field in self.settings_window.controls:
@@ -473,9 +640,11 @@ class DesktopWindow(Gtk.ApplicationWindow):
     def _build_health_panel(self, body, health_url):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         card.add_css_class("gui-card")
-        heading = Gtk.Box(spacing=16)
+        heading = Gtk.Box(spacing=12)
         heading.append(label("Live server health", "gui-heading"))
-        state = label("DISCONNECTED", "gui-heading")
+        state = label("DISCONNECTED", "state-pill")
+        state.set_wrap(False)
+        state.set_valign(Gtk.Align.CENTER)
         heading.append(state)
         self.health_labels["state"] = state
         card.append(heading)
@@ -671,12 +840,15 @@ class DesktopWindow(Gtk.ApplicationWindow):
         fresh = state.get("fresh", False)
         heading = self.health_labels["state"]
         heading.set_text(state["state"].replace("-", " ").upper())
-        for css in ("status-ok", "status-warn"):
-            heading.remove_css_class(css)
         if fresh and state["state"] == "ready":
-            heading.add_css_class("status-ok")
+            set_status_class(heading, "status-ok")
+        elif fresh and state["state"] == "degraded":
+            # Reachable but not ready is a caution; unreachable or invalid is a failure.
+            set_status_class(heading, "status-degraded")
         elif state["state"] not in ("disconnected", "checking", "discovering"):
-            heading.add_css_class("status-warn")
+            set_status_class(heading, "status-warn")
+        else:
+            set_status_class(heading)
         listener = state.get("listener", "unknown")
         self.health_labels["listener"].set_text({"unknown": "Not checked", "reachable": "Reachable",
                                                 "unreachable": "Unreachable", "tls-unverified": "TLS not trusted"}.get(listener, "Unknown"))
@@ -809,7 +981,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
             name.set_max_width_chars(34)
             name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
             help_text = safe_text(item.get("help") or "No HELP description supplied.")
-            name.set_tooltip_text(f"{item.get('type', 'untyped')} · {help_text}")
+            # The label may be shortened in the middle; keep the full series readable.
+            name.set_tooltip_text(f"{safe_text(identifier)}\n{item.get('type', 'untyped')} · {help_text}")
             self.metrics_grid.attach(name, 0, row, 1, 1)
             value = label(safe_text(item["raw"]))
             value.add_css_class("monospace")
@@ -874,8 +1047,14 @@ class DesktopWindow(Gtk.ApplicationWindow):
         )
 
     def _draw_metric_history(self, context, width, height, identifier):
-        context.set_source_rgba(.45, .50, .55, .12)
-        context.rectangle(0, 0, width, height)
+        accent = appearance.color(self.appearance_variant, "accent")
+        context.set_source_rgb(*appearance.color(self.appearance_variant, "control"))
+        radius = min(6, width / 2, height / 2)
+        context.new_sub_path()
+        for x, y, start in ((width - radius, radius, -.5), (width - radius, height - radius, 0),
+                            (radius, height - radius, .5), (radius, radius, 1)):
+            context.arc(x, y, radius, start * math.pi, (start + .5) * math.pi)
+        context.close_path()
         context.fill()
         values = tuple(self.metric_history.get(identifier, ()))
         if not values:
@@ -884,22 +1063,37 @@ class DesktopWindow(Gtk.ApplicationWindow):
         magnitude = max(1.0, abs(low), abs(high))
         scaled_low = low / magnitude
         scaled_span = high / magnitude - scaled_low
-        margin = 3
+        margin = 4
         usable_width = max(1, width - 2 * margin)
         usable_height = max(1, height - 2 * margin)
-        context.set_source_rgba(.16, .52, .82, .95)
-        context.set_line_width(1.5)
+        points = []
         for index, value in enumerate(values):
             x = margin if len(values) == 1 else margin + index * usable_width / (len(values) - 1)
             ratio = .5 if scaled_span == 0 else (value / magnitude - scaled_low) / scaled_span
-            y = margin + (1 - min(1.0, max(0.0, ratio))) * usable_height
-            if index == 0:
-                context.move_to(x, y)
-            else:
-                context.line_to(x, y)
-        if len(values) == 1:
-            context.line_to(width - margin, height / 2)
+            points.append((x, margin + (1 - min(1.0, max(0.0, ratio))) * usable_height))
+        if len(points) == 1:
+            points.append((width - margin, points[0][1]))
+        context.set_line_join(cairo.LINE_JOIN_ROUND)
+        context.set_line_cap(cairo.LINE_CAP_ROUND)
+        context.move_to(points[0][0], height - margin)
+        for point in points:
+            context.line_to(*point)
+        context.line_to(points[-1][0], height - margin)
+        context.close_path()
+        fill = cairo.LinearGradient(0, margin, 0, height - margin)
+        fill.add_color_stop_rgba(0, *accent, .28)
+        fill.add_color_stop_rgba(1, *accent, .03)
+        context.set_source(fill)
+        context.fill()
+        context.set_source_rgba(*accent, .95)
+        context.set_line_width(1.5)
+        context.move_to(*points[0])
+        for point in points[1:]:
+            context.line_to(*point)
         context.stroke()
+        # Mark the newest sample so a flat line still shows where "now" is.
+        context.arc(*points[-1], 2.5, 0, math.tau)
+        context.fill()
 
     def _start_inspection(self, binary, arguments, editor=None):
         self._inspection_busy = True
@@ -907,6 +1101,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         serial = self._inspection_serial
         self.options_button.set_sensitive(False)
         self.start_button.set_sensitive(False)
+        set_status_class(self.status_label)
         self.status_label.set_text("Validating local startup options…")
         self._inspection_thread = threading.Thread(target=self._inspect,
             args=(binary, list(arguments), serial, editor), name="entropy-gui-inspection")
@@ -981,6 +1176,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             if key == "external_ui_locales":
                 continue  # Build metadata, not an editable startup option.
             check = Gtk.CheckButton(label=LABELS.get(key, key.replace("_", " ").capitalize()), active=enabled, sensitive=False)
+            check.add_css_class("gui-readonly")
             check.set_tooltip_text("Validated startup value. Use Options to edit the next run; live health is separate.")
             self.feature_checks[key] = check
             features.append(check)
@@ -1074,6 +1270,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.session.start()
         except (OSError, RuntimeError, ValueError) as error:
             self.session = None
+            set_status_class(self.status_label, "status-warn")
             self.status_label.set_text("Client could not start: " + str(error))
             return
         if metrics_url:
@@ -1091,13 +1288,14 @@ class DesktopWindow(Gtk.ApplicationWindow):
         for key in ("shannon", "throughput"):
             self.stat_labels[key].set_text("—")
         self.stat_labels["assessment"].set_text("WAIT")
-        self.stat_labels["assessment"].remove_css_class("status-ok")
-        self.stat_labels["assessment"].remove_css_class("status-warn")
+        set_status_class(self.stat_labels["assessment"])
+        self._shown_assessment = None
         self.placeholder.set_visible(True)
         self.drawing_area.queue_draw()
         self.start_button.set_sensitive(False)
         self.stop_button.set_sensitive(True)
         self.options_button.set_sensitive(False)
+        set_status_class(self.status_label)
         self.status_label.set_text("Connecting · waiting for the first analysed sample…")
 
     def start_server(self):
@@ -1110,6 +1308,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.session.start()
         except (OSError, RuntimeError, ValueError) as error:
             self.session = None
+            set_status_class(self.status_label, "status-warn")
             self.status_label.set_text("Server could not start: " + safe_text(str(error)))
             return
         self._revision = -1
@@ -1117,6 +1316,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.stop_button.set_sensitive(True)
         self.options_button.set_sensitive(False)
         self.process_state_label.set_text("Local server · starting")
+        set_status_class(self.process_state_label, "status-degraded")
+        set_status_class(self.status_label)
         self.status_label.set_text("Starting the owned local server. Connect checks the selected endpoint independently.")
         if self._automatic_health:
             url = listener_health_url(self.descriptor, self.descriptor["features"].get("https", False),
@@ -1189,9 +1390,12 @@ class DesktopWindow(Gtk.ApplicationWindow):
                 self.stat_labels["shannon"].set_text(f"{sample['shannon_bits_per_byte']:.6f}")
                 assessment = sample["shannon_assessment"]
                 self.stat_labels["assessment"].set_text(assessment)
-                for name in ("status-ok", "status-warn"):
-                    self.stat_labels["assessment"].remove_css_class(name)
-                self.stat_labels["assessment"].add_css_class("status-ok" if assessment == "OK" else "status-warn")
+                set_status_class(self.stat_labels["assessment"], "status-ok" if assessment == "OK" else "status-warn")
+                if assessment != self._shown_assessment:
+                    # The first verdict and every later change are worth a glance;
+                    # per-sample Shannon digits are not and never flash.
+                    self._shown_assessment = assessment
+                    self._pulse(self.stat_cards["assessment"])
             rate = received_throughput(state)
             self.stat_labels["throughput"].set_text("—" if rate is None else f"{rate:.3f}")
             if state["rows"] != self._rows:
@@ -1200,6 +1404,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
                 self._make_surface()
                 self.drawing_area.queue_draw()
         if not self._stopping:
+            # An error must not read like ordinary progress text.
+            set_status_class(self.status_label, "status-warn" if state["error"] else None)
             if state["error"]:
                 message = "Client error: " + client_failure_text(state["error"], state["stderr"])
                 self.status_label.set_text(message)
@@ -1228,13 +1434,16 @@ class DesktopWindow(Gtk.ApplicationWindow):
             self.server_log_view.get_buffer().set_text(state["logs"])
             if state["running"]:
                 self.process_state_label.set_text("Local server · running")
+                set_status_class(self.process_state_label, "status-ok")
                 if not self._stopping:
                     self.status_label.set_text("Owned local server is running.")
             else:
                 self.process_state_label.set_text(f"Local server · stopped (exit {state['returncode']})")
+                set_status_class(self.process_state_label, "status-warn" if state["error"] else None)
                 if state["error"]:
                     self.server_log_expander.set_expanded(True)
                 if not self._stopping:
+                    set_status_class(self.status_label, "status-warn" if state["error"] else None)
                     self.status_label.set_text("Server error: " + state["error"] if state["error"] else "Owned server stopped.")
 
     def _select_palette(self, dropdown, _property):
@@ -1263,7 +1472,8 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._surface = cairo.ImageSurface.create_for_data(pixels, cairo.FORMAT_RGB24, columns, len(self._rows), columns * 4)
 
     def _draw_waterfall(self, _area, context, width, height):
-        context.set_source_rgb(.035, .045, .055)
+        # Rows that have not arrived yet show the palette's plot background.
+        context.set_source_rgb(*appearance.color(self.appearance_variant, "plot"))
         context.paint()
         if self._surface:
             context.save()
@@ -1368,24 +1578,27 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if self._tick_id:
             GLib.source_remove(self._tick_id)
             self._tick_id = None
+        display = Gdk.Display.get_default()
+        if display is not None:
+            Gtk.StyleContext.remove_provider_for_display(display, self.css_provider)
+        self._set_prefer_dark(self.original_prefer_dark)
         self.set_focus(None)
         self.destroy()
 
 
 class DesktopApplication(Gtk.Application):
-    def __init__(self, role, binary, arguments, health_url=None, health_ca=None):
+    def __init__(self, role, binary, arguments, health_url=None, health_ca=None, theme=None):
         super().__init__(application_id="org.entropyservice.Desktop", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.role, self.binary, self.arguments = role, binary, list(arguments)
-        self.health_url, self.health_ca = health_url, health_ca
+        self.health_url, self.health_ca, self.theme = health_url, health_ca, theme
         self.window = None
 
     def do_activate(self):
-        provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         first_show = self.window is None
         if first_show:
-            self.window = DesktopWindow(self, self.role, self.binary, self.arguments, self.health_url, self.health_ca)
+            # The window owns its style provider and removes it again on close.
+            self.window = DesktopWindow(self, self.role, self.binary, self.arguments, self.health_url,
+                                        self.health_ca, self.theme)
         self.window.present()
         if first_show:
             # Ask once on the mapped window. Before mapping, GTK can store
@@ -1417,11 +1630,11 @@ class DesktopApplication(Gtk.Application):
                 window._inspection_thread.join(timeout=4)
 
 
-def run(role, binary, arguments, health_url=None, health_ca=None):
+def run(role, binary, arguments, health_url=None, health_ca=None, theme=None):
     if not Gtk.init_check() or Gdk.Display.get_default() is None:
         print("No graphical display is available. Launch entropy-gui from a desktop session.", file=sys.stderr)
         return 2
-    application = DesktopApplication(role, binary, arguments, health_url, health_ca)
+    application = DesktopApplication(role, binary, arguments, health_url, health_ca, theme)
     interrupted = False
     quit_source = None
     previous_handlers = {}
