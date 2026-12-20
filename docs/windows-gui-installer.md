@@ -73,6 +73,8 @@ for the 14 supported languages, regional Portuguese, Arabic direction and silent
 setup examples. This component selection is available from v2.8.1.
 
 GUI-created relative paths and caches use `%LOCALAPPDATA%\Entropy Service`.
+From v2.15.0 the saved [Appearance](desktop-gui.md#appearance) choice, `gui.json`,
+is kept there too.
 Both GUI windows also offer **Open web application** for the selected server's
 browser interface, including graphs, LAB tools and service status. It opens only
 on a click, uses the selected server origin rather than an API route, and does

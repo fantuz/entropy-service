@@ -27,7 +27,7 @@ def main():
     subprocess.run([*command,'--skip-fullscreen-outcomes','--artifacts',str(args.artifacts)],check=True,timeout=240)
     evidence=json.loads((args.artifacts/'results.json').read_text())
     assert evidence['passed'] and evidence['platform']=='darwin',evidence
-    assert {'server','controls','terminal_interrupts','live_health','client','inspection_close'} <= evidence.keys(),evidence
+    assert {'server','controls','terminal_interrupts','live_health','client','inspection_close','appearance'} <= evidence.keys(),evidence
     assert evidence['terminal_interrupts']['client_fullscreen_close']['fullscreen_close_requested'],evidence
     evidence['fullscreen_outcomes']={}
     for outcome in ('Duration','Failure'):

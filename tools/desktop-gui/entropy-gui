@@ -29,6 +29,8 @@ def main():
     parser.add_argument("--health-url", help="select a local or remote base URL in the server view, then click Connect to monitor it")
     parser.add_argument("--health-ca", help="trust this PEM CA or public certificate for server health checks. "
                         "Supplying this option restricts local discovery to HTTPS")
+    parser.add_argument("--theme", choices=("system", "light", "dark"),
+                        help="appearance for this run only; the Appearance choice in the window saves the usual one")
     arguments = sys.argv[1:]
     divider = arguments.index("--") if "--" in arguments else len(arguments)
     options = parser.parse_args(arguments[:divider])
@@ -52,7 +54,8 @@ def main():
             print("Use /usr/bin/python3 if a virtual environment hides distribution packages.", file=sys.stderr)
         return 2
     binary = options.server_binary if options.view == "server" else options.client_binary
-    return run(options.view, binary, utility_arguments, health_url=options.health_url, health_ca=options.health_ca)
+    return run(options.view, binary, utility_arguments, health_url=options.health_url, health_ca=options.health_ca,
+               theme=options.theme)
 
 
 if __name__ == "__main__":

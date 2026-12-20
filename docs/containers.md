@@ -33,8 +33,8 @@ the utility directly for graceful shutdown.
 docker pull ghcr.io/fantuz/entropy-service:latest
 docker pull ghcr.io/fantuz/entropy-client:latest
 # Select an explicit application release for controlled deployments.
-docker pull ghcr.io/fantuz/entropy-service:v2.14.2
-docker pull ghcr.io/fantuz/entropy-client:v2.14.2
+docker pull ghcr.io/fantuz/entropy-service:v2.15.0
+docker pull ghcr.io/fantuz/entropy-client:v2.15.0
 ```
 
 Both package pages list available tags:
@@ -211,7 +211,7 @@ docker compose run --rm entropy-client
 docker compose down
 ```
 
-Set `ENTROPY_TAG=v2.14.2` after that version's images have been published, or
+Set `ENTROPY_TAG=v2.15.0` after that version's images have been published, or
 `ENTROPY_HTTP_PORT=8081` to select a different host port. Named service DNS works
 inside the Docker network; the host desktop GUI uses the published loopback URL.
 
@@ -434,7 +434,7 @@ with ORAS, for example:
 
 ```sh
 oras discover --artifact-type application/spdx+json \
-  ghcr.io/fantuz/entropy-service:v2.14.2-linux-amd64
+  ghcr.io/fantuz/entropy-service:v2.15.0-linux-amd64
 ```
 
 Use the reported SBOM artifact digest with `oras pull` to download its JSON file.

@@ -26,6 +26,7 @@ It does not install or control an operating-system service.
 | Client (`--view client`) | **Start/Stop**, at the top left | Run the selected client and display its statistics and waterfall. |
 | Both | **Options** | Choose a local executable and edit startup options while its owned process is stopped. |
 | Both | **Open web application** in the top action strip | Open the selected server's homepage in the default browser, with graphs, LAB tools and service status. |
+| Both | **Appearance**, at the right of the top action strip | Switch between System, Light and Dark. See [Appearance](#appearance). |
 
 The web application is served by entropy-server; the desktop client does not
 host a separate website. The server window uses its selected health URL, while
@@ -114,8 +115,59 @@ prefix; URL credentials, query strings and fragments are rejected.
 | --- | --- |
 | [![Server GUI running its local process with READY health](images/desktop-gui-server-live.webp)](images/desktop-gui-server-live.webp) | [![Client GUI receiving samples with a filled byte-hue waterfall](images/desktop-gui-client-live.webp)](images/desktop-gui-client-live.webp) |
 
-These Linux captures use an OS-seeded local server and a WebSocket client.
-Select an image for the full-size view.
+These Linux captures use an OS-seeded local server and a WebSocket client in the
+default Dark appearance. Select an image for the full-size view.
+
+## Appearance
+
+Both windows open in a dark palette. **Appearance**, at the right of the top
+action strip, switches between **System**, **Light** and **Dark** at once and
+saves the choice for the current user account. The Options editor of that
+window follows it. Another window that is already open keeps its appearance
+until you change it there or reopen it.
+
+| Server — Light | Client — Light |
+| --- | --- |
+| [![Server GUI in the Light appearance with READY health](images/desktop-gui-server-light.webp)](images/desktop-gui-server-light.webp) | [![Client GUI in the Light appearance with a live waterfall](images/desktop-gui-client-light.webp)](images/desktop-gui-client-light.webp) |
+
+**System** follows GTK's own light or dark preference, including a change GTK
+reports while the window is open. Older GTK releases do not always read the
+desktop's dark-style switch, on any platform; choose Light or Dark there.
+`--theme system|light|dark` overrides the saved choice for one run without
+saving it, for example `entropy-server-gui --theme light` or
+`./entropy-gui --view client --theme light`. Pass it before `--`.
+
+The saved file, `gui.json`, holds one word and nothing else: no startup option,
+endpoint, credential or sample data.
+
+| Platform | Location |
+| --- | --- |
+| Linux | `~/.config/entropy-service`, or `$XDG_CONFIG_HOME/entropy-service` |
+| macOS | `~/Library/Application Support/Entropy Service` |
+| Windows | `%LOCALAPPDATA%\Entropy Service`, beside the other per-user GUI state |
+
+A missing, oversized or malformed file selects Dark. A choice that cannot be
+saved still applies to the open window, and the status line says so. On Linux
+and macOS the file is private to your account, and so is a directory the GUI
+creates for it. `ENTROPY_GUI_CONFIG_DIR` moves the file; the automated tests
+use it.
+
+State is shown in words and color together:
+
+- **Live server health** and the local server line are pills. READY and a
+  running local server are filled; DEGRADED is amber; UNAVAILABLE, INVALID,
+  TLS ERROR and a failed local server are red; DISCONNECTED, CHECKING and a
+  stopped server stay neutral.
+- The client's **Status** card flashes briefly when the first verdict arrives
+  and whenever it changes between OK and WARN. Per-sample Shannon digits never
+  flash, and GTK's *enable animations* setting turns the flash off.
+- A client or server error in the bottom status line uses the error color.
+- Prometheus sparklines use the palette accent and mark the newest sample.
+  Waterfall data colors keep their meaning in every appearance; only the part
+  of the plot that has no rows yet takes the palette background.
+
+The automated tests require at least 4.5:1 contrast for text and 3:1 for plot
+lines and focus rings in both palettes. Appearance is available from v2.15.0.
 
 ## Resize the information panels
 
@@ -373,7 +425,8 @@ while the client is stopped to change its connection and sampling settings.
 
 ### Windows interface
 
-The native Windows server options editor and running client waterfall:
+The native Windows server options editor and running client waterfall. They were
+captured before v2.15.0 and show the earlier colors; see [Appearance](#appearance):
 
 [![Windows server options](images/desktop-gui-windows-server-options.png)](images/desktop-gui-windows-server-options.png)
 [![Windows client waterfall](images/desktop-gui-windows-client.png)](images/desktop-gui-windows-client.png)

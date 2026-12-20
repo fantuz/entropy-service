@@ -62,7 +62,12 @@ class SettingsWindow(Gtk.Window):
         self.connect("notify::visible", self._visibility_changed)
 
         header = Gtk.HeaderBar()
-        header.set_title_widget(_label(f"{role.title()} options"))
+        title = _label(f"{role.title()} options")
+        # A wrapping title breaks into two lines inside the header bar.
+        title.set_wrap(False)
+        title.set_ellipsize(Pango.EllipsizeMode.END)
+        title.add_css_class("gui-window-title")
+        header.set_title_widget(title)
         self.set_titlebar(header)
 
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)

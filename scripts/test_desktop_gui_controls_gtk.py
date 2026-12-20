@@ -551,6 +551,9 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
         assert window.health_url_entry.get_text() == health_url
         state = window.session.snapshot()
         assert state["logs"], "Owned server output was not captured"
+        wait_for(context, lambda: "running" in window.process_state_label.get_text().lower(),
+                 "owned server state pill")
+        assert window.process_state_label.has_css_class("status-ok")
 
         window.stop_button.emit("clicked")
         wait_for(context, lambda: not window.session.snapshot()["running"] and
@@ -559,6 +562,8 @@ def _server_options(context, application_type, binary, remote_port, artifacts):
                  not window.status_label.get_text().lower().startswith("stopping"),
                  "GUI-owned local server joined shutdown", timeout=5)
         assert child.poll() is not None and not window.session.snapshot()["forced_stop"]
+        assert not window.process_state_label.has_css_class("status-ok"), "A stopped server kept its running color"
+        assert not window.process_state_label.has_css_class("status-warn"), "A clean stop is not an error"
         assert not any(_listener_open(port) for port in (local_port, private_port)), \
             "Owned server listener survived Stop"
         assert _live_status(remote_port) == 200, "Stop affected the independently started server"
