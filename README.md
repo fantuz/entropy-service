@@ -151,7 +151,7 @@ docker pull ghcr.io/fantuz/entropy-client:latest
 
 Browse the [server container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-service)
 and [client container](https://github.com/fantuz/entropy-service/pkgs/container/entropy-client)
-versions. Pin `:v2.14.2` or an image digest for controlled deployments. The `:edge`
+versions. Pin `:v2.15.0` or an image digest for controlled deployments. The `:edge`
 tag follows validated development builds. The container guide includes the one-time
 existing-release publication, readiness probes, SBOMs and maintenance policy.
 
@@ -210,6 +210,7 @@ output; `-layout=full -waterfall` requests the larger dashboard explicitly.
 An optional [GTK desktop GUI](docs/desktop-gui.md) for Linux, Windows and macOS
 edits common startup options, starts and stops its own server/client processes,
 and displays live server health or a client waterfall with fullscreen mode.
+Both windows offer a System, Light or Dark [appearance](docs/desktop-gui.md#appearance).
 Open the server GUI without startup arguments to monitor a running local
 instance on the default ports. Use **Connect** for a custom URL or **Start**
 to launch a server with the settings in **Options**. [Live server health](docs/desktop-gui.md#live-server-health)
