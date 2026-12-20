@@ -57,20 +57,20 @@ def _close(context, app, window):
 def _modes_restyle_and_persist(context, application_type, server_binary, config, artifacts):
     import cairo
     from gi.repository import Gtk
-    from entropy_gui import appearance
+    from entropy_gui import app as desktop, appearance
 
     settings = Gtk.Settings.get_default()
-    before = bool(settings.get_property("gtk-application-prefer-dark-theme"))
+    before = desktop.DesktopWindow.gtk_preference()
     saved = Path(config) / appearance.FILE_NAME
     app, window = _window(context, application_type, "server", server_binary,
                           ["-http=127.0.0.1:1", "-enable-https=false"], "Modes")
     screenshots = {}
     try:
-        assert window.original_prefer_dark is before
         assert window.appearance_mode == "dark" and window.appearance_variant == "dark"
         assert window.css_errors == [], window.css_errors
         assert window.has_css_class("entropy-themed") and window.has_css_class("entropy-dark")
-        assert settings.get_property("gtk-application-prefer-dark-theme") is True
+        # Unstyled GTK parts follow an explicit choice through GTK's own setting.
+        assert window.system_is_dark() is True
         # Opening a window never writes; only an explicit choice is saved.
         assert not saved.exists()
         assert window.appearance_choice.get_selected() == appearance.MODES.index("dark")
@@ -100,8 +100,26 @@ def _modes_restyle_and_persist(context, application_type, server_binary, config,
             assert appearance.load_mode(config) == mode
             assert window.appearance_status == "Saved for this user account."
             assert window.appearance_status in window.appearance_choice.get_tooltip_text()
-            expected = window.original_prefer_dark if mode == "system" else variant == "dark"
-            assert settings.get_property("gtk-application-prefer-dark-theme") is expected, mode
+            assert window.system_is_dark() is (variant == "dark"), mode
+            if mode == "system":
+                assert desktop.DesktopWindow.gtk_preference() == before, "System must not override GTK"
+                # System follows a change that GTK reports while the window is open.
+                name = window._gtk_appearance_setting()
+                for dark in (not window.system_dark, window.system_dark):
+                    if name == desktop.GTK_COLOR_SCHEME:
+                        value = Gtk.InterfaceColorScheme.DARK if dark else Gtk.InterfaceColorScheme.LIGHT
+                    else:
+                        value = dark
+                    settings.set_property(name, value)
+                    _pump(context)
+                    followed = "dark" if dark else "light"
+                    assert window.appearance_mode == "system" and window.appearance_variant == followed, followed
+                    assert window.has_css_class("entropy-" + followed) and editor.has_css_class("entropy-" + followed)
+                    assert window.css_errors == [], window.css_errors
+                settings.reset_property(name)
+                _pump(context)
+                assert window.appearance_variant == variant
+                assert appearance.load_mode(config) == "system", "Following the desktop must not rewrite the choice"
             # Self-drawn widgets follow the palette, not a fixed color.
             surface = cairo.ImageSurface(cairo.FORMAT_RGB24, 160, 32)
             window.metric_history["appearance_probe"] = deque((1.0, 2.0, 4.0), maxlen=60)
@@ -127,9 +145,14 @@ def _modes_restyle_and_persist(context, application_type, server_binary, config,
         assert "this session only" in window.appearance_status
         assert "this session only" in window.status_label.get_text()
         assert appearance.load_mode(config) == "dark", "The failed save must leave the earlier choice"
+        # An explicit choice does not react to the desktop.
+        name = window._gtk_appearance_setting()
+        overridden = settings.get_property(name)
+        settings.notify(name)
+        _pump(context)
+        assert window.appearance_variant == "light" and settings.get_property(name) == overridden
         close_window(context, window)
-        assert settings.get_property("gtk-application-prefer-dark-theme") is before, \
-            "Closing must restore GTK's own dark preference"
+        assert desktop.DesktopWindow.gtk_preference() == before, "Closing must restore GTK's own preference"
     finally:
         _close(context, app, window)
     return screenshots
@@ -151,8 +174,11 @@ def _client_follows_saved_choice(context, application_type, client_binary, confi
         assert window.appearance_choice.get_selected() == appearance.MODES.index("light")
         assert window.css_errors == [], window.css_errors
         assert set(window.stat_cards) == set(window.stat_labels) == {"shannon", "threshold", "assessment", "throughput"}
-        widths = {card.get_width() for card in window.stat_cards.values()}
-        assert len(widths) == 1 and widths.pop() > 0, "Headline cards must share one width"
+        wait_for(context, lambda: all(card.get_width() > 0 for card in window.stat_cards.values()),
+                 "allocated headline cards")
+        widths = [card.get_width() for card in window.stat_cards.values()]
+        # A row width that is not a multiple of four leaves one spare pixel.
+        assert max(widths) - min(widths) <= 1, ("Headline cards must share one width", widths)
         # The empty plot and its hint come from the same palette, so the hint
         # stays readable in both appearances.
         assert window.placeholder.get_visible() and window.placeholder.has_css_class("gui-waterfall-placeholder")

@@ -64,8 +64,10 @@ LABELS = {
     "layout": "Terminal layout",
 }
 STATUS_CLASSES = ("status-ok", "status-degraded", "status-warn")
-APPEARANCE_HELP = ("System follows the GTK theme preference. GTK on Windows and macOS may not read "
-                   "the operating system's setting; choose Light or Dark there.")
+GTK_COLOR_SCHEME = "gtk-interface-color-scheme"
+GTK_PREFER_DARK = "gtk-application-prefer-dark-theme"
+APPEARANCE_HELP = ("System follows the GTK theme preference. Older GTK versions may not read the "
+                   "desktop's setting; choose Light or Dark there.")
 
 
 def label(text, css=None):
@@ -121,14 +123,19 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.role, self.binary, self.arguments = role, binary, initial_arguments(role, arguments)
         self.css_errors = []
         self.appearance_status = ""
+        self._appearance_applying = False
+        self._gtk_watch = None
         self.system_dark = self.system_is_dark()
-        self.original_prefer_dark = self.prefers_dark_theme()
         self.css_provider = Gtk.CssProvider()
         self.css_provider.connect("parsing-error", self._css_error)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css_provider,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         # --theme applies to this run only; the saved choice is left untouched.
         self.apply_appearance(appearance.normalize(theme) or appearance.load_mode())
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            self._gtk_watch = settings.connect("notify::" + self._gtk_appearance_setting(),
+                                               self._gtk_preference_changed)
         self.model = StreamModel(history_limit=HISTORY_ROWS)
         self.session = None
         self.descriptor = None
@@ -450,35 +457,39 @@ class DesktopWindow(Gtk.ApplicationWindow):
         body.append(self.web_application_box)
 
     @staticmethod
-    def prefers_dark_theme():
+    def _gtk_setting(name):
+        """A GTK setting's value, or None where this GTK version does not have it."""
         settings = Gtk.Settings.get_default()
-        try:
-            return bool(settings.get_property("gtk-application-prefer-dark-theme"))
-        except (AttributeError, TypeError):
-            return False
+        if settings is None or settings.find_property(name) is None:
+            return None
+        return settings.get_property(name)
+
+    @classmethod
+    def _gtk_appearance_setting(cls):
+        """The setting this GTK uses for light or dark; GTK 4.20 replaced the older one."""
+        settings = Gtk.Settings.get_default()
+        if settings is not None and settings.find_property(GTK_COLOR_SCHEME) is not None:
+            return GTK_COLOR_SCHEME
+        return GTK_PREFER_DARK
+
+    @classmethod
+    def gtk_preference(cls):
+        """GTK's light or dark preference as plain values: (color scheme or None, prefer dark)."""
+        scheme = cls._gtk_setting(GTK_COLOR_SCHEME)
+        return (None if scheme is None else str(getattr(scheme, "value_nick", scheme)).lower(),
+                bool(cls._gtk_setting(GTK_PREFER_DARK)))
 
     @classmethod
     def system_is_dark(cls):
-        """Read GTK's own preference; newer GTK reports a color scheme too."""
-        settings = Gtk.Settings.get_default()
-        if settings is None:
-            return False
-        try:
-            scheme = settings.get_property("gtk-interface-color-scheme")
-            nick = str(getattr(scheme, "value_nick", scheme)).lower()
-            if "dark" in nick:
-                return True
-            if "light" in nick:
-                return False
-        except (AttributeError, TypeError, ValueError):
-            pass
-        if cls.prefers_dark_theme():
+        """Whether GTK currently reports a dark preference."""
+        scheme, prefer_dark = cls.gtk_preference()
+        if scheme and "dark" in scheme:
             return True
-        try:
-            theme = (settings.get_property("gtk-theme-name") or "").lower()
-        except (AttributeError, TypeError):
+        if scheme and "light" in scheme:
             return False
-        return theme.endswith("dark")
+        if prefer_dark:
+            return True
+        return str(cls._gtk_setting("gtk-theme-name") or "").lower().endswith("dark")
 
     def _css_error(self, _provider, _section, error):
         self.css_errors.append(error.message)
@@ -490,22 +501,37 @@ class DesktopWindow(Gtk.ApplicationWindow):
         window.add_css_class("entropy-themed")
         window.add_css_class("entropy-" + variant)
 
-    def _set_prefer_dark(self, wanted):
+    def _follow_gtk(self):
+        """Drop this window's override, so GTK reports the desktop's preference again."""
         settings = Gtk.Settings.get_default()
-        if settings is not None and self.prefers_dark_theme() != wanted:
-            try:
-                settings.set_property("gtk-application-prefer-dark-theme", wanted)
-            except TypeError:
-                pass
+        if settings is not None:
+            settings.reset_property(self._gtk_appearance_setting())
 
-    def apply_appearance(self, mode):
-        """Restyle this window and its Options editor; nothing is saved here."""
-        mode = appearance.normalize(mode) or appearance.DEFAULT_MODE
-        self.appearance_mode = mode
-        variant = appearance.resolve(mode, self.system_dark)
+    def _override_gtk(self, dark):
+        """Make unstyled GTK parts, such as file choosers, match an explicit choice."""
+        settings = Gtk.Settings.get_default()
+        if settings is None:
+            return
+        name = self._gtk_appearance_setting()
+        if name == GTK_COLOR_SCHEME:
+            wanted = Gtk.InterfaceColorScheme.DARK if dark else Gtk.InterfaceColorScheme.LIGHT
+        else:
+            wanted = bool(dark)
+        if settings.get_property(name) != wanted:
+            settings.set_property(name, wanted)
+
+    def _gtk_preference_changed(self, _settings, _property):
+        # System follows the desktop while the window is open. Explicit choices
+        # and this window's own changes are not reactions to the desktop.
+        if self._appearance_applying or self._closing or self.appearance_mode != "system":
+            return
+        dark = self.system_is_dark()
+        if dark != self.system_dark:
+            self.system_dark = dark
+            self._restyle(appearance.resolve("system", dark))
+
+    def _restyle(self, variant):
         self.appearance_variant = variant
-        # Unstyled GTK parts such as file choosers and text cursors follow too.
-        self._set_prefer_dark(self.original_prefer_dark if mode == "system" else variant == "dark")
         del self.css_errors[:]
         self.css_provider.load_from_data(appearance.stylesheet(variant).encode())
         for window in (self, getattr(self, "settings_window", None)):
@@ -516,6 +542,22 @@ class DesktopWindow(Gtk.ApplicationWindow):
             drawing_area.queue_draw()
         for row in getattr(self, "metric_rows", {}).values():
             row["chart"].queue_draw()
+
+    def apply_appearance(self, mode):
+        """Restyle this window and its Options editor; nothing is saved here."""
+        mode = appearance.normalize(mode) or appearance.DEFAULT_MODE
+        self._appearance_applying = True
+        try:
+            self.appearance_mode = mode
+            if mode == "system":
+                self._follow_gtk()
+                self.system_dark = self.system_is_dark()
+            variant = appearance.resolve(mode, self.system_dark)
+            if mode != "system":
+                self._override_gtk(variant == "dark")
+        finally:
+            self._appearance_applying = False
+        self._restyle(variant)
 
     def _appearance_selected(self, dropdown, _property):
         mode = appearance.MODES[dropdown.get_selected()]
@@ -1581,7 +1623,12 @@ class DesktopWindow(Gtk.ApplicationWindow):
         display = Gdk.Display.get_default()
         if display is not None:
             Gtk.StyleContext.remove_provider_for_display(display, self.css_provider)
-        self._set_prefer_dark(self.original_prefer_dark)
+        settings = Gtk.Settings.get_default()
+        if settings is not None and self._gtk_watch is not None:
+            settings.disconnect(self._gtk_watch)
+            self._gtk_watch = None
+        # Leave GTK's own preference as this window found it.
+        self._follow_gtk()
         self.set_focus(None)
         self.destroy()
 

@@ -130,9 +130,9 @@ until you change it there or reopen it.
 | --- | --- |
 | [![Server GUI in the Light appearance with READY health](images/desktop-gui-server-light.webp)](images/desktop-gui-server-light.webp) | [![Client GUI in the Light appearance with a live waterfall](images/desktop-gui-client-light.webp)](images/desktop-gui-client-light.webp) |
 
-**System** follows GTK's own theme preference. That preference does not always
-match the desktop's dark-style switch, and GTK builds on Windows and macOS may
-not read the operating system's setting; choose Light or Dark there.
+**System** follows GTK's own light or dark preference, including a change GTK
+reports while the window is open. Older GTK releases do not always read the
+desktop's dark-style switch, on any platform; choose Light or Dark there.
 `--theme system|light|dark` overrides the saved choice for one run without
 saving it, for example `entropy-server-gui --theme light` or
 `./entropy-gui --view client --theme light`. Pass it before `--`.

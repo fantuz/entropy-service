@@ -179,7 +179,8 @@ class AppearanceTests(unittest.TestCase):
         # A failed replace leaves neither a partial file nor a temporary one.
         with mock.patch.object(appearance.os, "replace", side_effect=OSError("denied")):
             self.assertFalse(appearance.save_mode("light", self.root))
-        self.assertEqual(list(self.root.iterdir()), [blocker])
+        # Compare names: MSYS2 Python can spell the same path with either separator.
+        self.assertEqual([path.name for path in self.root.iterdir()], [blocker.name])
 
 
 class LauncherThemeOptionTests(unittest.TestCase):
