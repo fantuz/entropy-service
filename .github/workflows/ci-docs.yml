@@ -40,6 +40,17 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_update_homebrew_formula.py'
           python3 -m unittest discover -s scripts -p 'test_validate_release_recovery.py'
           python3 -m unittest discover -s scripts -p 'test_release_notes.py'
+      - name: Read the published Entropy Service asset names
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate 'repos/fantuz/entropy-service/releases?per_page=100' \
+            --jq '.[] | select(.draft == false) | {tag_name, assets: [.assets[] | select(.state == "uploaded" and .size > 0) | .name]}' \
+            > "$RUNNER_TEMP/published-assets.jsonl"
+      - name: Check curated downloads against published assets
+        run: |
+          python3 scripts/release_notes.py --repository fantuz/entropy-service \
+            --check-published "$RUNNER_TEMP/published-assets.jsonl"
       - name: Reject tracked TLS identities and private keys
         run: |
           python3 scripts/check_credential_files.py

@@ -1,37 +1,87 @@
 #!/usr/bin/env python3
-"""Expand local Markdown links in curated notes for GitHub Releases."""
+"""Expand local links and verify curated GitHub Release downloads."""
 
 import argparse
+import json
 from pathlib import Path
 import re
 from urllib.parse import quote, unquote, urlsplit
+
+from check_release_downloads import ALIASES
 
 
 # Release notes use inline Markdown links and reference definitions. Skip
 # code examples so a command or a literal Markdown example stays unchanged.
 LINK = re.compile(
     r"(?P<code>(?P<ticks>`+).*?(?P=ticks))|"
-    r"(?P<prefix>\]\(\s*|^ {0,3}\[[^\]]+\]:[ \t]+)(?P<url>[^\s)]+)"
+    r"(?P<prefix>\]\(\s*|^ {0,3}\[[^\]]+\]:[ \t]+)(?P<url>[^\s)]+)|"
+    r"(?P<bare>https?://[^\s<>)]*/(?:releases/(?:latest/)?download|blob)/[^\s<>)]+)"
 )
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
-def render(text, root, repository, tag):
+def markdown_anchors(path):
+    """Return the heading IDs used by our Markdown guides, ignoring code blocks."""
+    anchors = set()
+    fence = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if fence:
+            if line.strip().startswith(fence) and not line.strip().rstrip(fence[0]):
+                fence = None
+        elif marker := FENCE.match(line):
+            fence = marker[1]
+        elif heading := re.match(r"^ {0,3}#{1,6}\s+(.+)$", line):
+            title = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", heading[1].strip())
+            slug = re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+            anchor = slug
+            suffix = 0
+            while anchor in anchors:
+                suffix += 1
+                anchor = f"{slug}-{suffix}"
+            anchors.add(anchor)
+    return anchors
+
+
+def render(text, root, repository, tag, assets=None, *, check_files=True):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", tag):
         raise ValueError("invalid release tag")
     root = root.resolve()
     folder = root / "docs/releases"
+    linked = set()
+    prefix = f"https://github.com/{repository}/releases/download/{tag}/"
+    blob = f"/{repository}/blob/{tag}/"
 
     def expand(match):
         if match["code"]:
             return match[0]
-        original = match["url"]
+        original = match["url"] or match["bare"].rstrip(".,;:!")
+        if original.startswith("<") and original.endswith(">"):
+            original = original[1:-1]
         url = urlsplit(original)
-        if url.scheme or url.netloc or not url.path:
+        if "/releases/download/" in url.path or "/releases/latest/download/" in url.path:
+            name = unquote(url.path.rsplit("/", 1)[-1])
+            if not name or name in {".", ".."} or original != prefix + quote(name, safe=""):
+                raise ValueError(f"{tag}: expected a pinned download in {repository}: {original}")
+            if assets is not None and name not in assets:
+                raise ValueError(f"{tag}: download missing from release assets: {name}")
+            linked.add(name)
             return match[0]
-        target = (folder / unquote(url.path)).resolve()
-        if not target.is_relative_to(root) or not target.is_file():
+        absolute = url.netloc == "github.com" and url.path.startswith(blob)
+        if absolute:
+            target = (root / unquote(url.path[len(blob):])).resolve()
+        elif url.scheme or url.netloc or not url.path:
+            return match[0]
+        else:
+            target = (folder / unquote(url.path)).resolve()
+        if not target.is_relative_to(root) or (check_files and not target.is_file()):
             raise ValueError(f"missing or out-of-tree release link: {original}")
+        fragment = unquote(url.fragment)
+        if (check_files and fragment and target.suffix == ".md"
+                and not re.fullmatch(r"L\d+(-L\d+)?", fragment)
+                and fragment not in markdown_anchors(target)):
+            raise ValueError(f"missing release guide heading: {original}")
+        if absolute:
+            return match[0]
         path = quote(target.relative_to(root).as_posix())
         suffix = original[len(url.path):]
         return f"{match['prefix']}https://github.com/{repository}/blob/{tag}/{path}{suffix}"
@@ -47,15 +97,48 @@ def render(text, root, repository, tag):
         elif not line.startswith(("    ", "\t")):
             line = LINK.sub(expand, line)
         lines.append(line)
+    if assets is not None:
+        if "checksums.txt" not in assets:
+            raise ValueError(f"{tag}: missing checksums.txt in release inventory")
+        # Stable README aliases duplicate the versioned archives.
+        missing = set(assets) - set(ALIASES) - linked
+        if missing:
+            raise ValueError(f"{tag}: unlinked release assets: {sorted(missing)}")
     return "".join(lines)
+
+
+def check_published(root, repository, inventory):
+    """Validate historical notes against uploaded assets, allowing VERSION to be staged."""
+    current = "v" + (root / "VERSION").read_text().strip()
+    checked = 0
+    for source in sorted((root / "docs/releases").glob("v*.md")):
+        tag = source.stem
+        if tag not in inventory and tag != current:
+            raise ValueError(f"{tag}: no published release for {source}")
+        # The current checkout cannot prove which guides existed in an older tag.
+        render(source.read_text(encoding="utf-8"), root, repository, tag, inventory.get(tag),
+               check_files=tag == current)
+        if tag in inventory:
+            checked += 1
+    if not checked:
+        raise ValueError("no published release inventories checked")
+    return checked
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("tag", nargs="?")
+    mode.add_argument("--check-published", type=Path, help="check all notes against GitHub asset lists (JSON lines)")
     parser.add_argument("--repository", required=True)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.check_published:
+        with args.check_published.open(encoding="utf-8") as rows:
+            inventory = {row["tag_name"]: set(row["assets"]) for row in map(json.loads, rows)}
+        count = check_published(Path.cwd(), args.repository, inventory)
+        print(f"Verified downloads for {count} published releases")
+        return
     source = Path("docs/releases") / (args.tag + ".md")
     if source.parent != Path("docs/releases"):
         parser.error("invalid notes filename")

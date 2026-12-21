@@ -87,8 +87,34 @@ immutable.
 
 Write curated notes in `docs/releases/vX.Y.Z.md`. Use inline Markdown links
 relative to that directory for repository files. Publication and recovery
-expand them to tagged GitHub URLs. To preview the body from the repository root,
-run `python3 scripts/release_notes.py v2.14.0 --repository fantuz/entropy-service`.
+expand them to tagged GitHub URLs. Link each file, including `checksums.txt`,
+with its exact `/releases/download/vX.Y.Z/filename` URL. Keep moving
+`/releases/latest/download/` aliases in the README. The release page and its
+checksum list must always refer to the same version.
+
+Preview a release from its source checkout with
+`python3 scripts/release_notes.py v2.15.0 --repository fantuz/entropy-service`.
+The renderer checks local files and Markdown headings, including absolute
+guide URLs at the same tag. The native publication step compares the linked
+downloads with the verified files before invoking GoReleaser.
+
+Documentation CI also checks every curated release against the published
+asset names. To repeat that check with GitHub CLI, run the following from
+the repository root.
+
+```sh
+inventory=$(mktemp)
+gh api --paginate 'repos/fantuz/entropy-service/releases?per_page=100' \
+  --jq '.[] | select(.draft == false) | {tag_name, assets: [.assets[] | select(.state == "uploaded" and .size > 0) | .name]}' \
+  > "$inventory"
+python3 scripts/release_notes.py --repository fantuz/entropy-service \
+  --check-published "$inventory"
+```
+
+Only the version in `VERSION` may still be awaiting publication. This audit
+checks guide contents only for that version because older tags can contain
+files or headings that have since moved. Editing a source note does not
+change an already published GitHub release body.
 
 The `validate` job must finish successfully before the
 token-bearing `release` job is eligible to publish any artifacts. Validation

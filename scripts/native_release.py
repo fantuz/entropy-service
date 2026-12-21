@@ -12,6 +12,7 @@ import zipfile
 from check_release_downloads import ALIASES, read_checksums
 from oci_release import names_for, regular, verify as verify_oci
 from prepare_gui_release import verify_artifacts
+from release_notes import render
 
 
 VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"
@@ -191,6 +192,13 @@ def main():
         verify_oci(args.oci_artifacts, args.source_sha, args.version, args.repository)
         for path in gui_files + [args.oci_artifacts / name for name in names_for(args.version).values()]:
             files[path.name] = path
+        # Include the checksum manifest that GoReleaser adds to the verified files.
+        # Recovery uses this same command in the original source checkout.
+        tag = "v" + args.version
+        notes = Path("docs/releases") / (tag + ".md")
+        if notes.is_file():
+            render(notes.read_text(encoding="utf-8"), Path.cwd(), args.repository, tag,
+                   assets={*files, "checksums.txt"})
     args.output.write_text(publication_config(files))
     print(f"Verified {len(files)} payload names for v{args.version} at {args.source_sha}")
 

@@ -178,6 +178,17 @@ class WorkflowContracts(unittest.TestCase):
             self.assertNotIn("if", jobs[name])
             self.assertEqual("${{ github.ref_name }}", jobs[name]["with"]["release_tag"])
 
+    def test_published_release_downloads_checked_with_read_only_access(self):
+        document = workflow("ci-docs")
+        self.assertEqual({"contents": "read"}, document["permissions"])
+        steps = document["jobs"]["docs"]["steps"]
+        fetch = next(s for s in steps if "gh api --paginate" in s.get("run", ""))
+        audit = next(s for s in steps if "--check-published" in s.get("run", ""))
+        self.assertLess(steps.index(fetch), steps.index(audit))
+        self.assertIn("published-assets.jsonl", fetch["run"])
+        self.assertIn("published-assets.jsonl", audit["run"])
+        self.assertNotIn("GH_TOKEN", audit.get("env", {}))
+
     def test_publication_uses_rendered_notes_and_verified_tag(self):
         for workflow_name, job, renderer in (
             ("release", "release", "scripts/release_notes.py"),
