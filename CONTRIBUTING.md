@@ -92,6 +92,11 @@ with its exact `/releases/download/vX.Y.Z/filename` URL. Keep moving
 `/releases/latest/download/` aliases in the README. The release page and its
 checksum list must always refer to the same version.
 
+Put `## Downloads` immediately after the summary. Keep the complete table
+and any accompanying container commands within the first 9,997 characters
+after link expansion. The GitHub releases list can otherwise cut off a row
+or command even when the individual tag page displays it correctly.
+
 Preview a release from its source checkout with
 `python3 scripts/release_notes.py v2.15.0 --repository fantuz/entropy-service`.
 The renderer checks local files and Markdown headings, including absolute

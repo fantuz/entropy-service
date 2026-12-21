@@ -10,6 +10,11 @@ from urllib.parse import quote, unquote, urlsplit
 from check_release_downloads import ALIASES
 
 
+# GitHub's release list truncates the source before it renders Markdown.
+# Reserve three characters for the ellipsis in its 10,000-character preview.
+PREVIEW_LIMIT = 9_997
+
+
 # Release notes use inline Markdown links and reference definitions. Skip
 # code examples so a command or a literal Markdown example stays unchanged.
 LINK = re.compile(
@@ -88,6 +93,8 @@ def render(text, root, repository, tag, assets=None, *, check_files=True):
 
     fence = None
     lines = []
+    downloads = False
+    position = 0
     for line in text.splitlines(keepends=True):
         if fence:
             if line.strip().startswith(fence) and not line.strip().rstrip(fence[0]):
@@ -95,7 +102,13 @@ def render(text, root, repository, tag, assets=None, *, check_files=True):
         elif marker := FENCE.match(line):
             fence = marker[1]
         elif not line.startswith(("    ", "\t")):
+            if re.match(r"^ {0,3}#{1,2}[ \t]+", line):
+                downloads = bool(re.match(r"^ {0,3}#{1,2}[ \t]+Downloads\b", line, re.I))
             line = LINK.sub(expand, line)
+        # Count expanded links and include nested sections, tables and fenced commands.
+        if (downloads or prefix in line) and line.strip() and position + len(line.rstrip()) > PREVIEW_LIMIT:
+            raise ValueError(f"{tag}: move Downloads earlier to fit GitHub's {PREVIEW_LIMIT}-character release list")
+        position += len(line)
         lines.append(line)
     if assets is not None:
         if "checksums.txt" not in assets:

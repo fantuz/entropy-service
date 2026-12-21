@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from release_notes import check_published, render
+from release_notes import PREVIEW_LIMIT, check_published, render
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -10,6 +10,21 @@ REPO = "fantuz/entropy-service"
 
 
 class ReleaseNoteTests(unittest.TestCase):
+    def test_download_list_preview_counts_expanded_links_and_complete_commands(self):
+        downloads = "\n## Downloads\n\n[Guide](../macos.md)\n\n### Containers\n\n~~~sh\ndocker pull example\n~~~"
+        expanded = render(downloads, ROOT, REPO, "v1.2.3")
+        lead = "é" * (PREVIEW_LIMIT - len(expanded))
+        self.assertEqual(len(render(lead + downloads, ROOT, REPO, "v1.2.3")), PREVIEW_LIMIT)
+        with self.assertRaisesRegex(ValueError, "move Downloads earlier"):
+            render(lead + "x" + downloads, ROOT, REPO, "v1.2.3")
+        # Long technical notes after a complete download section are fine.
+        render(downloads + "\n\n## Changes\n" + lead * 2, ROOT, REPO, "v1.2.3")
+
+    def test_download_outside_section_cannot_be_hidden_by_preview_truncation(self):
+        url = f"https://github.com/{REPO}/releases/download/v1.2.3/a.zip"
+        with self.assertRaisesRegex(ValueError, "move Downloads earlier"):
+            render("x" * PREVIEW_LIMIT + "\n[ZIP](" + url + ")", ROOT, REPO, "v1.2.3")
+
     def test_reject_moving_cross_tag_and_wrong_repository_downloads(self):
         for path in ("latest/download/a.zip", "download/v1.2.2/a.zip"):
             url = f"https://github.com/{REPO}/releases/{path}"
