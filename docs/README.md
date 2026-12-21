@@ -7,6 +7,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | Document | Contents |
 | --- | --- |
 | [Engineering practices](development-practices.md) | Source and client safeguards, checks, release evidence and handoff. |
+| [v2.15.0 release notes](releases/v2.15.0.md) | Dark, Light and System appearance for both desktop windows, state shown in words and color, themed plots and corrected interface glitches. |
 | [v2.14.2 release notes](releases/v2.14.2.md) | Private-CA client metrics, bounded retry scheduling, explicit remote-access limits and recoverable browser metrics refresh. |
 | [v2.14.1 release notes](releases/v2.14.1.md) | Corrected architecture and platform references, release-link integrity, expanded coverage evidence, dependency maintenance and cross-platform CI hardening. |
 | [v2.14.0 release notes](releases/v2.14.0.md) | Compact Randomness lab inside the server, simultaneous camera and microphone inspection, reference overlays, bit planes and local-file paging in Source Lab. |

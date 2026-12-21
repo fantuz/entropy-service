@@ -37,9 +37,9 @@ Options editor, Start/Stop for its own local processes, independent live server
 health and a client waterfall/fullscreen view. The guide covers complete source
 downloads and using released executables without installing Go.
 
-The [v2.14.2 source ZIP](https://github.com/fantuz/entropy-service/archive/refs/tags/v2.14.2.zip)
+The [v2.15.0 source ZIP](https://github.com/fantuz/entropy-service/archive/refs/tags/v2.15.0.zip)
 contains the GUI with Options and local-server controls. The matching
-[v2.14.2 Windows portable ZIP](https://github.com/fantuz/entropy-service/releases/download/v2.14.2/entropy-service_2.14.2_windows_amd64.zip)
+[v2.15.0 Windows portable ZIP](https://github.com/fantuz/entropy-service/releases/download/v2.15.0/entropy-service_2.15.0_windows_amd64.zip)
 contains both CLI executables and the GUI launcher. For portable releases through
 v2.9.2, the Python GUI was a separate source download. Native Windows GUI/process
 checks run separately from CLI checks.
