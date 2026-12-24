@@ -67,10 +67,11 @@ advisories above. Other direct dependencies remain at their current versions.
 The deterministic DRBG fixtures must continue to pass after the update; no
 construction, seed/reseed formula or API change is intended.
 
-For a dependency update:
+The v2.15.1 release uses `golang.org/x/crypto` **v0.62.0**, `golang.org/x/net`
+**v0.65.0** and `golang.org/x/sys` **v0.51.0**. To reproduce this update, run
 
 ```sh
-go get golang.org/x/net@v0.64.0
+go get golang.org/x/crypto@v0.62.0 golang.org/x/net@v0.65.0 golang.org/x/sys@v0.51.0
 go mod tidy
 go mod tidy -diff
 go mod verify
