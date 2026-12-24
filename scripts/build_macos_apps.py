@@ -206,7 +206,7 @@ def build_launcher(cpu, launcher):
            "-Wall", "-Wextra", "-Werror", "-c", GUI / "macos/launcher.m", "-o", adapter)
     native("/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
            "-target", f"{cpu}-apple-macosx{FINDER_MINIMUM}", "-O",
-           "-import-objc-header", SWIFT_UI / "Legacy.h", *sorted(SWIFT_UI.glob("*.swift")),
+           "-import-objc-header", GUI / "macos/Legacy.h", *sorted(SWIFT_UI.glob("*.swift")),
            adapter, "-framework", "Foundation", "-o", launcher)
 
 

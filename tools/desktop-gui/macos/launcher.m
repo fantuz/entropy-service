@@ -1,7 +1,7 @@
 // Optional GTK entry. Locate this app after a move or App Translocation and
 // replace the launcher so closing the GUI has the usual process semantics.
 #import <Foundation/Foundation.h>
-#include "../../native-macos/Legacy.h"
+#include "Legacy.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

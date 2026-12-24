@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if SWIFT_PACKAGE
+import GTKAdapter
+#endif
 
 // Keep one signed executable per app. Normal Finder launches on current
 // systems never run the Python bootstrapper, even when it is installed.
