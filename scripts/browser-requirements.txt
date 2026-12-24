@@ -1,4 +1,1 @@
-# Playwright 1.66 forces Chromium focus emulation for CDP-attached pages,
-# preventing the real hidden-tab lifecycle qualification. Reassess when a
-# release can expose native document visibility again.
 playwright==1.66.1

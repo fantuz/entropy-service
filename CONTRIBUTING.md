@@ -173,7 +173,7 @@ Experimental-source checks: `node scripts/test-lab-samples.mjs`, `node scripts/t
 The latter uses fake media and local fixtures; it does not activate real devices.
 It also accepts `--browser firefox`. To use Playwright's installed Chromium,
 pass `--chromium ''` instead of the system executable. Install the pinned test
-tools with `python3 -m pip install playwright==1.62.0`, then
+tools with `python3 -m pip install -r scripts/browser-requirements.txt`, then
 `python3 -m playwright install chromium firefox`.
 The optional `scripts/test_lab_cameras.py` uses FFmpeg and a supplied MediaMTX
 binary for authenticated RTSP and mocked ONVIF/HTTP browser integration.
