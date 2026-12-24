@@ -64,6 +64,10 @@ The buttons track the latest stable release automatically.
 
 **On macOS**, use the Intel or Apple Silicon button for the command-line
 archive. For the apps, choose the matching Finder ZIP in [Releases](https://github.com/fantuz/entropy-service/releases/latest).
+From v2.16.0, [open the two native Finder apps](docs/macos.md#finder-apps) on
+macOS 15 or later without installing Homebrew, GTK, Python or Go. The native
+interface runs a local server and charts client statistics. The optional GTK
+interface retains remote connections, TLS setup and waterfall controls.
 Starting with v2.15.1, stable releases require Developer ID signing and
 Apple notarization for both command-line tools and both Finder apps.
 See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).
@@ -226,8 +230,8 @@ local run. [Desktop HTTPS setup](docs/desktop-gui.md#set-up-local-https)
 Linux DEB and RPM packages from v2.9.3 provide `entropy-server-gui` and
 `entropy-client-gui`. See the [Linux GUI setup](docs/desktop-gui.md#linux-setup)
 for dependencies and the source launcher for older releases. Portable archives
-use the host's GTK runtime. On macOS, choose the [Homebrew commands](docs/macos.md#homebrew-installation)
-or the [Finder apps](docs/macos.md#finder-apps) when your release includes the GUI ZIP.
+use the host's GTK runtime for this interface. On macOS, choose the [Homebrew commands](docs/macos.md#homebrew-installation)
+for GTK or the [Finder apps](docs/macos.md#finder-apps) for the native local monitor.
 The [Windows GUI installer](docs/windows-gui-installer.md) bundles its private runtime.
 Repository installer builds also offer an explicit, default-off Windows server
 service through administrative all-users setup; desktop-only setup remains per-user.

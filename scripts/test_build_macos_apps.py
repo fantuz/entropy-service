@@ -5,11 +5,12 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from macos_installed_tree import unchanged_tree
 
 from build_macos_apps import (
-    archive_version, bundle_info, check_deployment, check_system_libraries,
+    archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
     extract_inputs, GUI, NOTICES, SCRIPTS, signature_cdhash,
 )
 
@@ -69,6 +70,22 @@ class AppPackageTests(unittest.TestCase):
                 with unchanged_tree(alias):
                     (keg / "__pycache__").mkdir()
                     resource.write_text("changed")
+
+    def test_launcher_compiles_only_the_shipping_swift_files_and_gtk_adapter(self):
+        for cpu in ("x86_64", "arm64"):
+            with patch("build_macos_apps.native") as run:
+                build_launcher(cpu, Path("App Folder/launcher"))
+            clang, swift = (call.args for call in run.call_args_list)
+            self.assertEqual(clang[1], "clang")
+            self.assertIn("-c", clang)
+            self.assertEqual(swift[1], "swiftc")
+            self.assertIn(cpu + "-apple-macosx12.0", swift)
+            self.assertIn(clang[-1], swift)
+            sources = {arg.name for arg in swift if isinstance(arg, Path) and arg.suffix == ".swift"}
+            self.assertEqual(sources, {"App.swift", "Entry.swift", "Views.swift",
+                                       "Monitor.swift", "MonitorModel.swift"})
+        with self.assertRaises(ValueError):
+            build_launcher("unexpected", Path("app"))
 
     def test_deployment_rejects_drift_and_allows_older_cli(self):
         check_deployment("12.0.0", "12", "11.6")

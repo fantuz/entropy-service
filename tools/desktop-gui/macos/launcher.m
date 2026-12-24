@@ -1,12 +1,13 @@
-// Native Finder entry. Locate this app after a move or App Translocation and
+// Optional GTK entry. Locate this app after a move or App Translocation and
 // replace the launcher so closing the GUI has the usual process semantics.
 #import <Foundation/Foundation.h>
+#include "../../native-macos/Legacy.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-int main(int argc, char *argv[]) {
+int entropy_gtk_main(int argc, char *argv[]) {
     @autoreleasepool {
         NSBundle *bundle = NSBundle.mainBundle;
         NSString *role = [bundle objectForInfoDictionaryKey:@"EntropyView"];

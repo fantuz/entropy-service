@@ -2,11 +2,17 @@ name: Swift CodeQL
 on:
   pull_request:
     paths:
+      - 'tools/native-macos/**'
+      - 'scripts/build_macos_apps.py'
+      - 'tools/desktop-gui/macos/launcher.m'
       - 'scripts/macos-window-probe/**'
       - '.github/workflows/swift-codeql.yml'
   push:
     branches: [main]
     paths:
+      - 'tools/native-macos/**'
+      - 'scripts/build_macos_apps.py'
+      - 'tools/desktop-gui/macos/launcher.m'
       - 'scripts/macos-window-probe/**'
       - '.github/workflows/swift-codeql.yml'
   workflow_dispatch:
@@ -28,7 +34,17 @@ jobs:
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: swift
-          build-mode: autobuild
+          build-mode: manual
+      - name: Compile the native windows and the independent Finder probe
+        run: |
+          swift build --package-path scripts/macos-window-probe
+          python3 - <<'PY'
+          import os, platform, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from build_macos_apps import build_launcher
+          build_launcher(platform.machine(), Path(os.environ["RUNNER_TEMP"]) / "entropy-gui")
+          PY
       - name: Run the standard Swift queries
         id: analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -42,7 +58,9 @@ jobs:
           RESULTS: ${{ steps.analysis.outputs.sarif-output }}
         run: |
           probe=scripts/macos-window-probe/Sources/check-window/main.swift
-          unzip -p "$DATABASE/src.zip" "*$probe" | cmp - "$probe"
+          for src in "$probe" tools/native-macos/*.swift; do
+            unzip -p "$DATABASE/src.zip" "*$src" | cmp - "$src"
+          done
           jq -e '
             [.runs[].tool | .driver, .extensions[]? | .rules[]?.id | select(startswith("swift/"))]
             | if length > 0 then "Swift rules evaluated: \(unique | length)" else error("No Swift rules found") end

@@ -81,6 +81,13 @@ their stable aliases, both ZIPs and both receipts. See the
 the qualified files from the original run. Older tags keep their original
 asset inventory and signing policy.
 
+For v2.16.0 the native monitor tests run on both architectures before the
+Homebrew setup step. A disposable test app starts the packaged helpers
+with only system tools on PATH. Checks cover an unavailable listener,
+recovery, read-only observation, client reports, restart and cleanup.
+The relocated Finder tests check both native and explicit GTK windows.
+The test harness stays out of the signed binaries.
+
 The `apple-signing` environment requires a reviewer and an explicit release
 tag allowlist. For the first signed release only `v2.15.1` is eligible. For
 each later version, authorize its exact tag separately. Before approval,
