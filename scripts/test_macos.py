@@ -16,7 +16,7 @@ import tempfile
 import time
 
 
-def prepare(directory, output, source_sha):
+def prepare(directory, output, source_sha, notarized=None):
     arch = os.environ['MACOS_ARCH']
     actual = {'x86_64': 'amd64', 'arm64': 'arm64'}.get(platform.machine())
     assert arch == actual, (arch, actual)
@@ -30,6 +30,12 @@ def prepare(directory, output, source_sha):
     assert metadata['commit'] == source_sha, (metadata['commit'], source_sha)
     assert archive.name == f'entropy-service_{version}_darwin_{arch}.tar.gz', archive.name
     assert hashlib.sha256(archive.read_bytes()).hexdigest() == sums[archive.name]
+    if notarized is not None:
+        # Verify lineage against the original GoReleaser archive, then exercise
+        # the signed copy bound to the app helpers in the Apple receipt.
+        from native_release import verified_macos_archive
+        verified_macos_archive(notarized, directory, version, source_sha, arch, require_notarized=True)
+        archive = notarized / archive.name
     output.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, 'r:gz') as source:
         for entry in source:
@@ -43,6 +49,8 @@ def prepare(directory, output, source_sha):
         assert packaged.read_bytes() == original.read_bytes(), f'GUI file differs from checkout: {packaged}'
     for role in ('server', 'client'):
         file = output/('entropy-'+role)
+        if notarized is not None:
+            subprocess.run(['/usr/bin/codesign', '--verify', '--strict', file], check=True, timeout=30)
         assert os.access(file, os.X_OK)
         with file.open('rb') as source: header = source.read(8)
         magic, cpu = struct.unpack('<II', header)
@@ -122,12 +130,13 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare',type=Path);parser.add_argument('--output',type=Path);parser.add_argument('--bin',type=Path)
     parser.add_argument('--source-sha', help='expected GoReleaser source commit for --prepare')
+    parser.add_argument('--notarized', type=Path, help='test the Apple-accepted release payload')
     args=parser.parse_args()
     if sys.platform!='darwin':parser.error('Native macOS execution is required')
     if args.prepare:
         if not args.source_sha or not args.output:
             parser.error('--prepare requires --source-sha and --output')
-        prepare(args.prepare, args.output, args.source_sha)
+        prepare(args.prepare, args.output, args.source_sha, args.notarized)
     else: smoke(args.bin.resolve())
 
 

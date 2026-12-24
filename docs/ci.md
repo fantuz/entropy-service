@@ -56,16 +56,39 @@ publication configuration with uploads disabled. The systemd tests install
 the staged amd64 DEB. Native Windows and macOS jobs consume the staged
 archives from the same run and verify their checksums.
 
-The Intel and Apple Silicon macOS jobs package the two Finder apps from
-those Darwin archives. Each job verifies the ad-hoc signatures after
-extracting the ZIP. The Apple Silicon ZIP also runs on macOS 26. On each
-CPU a separate JSON record includes the code directory hash (CDHash) and
-SHA-256 of the signed launcher and CLI for each app. Publication checks
-the ZIP, its executable bytes, the source commit and the digest of its
-corresponding portable TAR.GZ. The ZIP and JSON both appear in the release
-checksum manifest.
-Recovery for these tags reuses the qualified packages from the original run.
-Older tags keep their original asset inventory.
+The macOS packaging path depends on the build. Ordinary PR and main builds
+use ad hoc signatures for the Finder apps. Their schema 2 receipts exercise
+the packaging checks without signing credentials. Stable releases starting
+at v2.15.1 require Developer ID signing and notarization on **both** CPUs.
+
+1. A reviewer approves the protected signing environment for the release
+   tag. Dedicated macOS 15 jobs sign the two Finder apps, including their
+   helpers, and the two standalone CLIs on Intel and Apple Silicon. These
+   jobs do not execute programs from the packages.
+2. Each job submits the four signed items together to Apple. Publication
+   requires two `Accepted` results and a validated, stapled ticket on each
+   of the four app bundles across the two CPUs.
+3. Each job regenerates the `_gui.json` receipt using schema 3. It records
+   the tagged source revision, original and final TAR.GZ digests, final ZIP
+   digest, executable SHA-256 and code directory hashes, and notarization
+   evidence. Separate native jobs test the final signed files. The Apple
+   Silicon Finder ZIP also runs on macOS 26.
+
+Publication verifies the signed archives and receipts against the staged
+inputs. The published checksum manifest covers the final TAR.GZ files,
+their stable aliases, both ZIPs and both receipts. See the
+[macOS verification guide](macos.md#verify-a-macos-release). Recovery uses
+the qualified files from the original run. Older tags keep their original
+asset inventory and signing policy.
+
+The `apple-signing` environment requires a reviewer and an explicit release
+tag allowlist. For the first signed release only `v2.15.1` is eligible. For
+each later version, authorize its exact tag separately. Before approval,
+compare the run's SHA with the reviewed merge on `main` and check the
+signing workflow. Only the signing step receives the Developer ID identity
+and App Store Connect team key. The temporary keychain is removed before
+upload. A missing approval, timeout or rejected submission blocks release.
+Do not move a published tag or substitute an ordinary CI build.
 
 After a stable release is public, refresh the Homebrew formula in a follow-up
 PR. For example, for tag `v2.9.5` run

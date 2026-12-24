@@ -9,6 +9,14 @@ on:
         description: Require same-artifact qualification on macOS 26
         type: boolean
         default: true
+      notarized:
+        description: Test the signed tag packages instead of creating ad hoc fixtures
+        type: boolean
+        default: false
+      signed_amd64_id:
+        type: string
+      signed_arm64_id:
+        type: string
     outputs:
       amd64_artifact_id:
         description: Qualified Intel Finder ZIP and receipt
@@ -73,10 +81,27 @@ jobs:
         with:
           name: macos-cli-archives
           path: macos-downloads
+      - name: Require two different signing artifact IDs on release tags
+        if: inputs.notarized || github.ref_type == 'tag'
+        env:
+          INTEL: ${{ inputs.signed_amd64_id }}
+          ARM: ${{ inputs.signed_arm64_id }}
+          NOTARIZED: ${{ inputs.notarized }}
+        run: |
+          [[ "$NOTARIZED" == true && "$INTEL" =~ ^[1-9][0-9]*$ && "$ARM" =~ ^[1-9][0-9]*$ && "$ARM" != "$INTEL" ]]
+      - name: Download the exact accepted Finder and CLI packages
+        if: inputs.notarized
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ matrix.arch == 'amd64' && inputs.signed_amd64_id || inputs.signed_arm64_id }}
+          merge-multiple: true
+          path: macos-apps
       - name: Check and extract actual release binaries
         id: archives
         if: (inputs.full)
-        run: python3 scripts/test_macos.py --prepare macos-downloads --source-sha "$GITHUB_SHA" --output "$RUNNER_TEMP/Entropy portable binaries"
+        run: |
+          python3 scripts/test_macos.py --prepare macos-downloads --source-sha "$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/Entropy portable binaries" ${{ inputs.notarized && '--notarized macos-apps' || '' }}
       - name: Pin the Intel Homebrew bottle graph
         id: intel-bottles
         if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && matrix.arch == 'amd64'
@@ -140,11 +165,15 @@ jobs:
         if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && steps.bindings.outcome == 'success'
         run: |
           python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
-          python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
-            --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
+          if [[ "${{ inputs.notarized }}" != true ]]; then
+            python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
+              --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
+          fi
           python3 scripts/native_release.py verify-macos-app --artifacts macos-apps --native macos-downloads \
-            --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA"
-          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA"
+            --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA" \
+            ${{ inputs.notarized && '--require-notarized' || '' }}
+          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" \
+            --source-sha "$GITHUB_SHA" ${{ inputs.notarized && '--require-notarized' || '' }}
       - name: Install and exercise the pinned Homebrew formula on Intel
         if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && steps.bindings.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
@@ -229,6 +258,8 @@ jobs:
         run: bash scripts/test_macos_formula.sh
       - name: Verify signatures and launch the same Finder ZIP on macOS 26
         if: "!cancelled() && steps.delivered.outcome == 'success' && steps.python.outcome == 'success'"
-        run: python3 scripts/test_macos_finder.py --packages macos-apps --os-major 26 --arch arm64 --source-sha "$GITHUB_SHA"
+        run: |
+          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 26 --arch arm64 \
+            --source-sha "$GITHUB_SHA" ${{ inputs.notarized && '--require-notarized' || '' }}
       - name: Qualified macOS GUI artifact ${{ needs.macos.outputs.arm64_artifact_id }}
         run: echo "Verified artifact $ARM64_ARTIFACT_ID on macOS 26"

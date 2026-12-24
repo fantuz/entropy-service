@@ -84,6 +84,7 @@ def main():
     parser.add_argument("--packages", type=Path, required=True)
     parser.add_argument("--arch", choices=("arm64", "amd64"), required=True)
     parser.add_argument("--source-sha", required=True)
+    parser.add_argument("--require-notarized", action="store_true")
     parser.add_argument("--os-major", type=int, required=True,
                         help="require the requested macOS generation even on a rerun")
     args = parser.parse_args()
@@ -101,8 +102,11 @@ def main():
         subprocess.run(cmd, check=True)
     archive, = args.packages.glob("*_darwin_" + args.arch + "_gui.zip")
     receipt = json.loads(archive.with_suffix(".json").read_text())
-    if receipt["schema"] != 2 or receipt["minimum_macos"] != FINDER_MINIMUM:
+    expected = (3, "developer-id") if args.require_notarized else (2, "adhoc")
+    if ((receipt["schema"], receipt["signing"]) != expected or receipt["minimum_macos"] != FINDER_MINIMUM):
         raise ValueError("a native executable identity receipt is required")
+    if args.require_notarized and receipt["notarization"]["status"] != "Accepted":
+        raise ValueError("Apple did not accept this package")
     digest = file_digest(archive)
     if (receipt["source_sha"], receipt["arch"], receipt["archive"], receipt["sha256"]) != (
             args.source_sha, args.arch, archive.name, digest):
@@ -125,7 +129,11 @@ def main():
             info = bundle_info(role, receipt["version"])
             app = alias / (info["CFBundleName"] + ".app")
             with unchanged_tree(app):
-                actual = verify_extracted(payload, role, info, ARCHES[args.arch])
+                if args.require_notarized:
+                    subprocess.run(["/usr/bin/xcrun", "stapler", "validate", app.resolve(strict=True)],
+                                   check=True, timeout=90)
+                actual = verify_extracted(payload, role, info, ARCHES[args.arch],
+                                          developer_id=args.require_notarized)
                 if role == "server":
                     check_resource_working_directory(app, root)
                 help_file = root / (role + "-help.txt")
