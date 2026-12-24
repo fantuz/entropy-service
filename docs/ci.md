@@ -81,6 +81,13 @@ their stable aliases, both ZIPs and both receipts. See the
 the qualified files from the original run. Older tags keep their original
 asset inventory and signing policy.
 
+For v2.16.0 the native monitor tests run on both architectures before the
+Homebrew setup step. A disposable test app starts the packaged helpers
+with only system tools on PATH. Checks cover an unavailable listener,
+recovery, read-only observation, client reports, restart and cleanup.
+The relocated Finder tests check both native and explicit GTK windows.
+The test harness stays out of the signed binaries.
+
 The `apple-signing` environment requires a reviewer and an explicit release
 tag allowlist. For the first signed release only `v2.15.1` is eligible. For
 each later version, authorize its exact tag separately. Before approval,
@@ -150,6 +157,15 @@ the installed Playwright version. They still install OS dependencies and
 run Playwright's revision-aware installer after cache restoration. Changing
 the pinned version invalidates the browser cache. Firefox virtual audio,
 all browser suites and failure artifacts remain enabled.
+
+The hidden-tab check runs headed browsers under Xvfb. Chromium keeps its
+two tabs open while Playwright disconnects to release focus emulation.
+The test checks that active WebSockets drop from one to zero, activates the
+original tab through the loopback DevTools endpoint and waits for one
+connection before reattaching. Both Chromium and Firefox record native
+visibility transitions and worker counts in the page. Firefox uses its
+native BiDi channel throughout. The lifecycle artifact includes the observed
+transitions for both compact views.
 
 `Bound CI input caches` sweeps the repository every six hours, at minute 17 UTC.
 Keeping cleanup on the default branch avoids requiring a public-repository

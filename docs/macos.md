@@ -8,7 +8,8 @@ compatibility check. Choose a download or installation method below.
 | What you want | Installation |
 | --- | --- |
 | Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
-| GUI windows launched from Finder | Download the Darwin GUI ZIP for your CPU and install the GTK runtime. [Finder apps](#finder-apps) |
+| Local monitoring on macOS 15 or later without Homebrew | Download the v2.16.0 or later Darwin GUI ZIP for your CPU. [Finder apps](#finder-apps) |
+| Remote monitoring, TLS options or the full waterfall | Install GTK and use [advanced GTK mode](#advanced-gtk-mode). |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
 The Finder ZIPs are available from v2.10.0. Use the
@@ -105,9 +106,39 @@ the entry for that exact filename before opening it. The matching
 [`_gui.json` receipt](#verify-a-macos-release) lists the launcher and
 bundled CLI hashes for both apps on this CPU. [Release downloads](https://github.com/fantuz/entropy-service/releases)
 
-1. Install the desktop runtime with `brew install gtk4 pygobject3`. [Install Homebrew](https://brew.sh/)
-2. Double-click the ZIP in Finder and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app carries its matching CLI and can be moved independently. [Check both apps](#check-the-installed-apps) before opening them.
-3. Open **Entropy Server** to monitor a running server or click **Start** to launch one. Open **Entropy Client** and click **Start** to begin acquisition. For a local HTTPS server, select **Set up a self-signed certificate** in the server window and store the certificate and key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
+### Native local monitor
+
+Starting with v2.16.0, the two Finder apps open native SwiftUI windows on
+macOS 15 and later. They include the command-line tools and use system
+frameworks. You can leave Homebrew, Python, Go and GTK uninstalled.
+
+1. Double-click the ZIP and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app can move independently. [Check both apps](#check-the-installed-apps) before opening them.
+2. Open **Entropy Server**. Leave port 8080 selected or choose a free port. Click **Start server** (⌘R). The local server binds only to `127.0.0.1` and serves HTTP and WebSocket on the same port. It uses the macOS system source and stops generation if reseeding fails. Experimental Lab inputs are disabled.
+3. Wait for **Ready**. Open **Entropy Client**, enter the same port and click **Start client** (⌘R). Watch the received byte count and average throughput since startup. The chart retains up to 60 readings. The window displays aggregate statistics only. Shannon values describe the sample distribution and cannot establish source quality.
+4. **Open web interface** (⌘L) opens the loopback address in your default browser. **Stop client** or **Stop server** (⌘.) ends that window's helper. Closing the window also stops its helper. Stop before changing the port or refresh interval.
+
+If a local HTTP server is already running, choose **Connect** (⌘K) in the
+server app. It reads `/live` and `/ready` on the selected port. **Disconnect**
+leaves that process running. If another program occupies the port, choose
+a different free port in both apps. Use only a local service you trust.
+For remote endpoints or a separate HTTPS listener, use the options below.
+
+### Advanced GTK mode
+
+For the full options editor, remote URLs, TLS setup and waterfall display,
+install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
+The apps select GTK automatically on macOS 12–14 and releases before
+v2.16.0 use GTK on every supported Mac. To choose GTK explicitly on
+v2.16.0 or later, quit the native windows first and run
+
+```sh
+open -a "Entropy Server" --args --gtk
+open -a "Entropy Client" --args --gtk
+```
+
+The existing long-form GUI options still select GTK. For local HTTPS,
+choose **Set up a self-signed certificate** and store the certificate and
+key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
 
 Finder can launch the app from a different working directory than Terminal.
 Use absolute paths for TLS keys, certificates, LAB registries and exports,
@@ -262,10 +293,10 @@ Native fullscreen completion/failure checks run in separate application processe
 to match AppKit’s process-wide application lifecycle. Qualification also closes
 a running fullscreen client and checks that its owned process is reaped.
 
-Finder qualification and CodeQL Swift autobuild use the same dependency-free
+Finder qualification and the Swift CodeQL job use the same dependency-free
 package to check window ownership and geometry. From the repository root on
 macOS, build the test helper with `swift build --package-path scripts/macos-window-probe`.
-Changes to the probe also run the standard Swift CodeQL queries on macOS.
-The **Swift CodeQL** workflow checks that the database contains the helper's
-source and retains its SARIF report for seven days. GitHub's default CodeQL
+The **Swift CodeQL** workflow compiles the probe and the native app, checks
+that the database contains both sets of Swift sources and retains its SARIF
+report for seven days. GitHub's default CodeQL
 setup manages the repository's code-scanning alerts.

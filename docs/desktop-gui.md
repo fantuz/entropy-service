@@ -196,8 +196,9 @@ history. Adjustable panels are available from v2.8.1.
 
 ## macOS desktop installation
 
-Use **Entropy Server.app** and **Entropy Client.app** from the macOS GUI ZIP
-when it is available in your release. Homebrew also provides
+On macOS 15 and later, the v2.16.0 Finder apps open a native local monitor
+without Homebrew. Use [advanced GTK mode](macos.md#advanced-gtk-mode) for
+the full options and waterfall described here. Homebrew also provides
 `entropy-server-gui` and `entropy-client-gui` through the project tap.
 [macOS installation and first launch](macos.md)
 

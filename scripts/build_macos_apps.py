@@ -17,6 +17,7 @@ import tempfile
 from check_release_downloads import read_checksums
 
 GUI = Path(__file__).resolve().parents[1] / "tools/desktop-gui"
+SWIFT_UI = GUI.parent / "native-macos"
 ARCHES = {"amd64": "x86_64", "arm64": "arm64"}
 ROLES = ("server", "client")
 FINDER_MINIMUM = "12.0"  # Matches the published Darwin CLIs.
@@ -196,6 +197,19 @@ def verify_extracted(root, role, info, cpu, developer_id=False, *, execute=True)
     return executables
 
 
+def build_launcher(cpu, launcher):
+    """Produce the same thin binary for both roles, using only the macOS SDK."""
+    if cpu not in ARCHES.values():
+        raise ValueError("unexpected macOS target")
+    adapter = launcher.with_suffix(".o")
+    native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + FINDER_MINIMUM,
+           "-Wall", "-Wextra", "-Werror", "-c", GUI / "macos/launcher.m", "-o", adapter)
+    native("/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
+           "-target", f"{cpu}-apple-macosx{FINDER_MINIMUM}", "-O",
+           "-import-objc-header", GUI / "macos/Legacy.h", *sorted(SWIFT_UI.glob("*.swift")),
+           adapter, "-framework", "Foundation", "-o", launcher)
+
+
 def build(archive, arch, version, source_sha, output, *, stage_only=False):
     cpu = ARCHES[arch]
     if sys.platform != "darwin" or platform.machine() != cpu:
@@ -212,9 +226,7 @@ def build(archive, arch, version, source_sha, output, *, stage_only=False):
         inputs, stage = work / "portable", work / "apps"
         extract_inputs(archive, inputs)
         launcher = work / "launcher"
-        native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + FINDER_MINIMUM,
-               "-Wall", "-Wextra", "-Werror", "-framework", "Foundation",
-               GUI / "macos/launcher.m", "-o", launcher)
+        build_launcher(cpu, launcher)
         metadata = {role: bundle_info(role, version) for role in ROLES}
         for role, info in metadata.items():
             make_bundle(stage, role, inputs, launcher, info)

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Real tab visibility and BFCache ownership checks in Chromium and Firefox.
 
-Run under xvfb-run on Linux. Chromium is attached with Playwright's public
-no_defaults option: ordinary automation otherwise makes every tab visible,
-which would hide the subscription leak this test is intended to detect.
+Run under xvfb-run on Linux. Chromium changes tabs with automation detached
+so focus emulation cannot hide a background subscription leak.
 """
 import argparse
 from contextlib import contextmanager
@@ -65,8 +64,21 @@ def wait_devtools_port(endpoint, process, timeout=15, pause=.025):
         time.sleep(pause)
 
 
+def observe_context(context, errors):
+    context.add_init_script(OBSERVE)
+    context.set_default_timeout(10000)
+    context.set_default_navigation_timeout(10000)
+
+    def watch(page):
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+    for page in context.pages:
+        watch(page)
+    context.on("page", watch)
+
+
 @contextmanager
-def browser_context(playwright, engine, artifacts, firefox_binary):
+def browser_context(playwright, engine, artifacts, firefox_binary, errors):
     if engine == "firefox":
         # Juggler unconditionally forces every attached document active. The
         # native BiDi channel lets actual tab selection drive visibility.
@@ -76,7 +88,8 @@ def browser_context(playwright, engine, artifacts, firefox_binary):
             "layers.acceleration.disabled": True})
         context = browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-US")
         try:
-            yield context
+            observe_context(context, errors)
+            yield lambda: context, None
         finally:
             context.close()
             browser.close()
@@ -92,10 +105,30 @@ def browser_context(playwright, engine, artifacts, firefox_binary):
             try:
                 endpoint = Path(profile) / "DevToolsActivePort"
                 port = wait_devtools_port(endpoint, process)
-                browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", no_defaults=True)
-                # no_defaults applies to the native default context. Creating a
-                # separate automation context would re-enable focus emulation.
-                yield browser.contexts[0]
+                url = f"http://127.0.0.1:{port}"
+
+                def connect():
+                    nonlocal browser
+                    if browser is None or not browser.is_connected():
+                        browser = playwright.chromium.connect_over_cdp(url, no_defaults=True, timeout=10000)
+                        observe_context(browser.contexts[0], errors)
+                    return browser.contexts[0]
+
+                def switch_back(target, base):
+                    # Playwright 1.66 forces focus even with no_defaults. Leave
+                    # both tabs open and check real server admission while
+                    # detached. Activate the original tab before reattaching.
+                    request = playwright.request.new_context()
+                    try:
+                        browser.close()
+                        wait_active(request, base, 0)
+                        response = request.get(f"{url}/json/activate/{target}", timeout=3000, max_redirects=0)
+                        assert response.ok, ("Chromium tab activation failed", response.status)
+                        wait_active(request, base, 1)
+                    finally:
+                        request.dispose()
+
+                yield connect, switch_back
             finally:
                 try:
                     if browser is not None and browser.is_connected():
@@ -114,9 +147,13 @@ def browser_context(playwright, engine, artifacts, firefox_binary):
 
 
 def wait_connections(context, base, expected):
+    wait_active(context.request, base, expected)
+
+
+def wait_active(request, base, expected):
     deadline = time.monotonic() + 8
     while True:
-        response = context.request.get(base + "/metrics", timeout=3000)
+        response = request.get(base + "/metrics", timeout=3000)
         assert response.status == 200
         match = re.search(r"^ws_connections_active (\d+)$", response.text(), re.M)
         assert match is not None, "The real server did not expose active WebSocket admission"
@@ -159,7 +196,8 @@ def retire_callbacks(page, socket=False):
     }""", socket)
 
 
-def compact_view(context, base, path):
+def compact_view(connect, switch_back, base, path):
+    context = connect()
     page = context.new_page()
     peer = None
     try:
@@ -169,19 +207,46 @@ def compact_view(context, base, path):
         page.wait_for_function("__lifecycle.workers.length===1")
         wait_connections(context, base, 1)
         retire_callbacks(page)
+        # Observe after the application's visibility handler, including the
+        # interval without a debugger attached. Keep evidence on this document.
+        page.evaluate("""() => {
+          const state = __lifecycle;
+          state.switches = [];
+          state.errors = [];
+          addEventListener("error", event => state.errors.push(event.message));
+          addEventListener("unhandledrejection", event => state.errors.push(String(event.reason)));
+          document.addEventListener("visibilitychange", () => state.switches.push({
+            hidden: document.hidden, workers: state.workers.length, retired: state.workers[0].retired
+          }));
+        }""")
         with context.expect_page() as opened:
             page.evaluate("url=>window.open(url,'_blank','noopener')", base + "/")
         peer = opened.value
         peer.wait_for_load_state()
         peer.bring_to_front()
-        # Background tabs stop animation frames. Timer polling must observe
-        # the visibility transition without waiting for another visible paint.
-        page.wait_for_function("document.hidden", polling=50)
-        wait_connections(context, base, 0)
-        assert page.evaluate("__lifecycle.workers.length===1&&__lifecycle.workers[0].retired")
-        page.bring_to_front()
+        if switch_back is None:
+            # Background tabs stop animation frames. Use timer polling in Firefox.
+            page.wait_for_function("document.hidden", polling=50)
+            wait_connections(context, base, 0)
+            page.bring_to_front()
+        else:
+            original, cover = page.url, peer.url
+            session = context.new_cdp_session(page)
+            target = session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+            session.detach()
+            switch_back(target, base)
+            context = connect()
+            page, = [tab for tab in context.pages if tab.url == original]
+            peer, = [tab for tab in context.pages if tab.url == cover]
         page.wait_for_function("!document.hidden&&__lifecycle.workers.length===2")
         wait_connections(context, base, 1)
+        switches = page.evaluate("__lifecycle.switches")
+        assert switches == [
+            {"hidden": True, "workers": 1, "retired": True},
+            {"hidden": False, "workers": 2, "retired": True},
+        ], switches
+        errors = page.evaluate("__lifecycle.errors")
+        assert not errors, errors
         page.evaluate("""()=>{
           const marker='f'.repeat(64);
           __lifecycle.staleMessage({data:{type:'frame',hash:marker,hex:'stale',base64:'stale',bytes:1,previewBytes:1}});
@@ -199,13 +264,14 @@ def compact_view(context, base, path):
         page.wait_for_function("count=>__lifecycle.workers.length===count", arg=generations)
         wait_connections(context, base, 1)
         assert page.evaluate("__lifecycle.workers.slice(0,-1).every(worker=>worker.retired)")
-        return {"path": path, "hidden_connections": 0, "visible_connections": 1,
+        return {"path": path, "visibility": switches, "hidden_connections": 0, "visible_connections": 1,
                 "worker_generations": generations, "history": history}
     finally:
-        if peer is not None:
-            peer.close()
-        page.close()
-        wait_connections(context, base, 0)
+        if context.browser.is_connected():
+            if peer is not None:
+                peer.close()
+            page.close()
+            wait_connections(context, base, 0)
 
 
 def upload(context, page, payload, name):
@@ -404,14 +470,14 @@ def main():
             port = free_port()
             process = serve_process(args.binary.resolve(), port, log)
             base = f"http://127.0.0.1:{port}"
-            with sync_playwright() as playwright, browser_context(playwright, args.browser, args.artifacts, args.firefox_binary) as context:
-                context.add_init_script(OBSERVE)
-                context.set_default_timeout(10000)
-                context.set_default_navigation_timeout(10000)
-                context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
+            with sync_playwright() as playwright, browser_context(
+                playwright, args.browser, args.artifacts, args.firefox_binary, errors
+            ) as (connect, switch_back):
+                compact = [compact_view(connect, switch_back, base, f"/api-{view}.html?bytes=4096&refresh=50")
+                           for view in ("bytes", "colors")]
+                context = connect()
                 results = {"browser": args.browser, "browser_version": context.browser.version,
-                    "compact_views": [compact_view(context, base, f"/api-{view}.html?bytes=4096&refresh=50")
-                                      for view in ("bytes", "colors")],
+                    "compact_views": compact,
                     "upload": upload_history(context, base),
                     "upload_request_ownership": upload_request_ownership(context, base),
                     "stream": stream_history(context, base),

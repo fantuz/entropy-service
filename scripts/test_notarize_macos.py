@@ -78,6 +78,12 @@ class SigningTests(unittest.TestCase):
                 return path.read_text()
         elif tool == "/usr/bin/xcrun":
             if args[0] == "clang":
+                self.assertIn("-c", args)
+                path.write_text("GTK adapter object")
+            elif args[0] == "swiftc":
+                self.assertIn("-parse-as-library", args)
+                self.assertEqual(path.with_suffix(".o").read_text(), "GTK adapter object")
+                self.assertIn(path.with_suffix(".o"), args)
                 path.write_text("launcher")
             elif args[0:2] == ("stapler", "staple"):
                 (path / "Contents/ticket").touch()

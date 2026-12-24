@@ -15,52 +15,58 @@ from build_macos_apps import ARCHES, FINDER_MINIMUM, bundle_info, file_digest, v
 from macos_installed_tree import unchanged_tree
 
 
-def app_process(app):
-    # Launch Services replaces the native entry point with the Homebrew GTK
-    # process. Match this unique temporary app path, even with spaces in argv.
-    prefix = str(app / "Contents/Resources/entropy-gui") + " "
+def app_process(app, *, gtk):
+    # Match the unique temporary install, never another copy the user owns.
+    target = "Contents/Resources/entropy-gui" if gtk else "Contents/MacOS/entropy-gui"
+    paths = {str(base / target) for base in (app, app.resolve(strict=True))}
     listing = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,command="], text=True)
     for line in listing.splitlines():
         parts = line.strip().split(maxsplit=1)
-        if len(parts) == 2 and prefix in parts[1]:
+        if len(parts) != 2:
+            continue
+        if any((path + " " in parts[1] if gtk else
+                (parts[1] == path or parts[1].startswith(path + " "))) for path in paths):
             return int(parts[0]), parts[1]
     return None
 
 
-def launch(app, role, window_probe, root):
-    stderr = root / f"{role}.log"
+def launch(app, role, window_probe, root, *, gtk):
+    kind = "GTK" if gtk else "SwiftUI"
+    stderr = root / f"{role}-{kind}.log"
     stderr.touch()
     physical = app.resolve(strict=True)
     resource = physical / "Contents/Resources/entropy-gui"
     helpers = [base / "Contents/Helpers" / ("entropy-" + role) for base in (app, physical)]
     expected = [f"{resource} --view {role} --{role}-binary {helper}" for helper in helpers]
     subprocess.run(["/usr/bin/open", "-n", "-a", app,
-                    "--env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "--stderr", stderr], check=True)
+                    "--env", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "--stderr", stderr,
+                    *(["--args", "--gtk"] if gtk else [])], check=True, timeout=30)
     try:
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
-            found = app_process(physical)
+            found = app_process(app, gtk=gtk)
             if found:
                 pid, command = found
-                if not any(args in command for args in expected):
-                    raise ValueError(f"unexpected Finder arguments for {role}: {command}")
+                if gtk and not any(args in command for args in expected):
+                    raise ValueError(f"unexpected Finder arguments for {role}")
                 # Window titles require Screen Recording permission on newer
                 # systems. Quartz exposes window ownership and geometry without it.
                 subprocess.run([window_probe, str(pid)], check=True, timeout=25)
+                print(f"Verified {role} {kind} window with system PATH")
                 break
             time.sleep(.2)
         else:
-            raise RuntimeError(f"{role} app did not launch its packaged GTK interface: {stderr.read_text()}")
+            raise RuntimeError(f"{role} app did not launch its packaged {kind} interface")
     finally:
-        found = app_process(physical)
+        found = app_process(app, gtk=gtk)
         if found:
-            os.kill(found[0], signal.SIGINT)
+            os.kill(found[0], signal.SIGINT if gtk else signal.SIGTERM)
             deadline = time.monotonic() + 8
-            while app_process(physical) and time.monotonic() < deadline:
+            while app_process(app, gtk=gtk) and time.monotonic() < deadline:
                 time.sleep(.1)
-            if app_process(physical):
+            if app_process(app, gtk=gtk):
                 os.kill(found[0], signal.SIGKILL)
-                raise RuntimeError(f"{role} Finder app did not close after SIGINT")
+                raise RuntimeError(f"{role} {kind} Finder app did not close")
 
 
 def check_resource_working_directory(app, external):
@@ -141,7 +147,8 @@ def main():
                                check=True, timeout=35)
                 if "--view" not in help_file.read_text():
                     raise RuntimeError(f"{app.name} did not display the packaged GUI help")
-                launch(app, role, window_probe, root)
+                launch(app, role, window_probe, root, gtk=False)
+                launch(app, role, window_probe, root, gtk=True)
             for installed in (app, app.resolve(strict=True)):
                 subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4",
                                 installed], check=True)

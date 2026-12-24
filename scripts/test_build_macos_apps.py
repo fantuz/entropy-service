@@ -5,11 +5,13 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from macos_installed_tree import unchanged_tree
+from test_macos_finder import app_process
 
 from build_macos_apps import (
-    archive_version, bundle_info, check_deployment, check_system_libraries,
+    archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
     extract_inputs, GUI, NOTICES, SCRIPTS, signature_cdhash,
 )
 
@@ -33,6 +35,23 @@ def fixture(archive, *, missing=None, replace=None, duplicate=None):
 
 
 class AppPackageTests(unittest.TestCase):
+    def test_finder_matches_only_the_app_under_test_through_alias_or_real_path(self):
+        alias = Path("Current Apps/Entropy Server.app")
+        physical = Path("Installed Apps/2.16.0/Entropy Server.app")
+        for base in (alias, physical):
+            executable = base / "Contents/MacOS/entropy-gui"
+            resource = base / "Contents/Resources/entropy-gui"
+            listing = (f"1 {executable}-other\n2 /bin/python {resource} --view server\n"
+                       f"3 {executable} -psn_test\n")
+            with patch.object(Path, "resolve", return_value=physical), \
+                    patch("test_macos_finder.subprocess.check_output", return_value=listing):
+                self.assertEqual(app_process(alias, gtk=True)[0], 2)
+                self.assertEqual(app_process(alias, gtk=False)[0], 3)
+            with patch.object(Path, "resolve", return_value=Path("Other.app")), \
+                    patch("test_macos_finder.subprocess.check_output", return_value=listing):
+                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=False))
+                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=True))
+
     def test_inputs_are_copied_from_the_archive_by_exact_name(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -69,6 +88,22 @@ class AppPackageTests(unittest.TestCase):
                 with unchanged_tree(alias):
                     (keg / "__pycache__").mkdir()
                     resource.write_text("changed")
+
+    def test_launcher_compiles_only_the_shipping_swift_files_and_gtk_adapter(self):
+        for cpu in ("x86_64", "arm64"):
+            with patch("build_macos_apps.native") as run:
+                build_launcher(cpu, Path("App Folder/launcher"))
+            clang, swift = (call.args for call in run.call_args_list)
+            self.assertEqual(clang[1], "clang")
+            self.assertIn("-c", clang)
+            self.assertEqual(swift[1], "swiftc")
+            self.assertIn(cpu + "-apple-macosx12.0", swift)
+            self.assertIn(clang[-1], swift)
+            sources = {arg.name for arg in swift if isinstance(arg, Path) and arg.suffix == ".swift"}
+            self.assertEqual(sources, {"App.swift", "Entry.swift", "Views.swift",
+                                       "Monitor.swift", "MonitorModel.swift"})
+        with self.assertRaises(ValueError):
+            build_launcher("unexpected", Path("app"))
 
     def test_deployment_rejects_drift_and_allows_older_cli(self):
         check_deployment("12.0.0", "12", "11.6")
