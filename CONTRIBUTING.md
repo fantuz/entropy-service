@@ -92,6 +92,11 @@ with its exact `/releases/download/vX.Y.Z/filename` URL. Keep moving
 `/releases/latest/download/` aliases in the README. The release page and its
 checksum list must always refer to the same version.
 
+Wrap prose and list items freely in the source. The release renderer joins
+soft wraps so GitHub can fit the text to the reader's screen. Use a blank
+line between paragraphs or a trailing backslash for an intentional break.
+Keep each table row on a single line and put commands in fenced code blocks.
+
 Put `## Downloads` immediately after the summary. Keep the complete table
 and any accompanying container commands within the first 9,997 characters
 after link expansion. The GitHub releases list can otherwise cut off a row

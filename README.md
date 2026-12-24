@@ -62,6 +62,12 @@ From v2.9.3, it also contains the [desktop GUI launcher](docs/desktop-gui.md#por
 [Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows installation choices](docs/windows.md#choose-a-windows-download) · [macOS Finder apps, Homebrew and CLI setup](docs/macos.md).
 The buttons track the latest stable release automatically.
 
+**On macOS**, use the Intel or Apple Silicon button for the command-line
+archive. For the apps, choose the matching Finder ZIP in [Releases](https://github.com/fantuz/entropy-service/releases/latest).
+Starting with v2.15.1, stable releases require Developer ID signing and
+Apple notarization for both command-line tools and both Finder apps.
+See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).
+
 **From photons to bytes** describes the project's hardware-origin story: an ID Quantique Quantis PCI card inspired the first demonstration. The same architecture can also be seeded from the operating system CSPRNG. DRBG output is generated from seed material, **not a claim that each output byte is an independent hardware-entropy measurement**.
 
 - **Integrate:** request binary samples over HTTP or maintain a WebSocket stream for development and test applications.

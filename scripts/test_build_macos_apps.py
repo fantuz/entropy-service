@@ -103,6 +103,20 @@ class AppPackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_system_libraries(listing())
 
+    def test_developer_id_checks_are_distinct_from_ad_hoc_checks(self):
+        identifier = "org.fantuz.entropy-service.server.cli"
+        detail = (f"Identifier={identifier}\nCodeDirectory v=20500 flags=0x10000(runtime)\n"
+                  "Authority=Developer ID Application: Fixture (TEAMID1234)\n"
+                  "TeamIdentifier=TEAMID1234\nTimestamp=Dec 15, 2026\nCDHash=" + "AB" * 20)
+        self.assertEqual(signature_cdhash(detail, identifier, developer_id=True), "ab" * 20)
+        with self.assertRaises(ValueError):
+            signature_cdhash(detail, identifier)
+        for old, new in [("runtime", "adhoc"), ("Application:", "Installer:"), ("Timestamp=", "Signed Time="),
+                         ("TeamIdentifier=TEAM", "TeamIdentifier=TEST"), ("Timestamp=Dec 15, 2026", "Timestamp=none"),
+                         ("Authority=", "Signature=adhoc\nAuthority=")]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                signature_cdhash(detail.replace(old, new), identifier, developer_id=True)
+
     def test_versions_and_role_identity(self):
         v = "2.9.5-ci.10045.2"
         archive = Path(f"entropy-service_{v}_darwin_arm64.tar.gz")

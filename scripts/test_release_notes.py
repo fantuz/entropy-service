@@ -10,6 +10,49 @@ REPO = "fantuz/entropy-service"
 
 
 class ReleaseNoteTests(unittest.TestCase):
+    def test_soft_wraps_join_inside_paragraphs_and_nested_list_items(self):
+        source = ("## Changes\nFirst sentence\ncontinues here.\n\nNext\nparagraph.\n"
+                  "- Parent\n  with details\n  1. Child\n     with a [guide](../macos.md)\n"
+                  "     and more.\n  2. Second child\n- Sibling\n  on two lines.")
+        expected = ("## Changes\nFirst sentence continues here.\n\nNext paragraph.\n"
+                    "- Parent with details\n"
+                    f"  1. Child with a [guide](https://github.com/{REPO}/blob/v1.2.3/docs/macos.md) and more.\n"
+                    "  2. Second child\n- Sibling on two lines.")
+        for eol in ("\n", "\r\n"):
+            with self.subTest(eol=eol):
+                rendered = render(source.replace("\n", eol), ROOT, REPO, "v1.2.3")
+                self.assertEqual(rendered, expected.replace("\n", eol))
+                self.assertEqual(render(rendered, ROOT, REPO, "v1.2.3"), rendered)
+
+    def test_markdown_boundaries_and_intentional_breaks_survive(self):
+        text = ("Heading\n=======\nParagraph  \nHard break\\\nNext line\n"
+                "---\n# Heading\n> Quoted\n> lines\n"
+                "| System | Link |\n| --- | --- |\n| Linux | [ZIP] |\n"
+                "[ZIP]: https://example.org/archive\n"
+                "Name | Bytes\n--- | ---\nArchive | 123\n"
+                "\n    [literal](../missing.md)\n    untouched\n\n"
+                "````md\nfirst\n```\n[example](../missing.md)\nsecond\n````\n"
+                "~~~sh\nfirst\nsecond\n~~~\n"
+                "- ```sh\n  first\n  [example](../missing.md)\n  ```\n- Next item\n")
+        self.assertEqual(render(text, ROOT, REPO, "v1.2.3"), text)
+
+    def test_historical_wrapped_notes_preserve_tables_commands_and_bullets(self):
+        for tag in ("v2.13.1", "v2.14.0", "v2.14.1", "v2.14.2"):
+            with self.subTest(tag=tag):
+                source = (ROOT / f"docs/releases/{tag}.md").read_text(encoding="utf-8")
+                # These notes use blank lines between blocks and only top-level dash lists.
+                expected = []
+                for block in source.removesuffix("\n").split("\n\n"):
+                    if block.startswith(("|", "```", "#")):
+                        expected.append(block)
+                    else:
+                        items = block.split("\n- ")
+                        expected.append("\n- ".join(" ".join(line.strip() for line in item.splitlines())
+                                                     for item in items))
+                body = "\n\n".join(expected) + "\n"
+                body = body.replace("](../", f"](https://github.com/{REPO}/blob/{tag}/docs/")
+                self.assertEqual(render(source, ROOT, REPO, tag, check_files=False), body)
+
     def test_download_list_preview_counts_expanded_links_and_complete_commands(self):
         downloads = "\n## Downloads\n\n[Guide](../macos.md)\n\n### Containers\n\n~~~sh\ndocker pull example\n~~~"
         expanded = render(downloads, ROOT, REPO, "v1.2.3")
@@ -83,11 +126,12 @@ class ReleaseNoteTests(unittest.TestCase):
                 expected = source
                 for path in paths:
                     expected = expected.replace(f"](../{path})", f"](https://github.com/{REPO}/blob/{tag}/docs/{path})")
-                self.assertEqual(render(source, ROOT, REPO, tag), expected)
-                self.assertNotIn("](../", expected)
+                rendered = render(source, ROOT, REPO, tag)
+                self.assertEqual(rendered.split(), expected.split())
+                self.assertNotIn("](../", rendered)
 
     def test_code_anchors_and_absolute_downloads_are_unchanged(self):
-        text = ("[Downloads](#downloads) [Download](https://example.org/latest/a.zip)\n"
+        text = ("[Downloads](#downloads) [Download](https://example.org/latest/a.zip)\n\n"
                 "`[guide](../literal.md)`\n"
                 "```md\n[guide](../literal.md)\n```\n"
                 "~~~\n[guide](../literal.md)\n~~~\n")

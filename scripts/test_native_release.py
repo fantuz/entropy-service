@@ -1,16 +1,19 @@
 """Check the native build identity, all published aliases, and tamper rejection."""
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import yaml
 
-from native_release import native_assets, publication_config, stage, verified_macos_apps, verify_native
+from native_release import main, native_assets, publication_config, stage, verified_macos_apps, verify_native
 
 
 class NativeReleaseTests(unittest.TestCase):
@@ -21,8 +24,12 @@ class NativeReleaseTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.dist = self.root / "dist"
-        self.native = self.root / "native"
+        self.stage_version(self.version)
+
+    def stage_version(self, version):
+        self.version = version
+        self.dist = self.root / ("dist-" + version)
+        self.native = self.root / ("native-" + version)
         self.dist.mkdir()
         self.files = native_assets(self.version)
         for name in set(self.files.values()):
@@ -54,8 +61,8 @@ class NativeReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "metadata"):
             verify_native(self.native, self.version + "-SNAPSHOT", self.sha, staged=True)
 
-    def macos_fixtures(self):
-        directory = self.root / "macos-gui"
+    def macos_fixtures(self, notarized=False):
+        directory = self.root / ("macos-gui-" + self.version)
         files = self.verify()
         for arch in ("amd64", "arm64"):
             folder = directory / ("macos-gui-" + arch)
@@ -81,8 +88,133 @@ class NativeReleaseTests(unittest.TestCase):
                 "signing": "adhoc", "bundles": {"server": "org.fantuz.entropy-service.server",
                                                 "client": "org.fantuz.entropy-service.client"},
             }
+            if notarized:
+                portable = folder / (stem + ".tar.gz")
+                with zipfile.ZipFile(archive) as bundle, tarfile.open(portable, "w:gz") as package:
+                    for role in ("client", "server"):
+                        data = bundle.read(f"Entropy {role.title()}.app/Contents/Helpers/entropy-{role}")
+                        member = tarfile.TarInfo("entropy-" + role)
+                        member.mode, member.size = 0o755, len(data)
+                        package.addfile(member, io.BytesIO(data))
+                serial = "1" if arch == "amd64" else "2"
+                receipt.update(schema=3, signing="developer-id", original_portable_sha256=receipt["portable_sha256"],
+                               portable_sha256=hashlib.sha256(portable.read_bytes()).hexdigest(),
+                               notarization={"id": "bb577158-892d-4a66-876e-9285c711324" + serial,
+                                             "status": "Accepted", "stapled": ["server", "client"]})
             archive.with_suffix(".json").write_text(json.dumps(receipt))
         return directory
+
+    def test_stable_release_policy_cannot_be_downgraded_by_an_ad_hoc_artifact(self):
+        for version in ("2.15.0", "2.15.1-ci.3", "2.16.0-SNAPSHOT", "2.15.1", "2.16.0", "3.0.0"):
+            with self.subTest(version=version):
+                self.stage_version(version)
+                directory = self.macos_fixtures()
+                if version in ("2.15.1", "2.16.0", "3.0.0"):
+                    with self.assertRaisesRegex(ValueError, "inventory"):
+                        verified_macos_apps(directory, self.native, self.version, self.sha)
+                else:
+                    self.assertEqual(len(verified_macos_apps(directory, self.native, self.version, self.sha)), 4)
+
+    def test_prepare_replaces_both_darwin_archives_and_aliases_only_after_validation(self):
+        self.stage_version("2.15.1")
+        directory = self.macos_fixtures(notarized=True)
+        output = self.root / "publication.yml"
+        args = ["native_release.py", "prepare", "--native", str(self.native), "--gui", str(self.root),
+                "--macos-gui", str(directory), "--oci-artifacts", str(self.root), "--version", self.version,
+                "--repository", "fantuz/entropy-service", "--source-sha", self.sha, "--output", str(output)]
+        # Exercise the publisher used by both the tag and recovery workflows.
+        # Windows, OCI and the release notes have independent fixture suites.
+        with patch.object(sys, "argv", args), patch("native_release.verify_artifacts", return_value=[]), \
+                patch("native_release.verify_oci"), patch("native_release.render"):
+            main()
+            config = yaml.safe_load(output.read_text())
+            mappings = config["release"]["extra_files"]
+            self.assertEqual(mappings, config["checksum"]["extra_files"])
+            paths = {item["name_template"]: Path(item["glob"]).resolve() for item in mappings}
+            for name, original in self.verify().items():
+                if "_darwin_" in name:
+                    arch = name.split("_darwin_")[1].split(".")[0]
+                    self.assertEqual(paths[name], directory / ("macos-gui-" + arch) / original.name)
+                else:
+                    self.assertEqual(paths[name], original)
+            for path in directory.glob("*/*"):
+                self.assertEqual(paths[path.name], path)
+            output.unlink()
+            # Even an original TAR.GZ that would be replaced must pass staging.
+            (self.native / f"entropy-service_{self.version}_darwin_amd64.tar.gz").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "native package checksum"):
+                main()
+            self.assertFalse(output.exists())
+
+    def test_runner_explicitly_selects_notarized_or_ad_hoc_qualification(self):
+        self.stage_version("2.15.1")
+        for notarized in (False, True):
+            directory = self.macos_fixtures(notarized=notarized)
+            args = ["native_release.py", "verify-macos-app", "--native", str(self.native), "--arch", "arm64",
+                    "--version", self.version, "--source-sha", self.sha,
+                    "--artifacts", str(directory / "macos-gui-arm64")]
+            for required in (False, True):
+                command = args + (["--require-notarized"] if required else [])
+                with self.subTest(notarized=notarized, required=required), patch.object(sys, "argv", command):
+                    if required == notarized:
+                        main()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "inventory"):
+                            main()
+            directory.rename(self.root / ("checked-" + str(notarized)))
+
+    def test_notarized_packages_require_exact_receipts_and_distinct_acceptances(self):
+        self.stage_version("2.15.1")
+        directory = self.macos_fixtures(notarized=True)
+        path = next((directory / "macos-gui-arm64").glob("*.json"))
+        receipt = json.loads(path.read_text())
+        intel = json.loads(next((directory / "macos-gui-amd64").glob("*.json")).read_text())
+        acceptance = receipt["notarization"]
+        for field, value in (("id", intel["notarization"]["id"]), ("id", acceptance["id"].upper()),
+                             ("id", "invalid"), ("status", "Invalid"), ("stapled", ["server"])):
+            path.write_text(json.dumps({**receipt, "notarization": {**acceptance, field: value}}))
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                verified_macos_apps(directory, self.native, self.version, self.sha)
+        for field, value in (("schema", 2), ("schema", 3.0), ("signing", "adhoc"), ("notarization", None),
+                             ("portable_sha256", "0" * 64), ("original_portable_sha256", "0" * 64)):
+            path.write_text(json.dumps({**receipt, field: value}))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verified_macos_apps(directory, self.native, self.version, self.sha)
+        path.write_text(json.dumps(receipt).replace('"status":', '"status": "Invalid", "status":'))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            verified_macos_apps(directory, self.native, self.version, self.sha)
+
+    def test_signed_portable_rejects_changed_missing_or_unsafe_cli_with_updated_digest(self):
+        self.stage_version("2.15.1")
+        directory = self.macos_fixtures(notarized=True)
+        folder = directory / "macos-gui-arm64"
+        archive, = folder.glob("*.tar.gz")
+        path, = folder.glob("*.json")
+        receipt = json.loads(path.read_text())
+        with tarfile.open(archive, "r:gz") as package:
+            binaries = {entry.name: package.extractfile(entry).read() for entry in package}
+        for fault in ("changed", "missing", "duplicate", "symlink", "traversal"):
+            with tarfile.open(archive, "w:gz") as package:
+                for name, content in binaries.items():
+                    if name == "entropy-server" and fault == "missing":
+                        continue
+                    if name == "entropy-client" and fault == "changed":
+                        content = b"another build"
+                    member = tarfile.TarInfo(name)
+                    member.mode, member.size = 0o755, len(content)
+                    package.addfile(member, io.BytesIO(content))
+                if fault == "duplicate":
+                    package.addfile(tarfile.TarInfo("./entropy-client"))
+                if fault == "symlink":
+                    link = tarfile.TarInfo("other")
+                    link.type, link.linkname = tarfile.SYMTYPE, "entropy-server"
+                    package.addfile(link)
+                if fault == "traversal":
+                    package.addfile(tarfile.TarInfo("../other"))
+            receipt["portable_sha256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+            path.write_text(json.dumps(receipt))
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                verified_macos_apps(directory, self.native, self.version, self.sha)
 
     def test_macos_publication_includes_both_exact_zips_and_receipts_in_checksums(self):
         directory = self.macos_fixtures()

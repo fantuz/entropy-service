@@ -8,6 +8,7 @@ can import it without GTK.
 from collections import deque
 import os
 from pathlib import Path
+import sys
 import tempfile
 from unittest import mock
 
@@ -52,6 +53,56 @@ def _close(context, app, window):
     if window.get_visible():
         close_window(context, window)
     app.quit()
+
+
+def _portal_appearance(context, window, editor):
+    """The Linux suite runs under dbus-run-session. Never claim the real portal name."""
+    from gi.repository import Gio, GLib
+    from entropy_gui import portal
+
+    bus = window.get_application().get_dbus_connection()
+    assert bus is not None, "Run the Linux GTK suite under dbus-run-session"
+    xml = f"""<node><interface name="{portal.INTERFACE}">
+        <method name="ReadOne"><arg type="s" direction="in"/><arg type="s" direction="in"/>
+        <arg type="v" direction="out"/></method></interface></node>"""
+    reads = []
+
+    def read(_bus, _sender, _path, _interface, method, params, invocation):
+        assert method == "ReadOne" and params.unpack() == (portal.NAMESPACE, portal.KEY)
+        reads.append(invocation)
+
+    def expect(variant):
+        wait_for(context, lambda: window._portal.dark is (variant == "dark") and
+                 window.appearance_variant == variant, "portal " + variant)
+        assert window.has_css_class("entropy-" + variant) and editor.has_css_class("entropy-" + variant)
+
+    info = Gio.DBusNodeInfo.new_for_xml(xml)
+    registration = bus.register_object(portal.PATH, info.interfaces[0], read, None, None)
+    try:
+        with mock.patch.object(portal, "NAME", "org.entropyservice.Desktop.TestPortal"):
+            window.apply_appearance("system")
+            assert window.system_dark == window.system_is_dark()
+            owner = Gio.bus_own_name_on_connection(bus, portal.NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+            try:
+                for value, variant in ((1, "dark"), (2, "light")):
+                    wait_for(context, lambda: reads, "portal read")
+                    # The already-mapped window can process events before the portal replies.
+                    assert window.get_mapped()
+                    reads.pop().return_value(GLib.Variant("(v)", (GLib.Variant("u", value),)))
+                    expect(variant)
+                    if value == 1:
+                        window.apply_appearance("light")
+                        assert window._portal is None
+                        window.apply_appearance("system")
+                changed = GLib.Variant("(ssv)", (portal.NAMESPACE, portal.KEY, GLib.Variant("u", 1)))
+                bus.emit_signal(None, portal.PATH, portal.INTERFACE, "SettingChanged", changed)
+                expect("dark")
+            finally:
+                Gio.bus_unown_name(owner)
+            wait_for(context, lambda: window._portal.dark is None, "portal disappearance")
+            assert window.system_dark == window.system_is_dark()
+    finally:
+        bus.unregister_object(registration)
 
 
 def _modes_restyle_and_persist(context, application_type, server_binary, config, artifacts):
@@ -118,6 +169,8 @@ def _modes_restyle_and_persist(context, application_type, server_binary, config,
                     assert window.css_errors == [], window.css_errors
                 settings.reset_property(name)
                 _pump(context)
+                if sys.platform == "linux" and name == desktop.GTK_PREFER_DARK:
+                    _portal_appearance(context, window, editor)
                 assert window.appearance_variant == variant
                 assert appearance.load_mode(config) == "system", "Following the desktop must not rewrite the choice"
             # Self-drawn widgets follow the palette, not a fixed color.

@@ -27,6 +27,16 @@ class DependencyUpdates(unittest.TestCase):
         self.assertEqual(self.rules["gomod"]["directory"], "/")
         self.assertTrue((ROOT / "go.mod").is_file())
 
+    def test_swift_codeql_updates_together(self):
+        patterns = self.rules["github-actions"]["groups"]["codeql"]["patterns"]
+        steps = workflow("swift-codeql")["jobs"]["analyze"]["steps"]
+        pins = dict(step["uses"].split("@") for step in steps
+                    if step.get("uses", "").startswith("github/codeql-action/"))
+        for action in ("github/codeql-action/init", "github/codeql-action/analyze"):
+            self.assertIn(action, pins)
+            self.assertTrue(any(fnmatchcase(action, pattern) for pattern in patterns))
+        self.assertEqual(pins["github/codeql-action/init"], pins["github/codeql-action/analyze"])
+
     def test_pip_manifests_are_watched_and_exercised(self):
         tools = {
             ".github/ci-requirements.txt": ("PyYAML", "ci-docs"),
@@ -37,7 +47,7 @@ class DependencyUpdates(unittest.TestCase):
         }
         for path, (package, name) in tools.items():
             with self.subTest(path=path):
-                self.assertIn("/" + str(Path(path).parent), self.rules["pip"]["directories"])
+                self.assertIn("/" + Path(path).parent.as_posix(), self.rules["pip"]["directories"])
                 self.assertRegex((ROOT / path).read_text(), rf"(?m)^{package}==[0-9.]+$")
                 document = workflow(name)
                 commands = [step.get("run", "") for job in document["jobs"].values()

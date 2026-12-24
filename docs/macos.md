@@ -14,19 +14,57 @@ compatibility check. Choose a download or installation method below.
 The Finder ZIPs are available from v2.10.0. Use the
 [Terminal launcher instructions](#homebrew-gui) for earlier versions.
 
+## Verify a macOS release
+
+Starting with **v2.15.1**, stable releases require Developer ID signatures
+and Apple notarization for both Finder apps and both standalone command-line
+tools. The release workflow submits all four together for each CPU. Apple
+must return `Accepted` for both submissions. Each Finder app also carries
+its own notarization ticket. The standalone executables have no stapled ticket.
+
+Choose the archive for your Mac and download `checksums.txt` from the
+**same release**. Compare the SHA-256 of the downloaded archive with the
+entry for its exact filename. If you also download the matching `_gui.json`
+receipt, check its SHA-256 before using it. In a schema 3 receipt, `sha256`
+covers the final Finder ZIP and `portable_sha256` covers the signed TAR.GZ.
+`original_portable_sha256` identifies the build input before release signing.
+The receipt also records the source revision, executable hashes and Apple's
+submission result.
+
+Releases through v2.15.0 predate this signing process. Their Finder apps
+and the Finder apps in ordinary pull request and main-branch builds use
+ad hoc signatures. These detect changes to a sealed bundle but do not
+identify a publisher or provide an Apple notarization ticket.
+
 ## CLI installation
 
 Download the appropriate `entropy-service_<version>_darwin_<architecture>.tar.gz`
-from [v2.6.0 or newer](https://github.com/fantuz/entropy-service/releases/latest). It contains both `entropy-server` and
-`entropy-client`. Compare the archive with that release's `checksums.txt`:
+from [Releases](https://github.com/fantuz/entropy-service/releases/latest).
+It contains both `entropy-server` and `entropy-client`. In your download
+directory, calculate the archive checksum with
 
 ```sh
 shasum -a 256 entropy-service_*_darwin_*.tar.gz
 ```
 
-Extract it into a directory you own. The CLI binaries need neither Go nor
-Homebrew. These binaries ship without a Developer ID signature or Apple
-notarization. Verify the published checksum before approving a first launch.
+Extract the verified archive into a directory you own. The CLI binaries
+need neither Go nor Homebrew. For a stable release from v2.15.1 onward,
+run these checks from the extracted directory before first use.
+
+```sh
+for tool in ./entropy-server ./entropy-client; do
+  codesign --verify --strict --verbose=2 "$tool" || break
+  codesign --display --verbose=4 "$tool"
+  shasum -a 256 "$tool"
+done
+```
+
+Check for a `Developer ID Application` authority and a timestamp on both
+tools. Each standalone CLI also serves as its Finder app's helper. Compare
+the SHA-256 of each tool with the matching `helper` entry under
+`executables.server` or `executables.client` in the schema 3 receipt.
+If a checksum or signature fails, stop and obtain a fresh copy from the
+release page.
 
 For a local demonstration, run the server in one Terminal:
 
@@ -63,12 +101,12 @@ In the release's **Assets**, choose `entropy-service_<version>_darwin_arm64_gui.
 for Apple Silicon or `entropy-service_<version>_darwin_amd64_gui.zip` for Intel.
 **About This Mac** shows the chip or processor. Download `checksums.txt` from
 the same release and run `shasum -a 256` on the ZIP. Compare the result with
-the entry for that exact filename before opening it. The adjacent
-`_gui.json` file records the signed launcher and CLI identities for both apps
-on this CPU and is covered by the same checksum manifest. [Release downloads](https://github.com/fantuz/entropy-service/releases)
+the entry for that exact filename before opening it. The matching
+[`_gui.json` receipt](#verify-a-macos-release) lists the launcher and
+bundled CLI hashes for both apps on this CPU. [Release downloads](https://github.com/fantuz/entropy-service/releases)
 
 1. Install the desktop runtime with `brew install gtk4 pygobject3`. [Install Homebrew](https://brew.sh/)
-2. Double-click the ZIP in Finder and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app carries its matching CLI and can be moved independently.
+2. Double-click the ZIP in Finder and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app carries its matching CLI and can be moved independently. [Check both apps](#check-the-installed-apps) before opening them.
 3. Open **Entropy Server** to monitor a running server or click **Start** to launch one. Open **Entropy Client** and click **Start** to begin acquisition. For a local HTTPS server, select **Set up a self-signed certificate** in the server window and store the certificate and key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
 
 Finder can launch the app from a different working directory than Terminal.
@@ -78,14 +116,31 @@ bundle, it switches to your home directory so a relative export cannot modify
 the installed app. When launched from another working directory in Terminal,
 relative paths use that directory.
 
-Each app has an ad-hoc signature that seals its executable and bundled files.
-Anyone can create an ad-hoc signature. Apple Developer ID signing and
-notarization would additionally provide an identified publisher and an Apple
-notarization check. You can verify the integrity of the extracted apps with
+### Check the installed apps
+
+Verify the integrity of both installed apps in Terminal.
 
 ```sh
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Server.app"
 codesign --verify --deep --strict --verbose=2 "/Applications/Entropy Client.app"
+```
+
+For stable releases from v2.15.1 onward, check the signing identity and
+Gatekeeper assessment of each app.
+
+```sh
+for app in "/Applications/Entropy Server.app" "/Applications/Entropy Client.app"; do
+  codesign --display --verbose=4 "$app"
+  spctl --assess --type execute --verbose=4 "$app" || break
+done
+```
+
+If you have Apple's developer tools installed, you can also check both
+attached tickets.
+
+```sh
+xcrun stapler validate "/Applications/Entropy Server.app"
+xcrun stapler validate "/Applications/Entropy Client.app"
 ```
 
 If verification reports `a sealed resource is missing or invalid`, run
@@ -111,10 +166,10 @@ the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
 (Intel and Apple Silicon) and macOS 26 (Apple Silicon). Installing GTK on
 older macOS versions also depends on Homebrew package availability.
 
-If Gatekeeper blocks the first launch, confirm the download source and
-checksum, and verify that the extracted app passes the signature check above. For a verified copy that you choose to trust, try opening it once,
-then use **System Settings → Privacy & Security → Open Anyway** for that app.
-Keep Gatekeeper enabled. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
+If Gatekeeper blocks a current release, keep it enabled. Recheck the version,
+download source, checksum and signature. If a fresh download still fails,
+report the version, CPU and failing check. Avoid sharing personal file paths.
+[Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 ## Homebrew installation
 
@@ -128,8 +183,11 @@ entropy-client-gui
 ```
 
 Homebrew installs both CLI commands (`entropy-server`, `entropy-client`)
-and the two GUI launchers with their GTK dependencies. The formula downloads
-a versioned archive for the current CPU and checks its SHA-256. Run
+and two Terminal launchers with their GTK dependencies. The formula uses
+the TAR.GZ for your CPU and checks its SHA-256. It does not install the
+Finder apps. The formula can still point to an older version after a release.
+Use `brew info fantuz/entropy-service/entropy-service` to check the version
+before relying on the [release signing policy](#verify-a-macos-release). Run
 `brew test fantuz/entropy-service/entropy-service` to check the installed
 CLI commands and desktop launcher files. From Terminal in your Mac desktop
 session, run `entropy-server-gui --help` and `entropy-client-gui --help` to

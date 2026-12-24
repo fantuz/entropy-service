@@ -59,6 +59,9 @@ redaction and continued health of an independent real server. Separate checks
 receive and fully analyse an actual 32 MiB frame while keeping the GUI preview
 and report history bounded.
 
+The diagnostics capture shows the interface before the
+[v2.15.0 appearance changes](desktop-gui.md#appearance).
+
 ![Client diagnostics after a controlled truncated response](images/desktop-gui-client-diagnostics.png)
 
 Native GTK CI on Linux, Windows, Intel Mac and Apple Silicon additionally

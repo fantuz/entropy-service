@@ -231,6 +231,9 @@ Windows benchmark, endurance result or universal capacity claim. The
 settings and final rates. Controlled slow-response tests separately check bounds,
 recovery, byte/analysis accounting, cancellation and preserved generation errors.
 
+The capture below shows the Linux client during the original measurement.
+It predates the [v2.15.0 appearance changes](desktop-gui.md#appearance).
+
 ![Linux client using adaptive pacing against an actual CPU backend](images/desktop-gui-client-performance.png)
 
 Native macOS CI also exposed a close-during-fullscreen-animation crash. Shutdown

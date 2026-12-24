@@ -130,9 +130,12 @@ until you change it there or reopen it.
 | --- | --- |
 | [![Server GUI in the Light appearance with READY health](images/desktop-gui-server-light.webp)](images/desktop-gui-server-light.webp) | [![Client GUI in the Light appearance with a live waterfall](images/desktop-gui-client-light.webp)](images/desktop-gui-client-light.webp) |
 
-**System** follows GTK's own light or dark preference, including a change GTK
-reports while the window is open. Older GTK releases do not always read the
-desktop's dark-style switch, on any platform; choose Light or Dark there.
+**System** follows the desktop's light or dark preference while the window is
+open. On Linux with GTK before 4.20, the window opens using GTK's preference
+and checks the running [Settings portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html)
+in the background. If the portal is unavailable, slow or has no preference,
+the window keeps following GTK. Choose Light or Dark to override the desktop.
+
 `--theme system|light|dark` overrides the saved choice for one run without
 saving it, for example `entropy-server-gui --theme light` or
 `./entropy-gui --view client --theme light`. Pass it before `--`.
@@ -425,10 +428,17 @@ while the client is stopped to change its connection and sampling settings.
 
 ### Windows interface
 
-The native Windows server options editor and running client waterfall. They were
-captured before v2.15.0 and show the earlier colors; see [Appearance](#appearance):
+These screenshots show the bundled Windows installer in the default **Dark**
+[appearance](#appearance). The [v2.15.0 installer test](https://github.com/fantuz/entropy-service/actions/runs/50717246684)
+uses a temporary installation directory and local ports that vary by run.
+
+Open **Options** before starting the server to select the source and listeners.
 
 [![Windows server options](images/desktop-gui-windows-server-options.png)](images/desktop-gui-windows-server-options.png)
+
+The running client adds rows to the waterfall as samples arrive. The test sets
+the threshold to 8 bits per byte to demonstrate **WARN** on a sample below it.
+
 [![Windows client waterfall](images/desktop-gui-windows-client.png)](images/desktop-gui-windows-client.png)
 
 ### Monitor a separately started server
@@ -487,6 +497,9 @@ stopped. The same editor is used on Linux, Windows and macOS.
 | Waterfall mapping: byte hue, RGB or grayscale | Source timeout, maximum sample size, required device and optional CPU/cookie flags |
 | Up to 32 MiB per response; 0 analyses the full frame | LAB enablement/registry, global and LAB Host names, remote-access opt-in, bridge and memory limits |
 | Automatically opened failure diagnostics | Independent public/private/debug TCP ceilings, local debug/pprof, and HTTPS browser-preference cookies |
+
+These two Options editors show the colors used before v2.15.0. See
+[Appearance](#appearance) for the current theme controls.
 
 [![Client options editor](images/desktop-gui-client-options.png)](images/desktop-gui-client-options.png)
 [![Server options editor](images/desktop-gui-server-options.png)](images/desktop-gui-server-options.png)

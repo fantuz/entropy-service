@@ -39,11 +39,85 @@ jobs:
     needs:
       - packages
     uses: ./.github/workflows/windows-package.yml
+  sign-macos:
+    name: Sign and notarize macOS (${{ matrix.arch }})
+    needs: [validate, packages]
+    if: >-
+      github.repository == 'fantuz/entropy-service' &&
+      github.event_name == 'push' && github.ref_type == 'tag'
+    environment: apple-signing
+    permissions:
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: macos-15-intel}
+          - {arch: arm64, runner: macos-15}
+    outputs:
+      amd64_id: ${{ steps.identify.outputs.amd64_id }}
+      arm64_id: ${{ steps.identify.outputs.arm64_id }}
+    env:
+      MACOS_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the validated release tag and main ancestry
+        run: |
+          test "$GITHUB_REF" = "refs/tags/v$(cat VERSION)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: macos-cli-archives
+          path: macos-downloads
+      - name: Stage both app bundles without launching downloaded programs
+        run: |
+          version=$(cat VERSION)
+          python3 scripts/build_macos_apps.py --stage-only \
+            --archive "macos-downloads/entropy-service_${version}_darwin_${MACOS_ARCH}.tar.gz" \
+            --arch "$MACOS_ARCH" --version "$version" --source-sha "$GITHUB_SHA" --output unsigned-apps
+      - name: Require Developer ID, Apple acceptance and two verified app tickets
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGN_ID: ${{ secrets.APPLE_SIGN_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: bash scripts/apple_keychain.sh
+      - id: signed
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: signed-macos-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: signed-apps/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - id: identify
+        env:
+          ARTIFACT_ID: ${{ steps.signed.outputs.artifact-id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          echo "${MACOS_ARCH}_id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
   macos:
     name: Validate macOS before publishing
-    needs: [packages]
+    needs: [packages, sign-macos]
     uses: ./.github/workflows/macos.yml
     with:
+      notarized: true
+      signed_amd64_id: ${{ needs.sign-macos.outputs.amd64_id }}
+      signed_arm64_id: ${{ needs.sign-macos.outputs.arm64_id }}
       # Releases must launch the exact qualified Apple Silicon package on the
       # newest supported macOS generation before any asset is published.
       compatibility: true
@@ -85,6 +159,7 @@ jobs:
       - endurance
       - containers
       - gui-installer
+      - sign-macos
       - macos
     runs-on: ubuntu-24.04
     timeout-minutes: 20

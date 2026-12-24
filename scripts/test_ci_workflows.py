@@ -172,11 +172,41 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual("Validate tagged commit before publishing", jobs["validate"]["name"])
         self.assertEqual("always()", jobs["validate"]["if"])
         self.assertEqual({"docs", "quality", "fuzz", "race", "terminal", "packages"}, set(jobs["validate"]["needs"]))
-        self.assertEqual({"validate", "browser", "windows", "windows-package", "endurance", "containers", "gui-installer", "macos"},
+        self.assertEqual({"validate", "browser", "windows", "windows-package", "endurance", "containers",
+                          "gui-installer", "sign-macos", "macos"},
                          set(jobs["release"]["needs"]))
         for name in ("docs", "quality", "fuzz", "race", "terminal", "packages"):
             self.assertNotIn("if", jobs[name])
             self.assertEqual("${{ github.ref_name }}", jobs[name]["with"]["release_tag"])
+
+    def test_only_release_signing_can_access_apple_keys(self):
+        release = workflow("release")["jobs"]
+        signer = release["sign-macos"]
+        self.assertEqual("apple-signing", signer["environment"])
+        self.assertEqual({"contents": "read"}, signer["permissions"])
+        self.assertEqual({"validate", "packages"}, set(signer["needs"]))
+        self.assertEqual({"amd64", "arm64"}, {row["arch"] for row in signer["strategy"]["matrix"]["include"]})
+        self.assertIn("github.repository == 'fantuz/entropy-service'", signer["if"])
+        self.assertIn("github.ref_type == 'tag'", signer["if"])
+        for step in signer["steps"]:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+        self.assertTrue(any("--stage-only" in step.get("run", "") for step in signer["steps"]))
+        exposed = [step["run"] for job in release.values() for step in job.get("steps", [])
+                   if "secrets.APPLE_" in str(step)]
+        self.assertEqual(["bash scripts/apple_keychain.sh"], exposed)
+        mac = workflow("macos")
+        self.assertNotIn("secrets.APPLE_", str(mac))
+        self.assertEqual("false", mac["on"]["workflow_call"]["inputs"]["notarized"]["default"])
+        self.assertIn("sign-macos", release["macos"]["needs"])
+        self.assertEqual("true", release["macos"]["with"]["notarized"])
+        for arch in ("amd64", "arm64"):
+            self.assertEqual("${{ needs.sign-macos.outputs." + arch + "_id }}",
+                             release["macos"]["with"]["signed_" + arch + "_id"])
+        for job in mac["jobs"].values():
+            self.assertTrue(any("test_macos_finder.py" in s.get("run", "") and "--require-notarized" in s["run"]
+                                for s in job["steps"]))
+        self.assertIn("--notarized macos-apps", str(mac["jobs"]["macos"]["steps"]))
 
     def test_published_release_downloads_checked_with_read_only_access(self):
         document = workflow("ci-docs")

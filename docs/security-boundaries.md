@@ -127,6 +127,7 @@ trusted-Host check reduce accidental exposure but do not authenticate clients.
 | **B7 — Upload into server** | POST + octet-stream + 32 MiB body cap; bounded analysis and digest computation. | Untrusted data consumes CPU/bandwidth; uploads are disclosed to the server operator. |
 | **B8 — Monitoring, LAB and debugging** | Metrics and enabled LAB routes default to private loopback HTTP; LAB is disabled by default; pprof has a separate small loopback boundary if enabled. | Loopback/private routing is not user authentication; local users, tunnels and proxies can expose sensitive operations or metadata. |
 | **B9 — Packaging/deployment** | Packaged unit defaults to a restricted unprivileged identity, loopback public/private HTTP listeners, disabled LAB and explicit service activation; release CI runs Go/race/lint/snapshot checks. | Upgrading an already-enabled service preserves its running process until restart; operator must authorize QRNG permissions, certificate/access policy and wider exposure. |
+| **B10 — macOS release signing** | From v2.15.1, [stable macOS releases](ci.md#parallel-validation-and-archive-provenance) require Developer ID signing, Apple acceptance for each CPU and stapled tickets for both Finder apps per CPU. | Protect the signing environment and [verify the final downloads](macos.md#verify-a-macos-release). The separately installed Homebrew GTK runtime is outside the signed app bundles. |
 
 ## 4. Entropy-source behavior: exact failure policy
 

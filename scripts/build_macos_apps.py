@@ -116,9 +116,19 @@ def sign(path, identifier):
            "--identifier", identifier, path)
 
 
-def signature_cdhash(detail, identifier):
+def signature_cdhash(detail, identifier, developer_id=False):
     lines = detail.splitlines()
-    if "Signature=adhoc" not in lines or "Identifier=" + identifier not in lines:
+    if "Identifier=" + identifier not in lines:
+        raise ValueError(f"unexpected signature identifier for {identifier}")
+    if developer_id:
+        team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", detail, re.M)
+        if (not team or "Signature=adhoc" in lines
+                or not any(line.startswith("Authority=Developer ID Application: ")
+                           and line.endswith(f" ({team[1]})") for line in lines)
+                or not re.search(r"^Timestamp=(?!none$).+", detail, re.M)
+                or not re.search(r"\bflags=0x[0-9a-fA-F]+\([^)]*\bruntime\b", detail)):
+            raise ValueError(f"expected a timestamped Developer ID runtime signature for {identifier}")
+    elif "Signature=adhoc" not in lines:
         raise ValueError(f"expected ad-hoc signature for {identifier}")
     # codesign lists alternative CandidateCDHash and CDHashFull fields too.
     # CDHash is the selected, 20-byte code directory identifier.
@@ -128,11 +138,12 @@ def signature_cdhash(detail, identifier):
     return hashes[0].lower()
 
 
-def verify_signature(path, identifier, executable=None):
-    native("/usr/bin/codesign", "--verify", "--strict", path)
+def verify_signature(path, identifier, executable=None, developer_id=False):
+    requirement = ["-R=anchor apple generic"] if developer_id else []
+    native("/usr/bin/codesign", "--verify", "--strict", *requirement, path)
     detail = subprocess.check_output(["/usr/bin/codesign", "--display", "--verbose=4", executable or path],
                                      stderr=subprocess.STDOUT, text=True)
-    return signature_cdhash(detail, identifier)
+    return signature_cdhash(detail, identifier, developer_id)
 
 
 def make_bundle(root, role, inputs, launcher, info):
@@ -152,7 +163,7 @@ def make_bundle(root, role, inputs, launcher, info):
     sign(contents.parent, info["CFBundleIdentifier"])
 
 
-def verify_extracted(root, role, info, cpu):
+def verify_extracted(root, role, info, cpu, developer_id=False, *, execute=True):
     app = root / (info["CFBundleName"] + ".app")
     contents = app / "Contents"
     identifier = info["CFBundleIdentifier"]
@@ -168,22 +179,24 @@ def verify_extracted(root, role, info, cpu):
             raise ValueError(f"expected thin {cpu} executable: {executable}")
         check_system_libraries(native("/usr/bin/otool", "-L", executable))
     executables = {
-        "launcher": {"cdhash": verify_signature(app, identifier, executable=main), "sha256": file_digest(main)},
-        "helper": {"cdhash": verify_signature(helper, identifier + ".cli"), "sha256": file_digest(helper)},
+        "launcher": {"cdhash": verify_signature(app, identifier, main, developer_id), "sha256": file_digest(main)},
+        "helper": {"cdhash": verify_signature(helper, identifier + ".cli", developer_id=developer_id),
+                   "sha256": file_digest(helper)},
     }
     # codesign can rewrite Mach-O load commands. Exercise the finished helper
     # just as the GTK startup inspector does, without starting any listener.
-    description = json.loads(native(helper, "-describe-json"))
-    if description.get("role") != role or description.get("type") != "configuration":
-        raise ValueError(f"unexpected packaged CLI configuration for {role}")
-    if "--view" not in native(main, "--help"):
-        raise ValueError(f"relocated {app.name} did not run its packaged GUI launcher")
+    if execute:
+        description = json.loads(native(helper, "-describe-json"))
+        if description.get("role") != role or description.get("type") != "configuration":
+            raise ValueError(f"unexpected packaged CLI configuration for {role}")
+        if "--view" not in native(main, "--help"):
+            raise ValueError(f"relocated {app.name} did not run its packaged GUI launcher")
     # Starting Python must not add bytecode or modify the sealed resources.
     native("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
     return executables
 
 
-def build(archive, arch, version, source_sha, output):
+def build(archive, arch, version, source_sha, output, *, stage_only=False):
     cpu = ARCHES[arch]
     if sys.platform != "darwin" or platform.machine() != cpu:
         raise ValueError(f"bundle qualification requires native macOS {cpu}")
@@ -210,7 +223,8 @@ def build(archive, arch, version, source_sha, output):
         native("/usr/bin/ditto", "-c", "-k", "--norsrc", stage, zipped)
         unpacked = work / "Moved Applications"
         native("/usr/bin/ditto", "-x", "-k", zipped, unpacked)
-        executables = {role: verify_extracted(unpacked, role, info, cpu) for role, info in metadata.items()}
+        executables = {role: verify_extracted(unpacked, role, info, cpu, execute=not stage_only)
+                       for role, info in metadata.items()}
         receipt = {
             "schema": 2, "source_sha": source_sha, "version": version, "arch": arch,
             "archive": zipped.name, "sha256": file_digest(zipped), "portable_sha256": portable_sha,
@@ -231,11 +245,13 @@ def main():
     parser.add_argument("--version", help="also require the archive to match this version")
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--stage-only", action="store_true",
+                        help="verify the staged bundles without running package code in a signing job")
     args = parser.parse_args()
     version = archive_version(args.archive, args.arch)
     if args.version is not None and args.version != version:
         parser.error("portable archive version differs from --version")
-    build(args.archive.resolve(), args.arch, version, args.source_sha, args.output.resolve())
+    build(args.archive.resolve(), args.arch, version, args.source_sha, args.output.resolve(), stage_only=args.stage_only)
 
 
 if __name__ == "__main__":
