@@ -160,7 +160,7 @@ jobs:
         run: sh scripts/test-package-service.sh
         if: inputs.suite == 'quality'
       - name: Run linters
-        uses: golangci/golangci-lint-action@v9.3.0
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.12.2
           args: --timeout=3m0s

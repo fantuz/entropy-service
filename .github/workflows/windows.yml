@@ -48,7 +48,7 @@ jobs:
         run: go vet ./...
         if: (inputs.full)
       - name: Run Windows linters
-        uses: golangci/golangci-lint-action@v9.3.0
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.12.2
           args: --timeout=3m0s
