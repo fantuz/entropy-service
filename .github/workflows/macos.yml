@@ -180,6 +180,9 @@ jobs:
       - name: Install and exercise the pinned Homebrew formula on Intel
         if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && steps.bindings.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
+      - name: Repeat unlimited client interruption after the first measured sample on Intel
+        if: inputs.full && matrix.arch == 'amd64'
+        run: go test -race ./cmd/entropy-client -run '^TestUnlimitedRunEndsWithInterruptSummary$' -count=30 -timeout=3m
       - name: Test native Go code with race detector
         if: (inputs.full)
         run: go test -race -count=1 -timeout=8m ./...
