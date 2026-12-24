@@ -125,6 +125,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self.appearance_status = ""
         self._appearance_applying = False
         self._gtk_watch = None
+        self._portal = None
         self.system_dark = self.system_is_dark()
         self.css_provider = Gtk.CssProvider()
         self.css_provider.connect("parsing-error", self._css_error)
@@ -520,12 +521,19 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if settings.get_property(name) != wanted:
             settings.set_property(name, wanted)
 
-    def _gtk_preference_changed(self, _settings, _property):
+    def _stop_portal(self):
+        if self._portal is not None:
+            self._portal.close()
+            self._portal = None
+
+    def _gtk_preference_changed(self, _settings=None, _property=None):
         # System follows the desktop while the window is open. Explicit choices
         # and this window's own changes are not reactions to the desktop.
         if self._appearance_applying or self._closing or self.appearance_mode != "system":
             return
-        dark = self.system_is_dark()
+        dark = self._portal.dark if self._portal is not None else None
+        if dark is None:
+            dark = self.system_is_dark()
         if dark != self.system_dark:
             self.system_dark = dark
             self._restyle(appearance.resolve("system", dark))
@@ -549,9 +557,16 @@ class DesktopWindow(Gtk.ApplicationWindow):
         self._appearance_applying = True
         try:
             self.appearance_mode = mode
+            self._stop_portal()
             if mode == "system":
                 self._follow_gtk()
                 self.system_dark = self.system_is_dark()
+                if sys.platform == "linux" and self._gtk_appearance_setting() == GTK_PREFER_DARK:
+                    # Reuse GTK's registered bus and keep startup independent of any portal reply.
+                    bus = self.get_application().get_dbus_connection()
+                    if bus is not None:
+                        from .portal import PortalPreference
+                        self._portal = PortalPreference(bus, self._gtk_preference_changed)
             variant = appearance.resolve(mode, self.system_dark)
             if mode != "system":
                 self._override_gtk(variant == "dark")
@@ -1611,6 +1626,7 @@ class DesktopWindow(Gtk.ApplicationWindow):
         if self._stopping or self.session and self.session.snapshot()["running"]:
             return
         self._destroyed = True
+        self._stop_portal()
         if self._fullscreen_source is not None:
             GLib.source_remove(self._fullscreen_source)
             self._fullscreen_source = None

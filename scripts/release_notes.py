@@ -23,6 +23,54 @@ LINK = re.compile(
     r"(?P<bare>https?://[^\s<>)]*/(?:releases/(?:latest/)?download|blob)/[^\s<>)]+)"
 )
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+LIST_ITEM = re.compile(r"^ *(?:[-+*]|\d{1,9}[.)])[ \t]+")
+BLOCK = re.compile(
+    r"#{1,6}(?:\s|$)|>|<|\[[^]]+\]:|"  # Heading, quote, HTML or reference definition.
+    r"=+$|(?:-\s*)+$|(?:\*\s*){3,}$|(?:_\s*){3,}$"  # Setext underline or rule.
+)
+
+
+def release_lines(text):
+    """Yield (line, literal) pairs. GitHub displays soft wraps in release bodies."""
+    fence = None
+    indent = 0
+    paragraph = []
+    for line in text.splitlines(keepends=True):
+        # Measure code indentation relative to the current list item's text.
+        relative = line.removeprefix(" " * indent)
+        if fence:
+            if relative.strip().startswith(fence) and not relative.strip().rstrip(fence[0]):
+                fence = None
+            yield line, True
+            continue
+        literal = relative.startswith(("    ", "\t"))
+        item = None if literal else LIST_ITEM.match(line)
+        if item:
+            indent = item.end()
+            relative = line[indent:]
+        if marker := FENCE.match(relative):
+            fence = marker[1]
+            literal = True
+        content = line.strip()
+        # Keep rows with or without outer pipes separate, including the header.
+        block = literal or not content or "|" in line or BLOCK.match(content)
+        if not item and (not content or not line.startswith(" ")):
+            indent = 0
+        if paragraph and (block or item):
+            yield " ".join(paragraph), False
+            paragraph.clear()
+        if block:
+            yield line, literal
+            continue
+        if paragraph:
+            paragraph[-1] = paragraph[-1].rstrip(" \t\r\n")
+            line = line.lstrip(" \t")
+        paragraph.append(line)
+        if line.rstrip("\r\n").endswith(("  ", "\\")):
+            yield " ".join(paragraph), False
+            paragraph.clear()
+    if paragraph:
+        yield " ".join(paragraph), False
 
 
 def markdown_anchors(path):
@@ -91,17 +139,11 @@ def render(text, root, repository, tag, assets=None, *, check_files=True):
         suffix = original[len(url.path):]
         return f"{match['prefix']}https://github.com/{repository}/blob/{tag}/{path}{suffix}"
 
-    fence = None
     lines = []
     downloads = False
     position = 0
-    for line in text.splitlines(keepends=True):
-        if fence:
-            if line.strip().startswith(fence) and not line.strip().rstrip(fence[0]):
-                fence = None
-        elif marker := FENCE.match(line):
-            fence = marker[1]
-        elif not line.startswith(("    ", "\t")):
+    for line, literal in release_lines(text):
+        if not literal:
             if re.match(r"^ {0,3}#{1,2}[ \t]+", line):
                 downloads = bool(re.match(r"^ {0,3}#{1,2}[ \t]+Downloads\b", line, re.I))
             line = LINK.sub(expand, line)
