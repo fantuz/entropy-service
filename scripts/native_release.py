@@ -14,7 +14,7 @@ import zipfile
 from check_release_downloads import ALIASES, read_checksums
 from oci_release import names_for, regular, verify as verify_oci
 from prepare_gui_release import verify_artifacts
-from release_notes import render
+from release_notes import render, requires_disk_images
 
 
 VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?"
@@ -130,8 +130,19 @@ def verify_portable_executables(archive, executables):
         raise ValueError("missing signed macOS CLI: " + ", ".join(sorted(expected)))
 
 
+def _submission(record, arch):
+    submission = record.get("id") if isinstance(record, dict) else None
+    try:
+        identifier = UUID(str(submission))
+    except ValueError as error:
+        raise ValueError("invalid macOS notarization submission ID: " + arch) from error
+    if not identifier.int or submission != str(identifier):
+        raise ValueError("invalid macOS notarization submission ID: " + arch)
+    return submission
+
+
 def _verified_macos_payload(folder, native, version, source_sha, arch, require_notarized):
-    """Return the verified public files and the Apple submission ID, if applicable."""
+    """Return the verified public files and distinct Apple submission IDs."""
     if not re.fullmatch(VERSION_PATTERN, version) or not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise ValueError("invalid macOS qualification identity")
     stem = f"entropy-service_{version}_darwin_{arch}"
@@ -140,6 +151,9 @@ def _verified_macos_payload(folder, native, version, source_sha, arch, require_n
     portable = native / (stem + ".tar.gz")
     signed = folder / portable.name
     inventory = {archive.name, receipt.name}
+    image = archive.with_suffix(".dmg") if require_notarized and requires_disk_images(version) else None
+    if image:
+        inventory.add(image.name)
     if require_notarized:
         inventory.add(signed.name)
     if folder.is_symlink() or not folder.is_dir() or {p.name for p in folder.iterdir()} != inventory:
@@ -161,29 +175,35 @@ def _verified_macos_payload(folder, native, version, source_sha, arch, require_n
     if not isinstance(evidence, dict) or not isinstance(evidence.get("schema"), int):
         raise ValueError("invalid macOS signature evidence: " + arch)
     executables = evidence.pop("executables", None)
-    submission = None
+    submissions = set()
     if require_notarized:
         regular(signed)
         with signed.open("rb") as stream:
             signed_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-        notarization = evidence.get("notarization")
-        submission = notarization.get("id") if isinstance(notarization, dict) else None
-        try:
-            identifier = UUID(str(submission))
-        except ValueError as error:
-            raise ValueError("invalid macOS notarization submission ID: " + arch) from error
-        if not identifier.int or submission != str(identifier):
-            raise ValueError("invalid macOS notarization submission ID: " + arch)
+        submission = _submission(evidence.get("notarization"), arch)
+        submissions.add(submission)
         expected.update(schema=3, signing="developer-id", original_portable_sha256=portable_hash,
                         portable_sha256=signed_hash, notarization={"id": submission, "status": "Accepted",
                                                                   "stapled": ["server", "client"]})
+        if image:
+            regular(image)
+            disk = evidence.get("disk_image")
+            disk_id = _submission(disk, arch)
+            if disk_id in submissions or disk.get("stapled") is not True:
+                raise ValueError("expected a separate stapled disk image ticket")
+            submissions.add(disk_id)
+            with image.open("rb") as stream:
+                image_hash = hashlib.file_digest(stream, "sha256").hexdigest()
+            expected.update(schema=4, disk_image={"name": image.name, "sha256": image_hash,
+                                                "id": disk_id, "status": "Accepted", "stapled": True})
     if evidence != expected:
         raise ValueError("macOS GUI signature evidence does not match the staged release: " + arch)
     verify_signed_executables(archive, executables)
     if require_notarized:
         verify_portable_executables(signed, executables)
-        return (archive, receipt, signed), submission
-    return (archive, receipt), None
+        files = (archive, receipt, signed)
+        return files + ((image,) if image else ()), submissions
+    return (archive, receipt), submissions
 
 
 def verified_macos_archive(folder, native, version, source_sha, arch, *, require_notarized=False):
@@ -201,12 +221,11 @@ def verified_macos_apps(directory, native, version, source_sha):
     submissions = set()
     notarized = requires_notarization(version)
     for arch in MACOS_ARCHES:
-        payload, submission = _verified_macos_payload(directory / ("macos-gui-" + arch), native,
-                                                     version, source_sha, arch, notarized)
-        if notarized:
-            if submission in submissions:
-                raise ValueError("duplicate Apple submission ID across macOS architectures")
-            submissions.add(submission)
+        payload, ids = _verified_macos_payload(directory / ("macos-gui-" + arch), native,
+                                              version, source_sha, arch, notarized)
+        if ids & submissions:
+            raise ValueError("duplicate Apple submission ID across macOS architectures")
+        submissions.update(ids)
         files.extend(payload)
     return files
 
@@ -278,6 +297,8 @@ def main():
         # Recovery uses this same command in the original source checkout.
         tag = "v" + args.version
         notes = Path("docs/releases") / (tag + ".md")
+        if requires_disk_images(args.version) and not notes.is_file():
+            parser.error("curated release notes are required for disk image downloads")
         if notes.is_file():
             render(notes.read_text(encoding="utf-8"), Path.cwd(), args.repository, tag,
                    assets={*files, "checksums.txt"})

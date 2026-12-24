@@ -102,6 +102,10 @@ and any accompanying container commands within the first 9,997 characters
 after link expansion. The GitHub releases list can otherwise cut off a row
 or command even when the individual tag page displays it correctly.
 
+For stable versions after v2.16.0, the renderer adds Apple Silicon and
+Intel DMG links below the Downloads heading unless you already linked
+those images yourself. Keep both Finder ZIPs and both TAR.GZ links.
+
 Preview a release from its source checkout with
 `python3 scripts/release_notes.py v2.15.0 --repository fantuz/entropy-service`.
 The renderer checks local files and Markdown headings, including absolute

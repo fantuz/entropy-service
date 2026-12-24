@@ -163,6 +163,42 @@ class NativeReleaseTests(unittest.TestCase):
                             main()
             directory.rename(self.root / ("checked-" + str(notarized)))
 
+    def test_disk_images_are_pinned_to_architecture_and_separate_acceptances(self):
+        self.stage_version("2.16.1")
+        directory = self.macos_fixtures(notarized=True)
+
+        def verified():
+            return verified_macos_apps(directory, self.native, self.version, self.sha)
+
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            verified()
+        for index, arch in enumerate(("amd64", "arm64")):
+            folder = directory / ("macos-gui-" + arch)
+            path, = folder.glob("*.json")
+            receipt = json.loads(path.read_text())
+            image = path.with_suffix(".dmg")
+            image.write_bytes(arch.encode())
+            item = {"name": image.name, "sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+                    "status": "Accepted", "stapled": True,
+                    "id": f"abcdef12-3456-7890-abcd-01234567890{index}"}
+            receipt.update(schema=4, disk_image=item)
+            path.write_text(json.dumps(receipt))
+        files = verified()
+        self.assertEqual(len(files), 8)
+        self.assertEqual(sum(f.suffix == ".dmg" for f in files), 2)
+        config = yaml.safe_load(publication_config({f.name: f for f in files}))
+        self.assertEqual(config["release"]["extra_files"], config["checksum"]["extra_files"])
+        for key, value in (("id", "abcdef12-3456-7890-abcd-012345678900"),
+                           ("id", receipt["notarization"]["id"]), ("name", "another.dmg"),
+                           ("stapled", False), ("stapled", 1), ("status", "Rejected")):
+            path.write_text(json.dumps({**receipt, "disk_image": {**item, key: value}}))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verified()
+        path.write_text(json.dumps(receipt))
+        image.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "evidence"):
+            verified()
+
     def test_notarized_packages_require_exact_receipts_and_distinct_acceptances(self):
         self.stage_version("2.15.1")
         directory = self.macos_fixtures(notarized=True)

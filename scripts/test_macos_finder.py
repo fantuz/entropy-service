@@ -13,6 +13,8 @@ import time
 
 from build_macos_apps import ARCHES, FINDER_MINIMUM, bundle_info, file_digest, verify_extracted
 from macos_installed_tree import unchanged_tree
+from macos_disk_image import create_image, verify_image
+from release_notes import requires_disk_images
 
 
 def app_process(app, *, gtk):
@@ -108,7 +110,8 @@ def main():
         subprocess.run(cmd, check=True)
     archive, = args.packages.glob("*_darwin_" + args.arch + "_gui.zip")
     receipt = json.loads(archive.with_suffix(".json").read_text())
-    expected = (3, "developer-id") if args.require_notarized else (2, "adhoc")
+    disks = requires_disk_images(receipt["version"])
+    expected = (4 if disks else 3, "developer-id") if args.require_notarized else (2, "adhoc")
     if ((receipt["schema"], receipt["signing"]) != expected or receipt["minimum_macos"] != FINDER_MINIMUM):
         raise ValueError("a native executable identity receipt is required")
     if args.require_notarized and receipt["notarization"]["status"] != "Accepted":
@@ -157,6 +160,19 @@ def main():
             print(f"{role}: verified macOS target {FINDER_MINIMUM}, launcher CDHash {actual['launcher']['cdhash']}, "
                   f"helper CDHash {actual['helper']['cdhash']}", flush=True)
             print(f"Finder help, {role} window and shutdown preserved the installed bundle.")
+
+        if args.require_notarized and disks:
+            image = archive.with_suffix(".dmg")
+            disk = receipt["disk_image"]
+            if (image.is_symlink() or disk["name"] != image.name or disk["sha256"] != file_digest(image)
+                    or disk["status"] != "Accepted" or disk["stapled"] is not True):
+                raise ValueError("disk image differs from the accepted release")
+            verify_image(image, payload, notarized=True)
+        elif not args.require_notarized:
+            # Exercise real disk creation and relocation without release credentials.
+            image = root / "Finder compilation rehearsal.dmg"
+            create_image(payload, image)
+            verify_image(image, payload, notarized=False)
 
         # Negative control on the temporary extracted copy only. Never repair or
         # re-sign it: a modified sealed resource must fail even via the alias.
