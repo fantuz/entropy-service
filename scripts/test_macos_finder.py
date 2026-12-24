@@ -17,14 +17,15 @@ from macos_installed_tree import unchanged_tree
 
 def app_process(app, *, gtk):
     # Match the unique temporary install, never another copy the user owns.
-    path = str(app / ("Contents/Resources/entropy-gui" if gtk else "Contents/MacOS/entropy-gui"))
+    target = "Contents/Resources/entropy-gui" if gtk else "Contents/MacOS/entropy-gui"
+    paths = {str(base / target) for base in (app, app.resolve(strict=True))}
     listing = subprocess.check_output(["/bin/ps", "-axww", "-o", "pid=,command="], text=True)
     for line in listing.splitlines():
         parts = line.strip().split(maxsplit=1)
         if len(parts) != 2:
             continue
-        if (gtk and path + " " in parts[1]) or (
-                not gtk and (parts[1] == path or parts[1].startswith(path + " "))):
+        if any((path + " " in parts[1] if gtk else
+                (parts[1] == path or parts[1].startswith(path + " "))) for path in paths):
             return int(parts[0]), parts[1]
     return None
 
@@ -43,7 +44,7 @@ def launch(app, role, window_probe, root, *, gtk):
     try:
         deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
-            found = app_process(physical, gtk=gtk)
+            found = app_process(app, gtk=gtk)
             if found:
                 pid, command = found
                 if gtk and not any(args in command for args in expected):
@@ -57,13 +58,13 @@ def launch(app, role, window_probe, root, *, gtk):
         else:
             raise RuntimeError(f"{role} app did not launch its packaged {kind} interface")
     finally:
-        found = app_process(physical, gtk=gtk)
+        found = app_process(app, gtk=gtk)
         if found:
             os.kill(found[0], signal.SIGINT if gtk else signal.SIGTERM)
             deadline = time.monotonic() + 8
-            while app_process(physical, gtk=gtk) and time.monotonic() < deadline:
+            while app_process(app, gtk=gtk) and time.monotonic() < deadline:
                 time.sleep(.1)
-            if app_process(physical, gtk=gtk):
+            if app_process(app, gtk=gtk):
                 os.kill(found[0], signal.SIGKILL)
                 raise RuntimeError(f"{role} {kind} Finder app did not close")
 

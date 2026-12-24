@@ -81,6 +81,7 @@ struct ModelTests {
 
     static func checkReports() throws {
         let start = #"{"schema_version":1,"type":"run_start"}"#
+        let measurement = #"{"schema_version":1,"type":"measurement_start"}"#
         let summary = #"{"schema_version":1,"type":"run_summary"}"#
         let sample = """
         {"schema_version":1,"type":"sample","elapsed_ms":4000,"received_bytes":2097152,
@@ -89,14 +90,16 @@ struct ModelTests {
         """.replacingOccurrences(of: "\n", with: "")
         var reader = ReportReader()
         var readings: [Reading] = []
-        for byte in (start + "\n" + sample + "\n" + summary + "\n").utf8 {
+        let stream = [start, measurement, sample, summary, ""].joined(separator: "\n")
+        for byte in stream.utf8 {
             if let result = try reader.append(byte) { readings.append(result) }
         }
         precondition(readings.count == 1 && readings[0].point == 524288)
         precondition(readings[0].metrics.count == 6)
         let warning = try Reading.report(Data(sample.replacingOccurrences(of: "OK", with: "WARN").utf8))
         precondition(warning?.metrics.contains(where: { $0.value == "WARN" }) == true)
-        for bad in ["{}", "partial", sample.replacingOccurrences(of: "4000", with: "0"),
+        for bad in ["{}", "partial", #"{"schema_version":1,"type":"unknown"}"#,
+                    sample.replacingOccurrences(of: "4000", with: "0"),
                     sample.replacingOccurrences(of: "1048576", with: "1048575"),
                     sample.replacingOccurrences(of: "7.999", with: "9"),
                     sample.replacingOccurrences(of: "OK", with: "other"),

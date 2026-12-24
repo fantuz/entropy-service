@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from macos_installed_tree import unchanged_tree
+from test_macos_finder import app_process
 
 from build_macos_apps import (
     archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
@@ -34,6 +35,23 @@ def fixture(archive, *, missing=None, replace=None, duplicate=None):
 
 
 class AppPackageTests(unittest.TestCase):
+    def test_finder_matches_only_the_app_under_test_through_alias_or_real_path(self):
+        alias = Path("Current Apps/Entropy Server.app")
+        physical = Path("Installed Apps/2.16.0/Entropy Server.app")
+        for base in (alias, physical):
+            executable = base / "Contents/MacOS/entropy-gui"
+            resource = base / "Contents/Resources/entropy-gui"
+            listing = (f"1 {executable}-other\n2 /bin/python {resource} --view server\n"
+                       f"3 {executable} -psn_test\n")
+            with patch.object(Path, "resolve", return_value=physical), \
+                    patch("test_macos_finder.subprocess.check_output", return_value=listing):
+                self.assertEqual(app_process(alias, gtk=True)[0], 2)
+                self.assertEqual(app_process(alias, gtk=False)[0], 3)
+            with patch.object(Path, "resolve", return_value=Path("Other.app")), \
+                    patch("test_macos_finder.subprocess.check_output", return_value=listing):
+                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=False))
+                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=True))
+
     def test_inputs_are_copied_from_the_archive_by_exact_name(self):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)

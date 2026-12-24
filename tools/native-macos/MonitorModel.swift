@@ -124,8 +124,11 @@ struct Reading {
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: record)
         guard header.schema_version == 1 else { throw MonitorError.invalidResponse }
-        if header.type == "run_start" || header.type == "run_summary" { return nil }
-        guard header.type == "sample" else { throw MonitorError.invalidResponse }
+        switch header.type {
+        case "run_start", "measurement_start", "run_summary": return nil
+        case "sample": break
+        default: throw MonitorError.invalidResponse
+        }
         let sample = try decoder.decode(Sample.self, from: record)
         guard sample.frame_bytes == MonitorSettings.frameBytes,
               sample.sample_bytes == sample.frame_bytes,
