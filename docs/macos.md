@@ -8,8 +8,8 @@ compatibility check. Choose a download or installation method below.
 | What you want | Installation |
 | --- | --- |
 | Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
-| Local monitoring on macOS 15 or later without Homebrew | Download the v2.16.0 or later Darwin GUI ZIP for your CPU. [Finder apps](#finder-apps) |
-| Remote monitoring, TLS options or the full waterfall | Install GTK and use [advanced GTK mode](#advanced-gtk-mode). |
+| Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
+| Remote monitoring, TLS options, the waterfall display or Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
 The Finder ZIPs are available from v2.10.0. Use the
@@ -23,14 +23,20 @@ tools. The release workflow submits all four together for each CPU. Apple
 must return `Accepted` for both submissions. Each Finder app also carries
 its own notarization ticket. The standalone executables have no stapled ticket.
 
-Choose the archive for your Mac and download `checksums.txt` from the
-**same release**. Compare the SHA-256 of the downloaded archive with the
-entry for its exact filename. If you also download the matching `_gui.json`
-receipt, check its SHA-256 before using it. In a schema 3 receipt, `sha256`
-covers the final Finder ZIP and `portable_sha256` covers the signed TAR.GZ.
-`original_portable_sha256` identifies the build input before release signing.
-The receipt also records the source revision, executable hashes and Apple's
-submission result.
+Starting with **v2.16.1**, each disk image is also signed and submitted
+separately to Apple. Each DMG carries its own notarization ticket.
+
+Download `checksums.txt` from the **same release** as the file you chose.
+In Terminal, type `shasum -a 256` followed by a space, drag the downloaded
+file into the window and press Return. Compare the result with the entry
+for that exact filename. If the hashes differ, stop and download a fresh copy.
+
+The optional `_gui.json` receipt for your CPU records the source revision,
+executable hashes and Apple's results. Check its SHA-256 before using it.
+In schemas 3 and 4, `sha256` covers the Finder ZIP, `portable_sha256` covers
+the signed TAR.GZ and `original_portable_sha256` identifies the build
+input before release signing. Schema 4 adds `disk_image` with the final DMG
+digest, Apple's separate submission ID and the ticket status.
 
 Releases through v2.15.0 predate this signing process. Their Finder apps
 and the Finder apps in ordinary pull request and main-branch builds use
@@ -63,7 +69,7 @@ done
 Check for a `Developer ID Application` authority and a timestamp on both
 tools. Each standalone CLI also serves as its Finder app's helper. Compare
 the SHA-256 of each tool with the matching `helper` entry under
-`executables.server` or `executables.client` in the schema 3 receipt.
+`executables.server` or `executables.client` in the receipt.
 If a checksum or signature fails, stop and obtain a fresh copy from the
 release page.
 
@@ -98,43 +104,45 @@ requests fail explicitly; they do not silently substitute an OS source.
 
 ## Finder apps
 
+Open **Apple menu → About This Mac** and check the chip or processor.
+In the [latest release](https://github.com/fantuz/entropy-service/releases/latest),
+choose **one** of the following files. The DMG and ZIP for the same CPU
+contain identical copies of **Entropy Server.app** and **Entropy Client.app**.
+
+| About This Mac | [Disk image](#install-from-a-disk-image) filename ending | [Finder ZIP](#install-from-the-zip) filename ending |
+| --- | --- | --- |
+| Intel processor | `_darwin_amd64_gui.dmg` | `_darwin_amd64_gui.zip` |
+| Apple M-series chip | `_darwin_arm64_gui.dmg` | `_darwin_arm64_gui.zip` |
+
+[v2.16.1](releases/v2.16.1.md#downloads) is the first published release
+with the native monitor and disk images. v2.16.0 was tagged but never
+published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
+
+[Verify the download](#verify-a-macos-release) before opening it. If you
+are upgrading, quit both apps before replacing your installed copies.
+On macOS 12–14, install the [GTK dependencies](#advanced-gtk-mode)
+before first launch.
+
 ### Install from a disk image
 
-Stable releases after v2.16.0 offer a disk image alongside the Finder ZIP.
-Choose `_darwin_amd64_gui.dmg` for Intel or `_darwin_arm64_gui.dmg` for
-Apple Silicon. Both formats contain the same **Entropy Server** and
-**Entropy Client** apps. The Terminal tools remain available in the TAR.GZ.
-
-1. Compare the DMG's SHA-256 with the matching entry in the release's `checksums.txt`.
-2. Open the DMG and drag either or both apps onto **Applications**. Eject the disk image.
-3. Open the installed apps from **Applications**. See [native local monitor](#native-local-monitor).
-
-The matching `_gui.json` receipt uses schema 4. The `disk_image` field
-records the final image digest, its separate Apple acceptance ID and ticket
-status. The ZIP and portable fields retain their original meanings. The
-v2.15.1 downloads use schema 3 and offer the ZIP only for Finder. v2.16.0
-was tagged but not published; v2.16.1 is the first release with disk images.
+1. Double-click the DMG and drag the apps onto the **Applications** shortcut.
+2. Eject the disk image in Finder.
+3. [Check the installed apps](#check-the-installed-apps), then open them from **Applications**.
 
 ### Install from the ZIP
 
-In the release's **Assets**, choose `entropy-service_<version>_darwin_arm64_gui.zip`
-for Apple Silicon or `entropy-service_<version>_darwin_amd64_gui.zip` for Intel.
-**About This Mac** shows the chip or processor. Download `checksums.txt` from
-the same release and run `shasum -a 256` on the ZIP. Compare the result with
-the entry for that exact filename before opening it. The matching
-[`_gui.json` receipt](#verify-a-macos-release) lists the launcher and
-bundled CLI hashes for both apps on this CPU. [Release downloads](https://github.com/fantuz/entropy-service/releases)
+1. Double-click the ZIP in Finder and drag the extracted apps into **Applications**.
+2. [Check the installed apps](#check-the-installed-apps), then open them from **Applications**.
 
 ### Native local monitor
 
-Starting with v2.16.0, the two Finder apps open native SwiftUI windows on
+Starting with v2.16.1, the two Finder apps open native SwiftUI windows on
 macOS 15 and later. They include the command-line tools and use system
 frameworks. You can leave Homebrew, Python, Go and GTK uninstalled.
 
-1. Double-click the ZIP and drag **Entropy Server.app** and **Entropy Client.app** into **Applications**. Each app can move independently. [Check both apps](#check-the-installed-apps) before opening them.
-2. Open **Entropy Server**. Leave port 8080 selected or choose a free port. Click **Start server** (⌘R). The local server binds only to `127.0.0.1` and serves HTTP and WebSocket on the same port. It uses the macOS system source and stops generation if reseeding fails. Experimental Lab inputs are disabled.
-3. Wait for **Ready**. Open **Entropy Client**, enter the same port and click **Start client** (⌘R). Watch the received byte count and average throughput since startup. The chart retains up to 60 readings. The window displays aggregate statistics only. Shannon values describe the sample distribution and cannot establish source quality.
-4. **Open web interface** (⌘L) opens the loopback address in your default browser. **Stop client** or **Stop server** (⌘.) ends that window's helper. Closing the window also stops its helper. Stop before changing the port or refresh interval.
+1. Open **Entropy Server**. Leave port 8080 selected or choose a free port. Click **Start server** (⌘R). The local server binds only to `127.0.0.1` and serves HTTP and WebSocket on the same port. It uses the macOS system source and stops generation if reseeding fails. Experimental Lab inputs are disabled.
+2. Wait for **Ready**. Open **Entropy Client**, enter the same port and click **Start client** (⌘R). Watch the received byte count and average throughput since startup. The chart retains up to 60 readings. The window displays aggregate statistics only. Shannon values describe the sample distribution and cannot establish source quality.
+3. **Open web interface** (⌘L) opens the loopback address in your default browser. **Stop client** or **Stop server** (⌘.) ends that window's helper. Closing the window also stops its helper. Stop before changing the port or refresh interval.
 
 If a local HTTP server is already running, choose **Connect** (⌘K) in the
 server app. It reads `/live` and `/ready` on the selected port. **Disconnect**
@@ -146,9 +154,9 @@ For remote endpoints or a separate HTTPS listener, use the options below.
 
 For the full options editor, remote URLs, TLS setup and waterfall display,
 install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
-The apps select GTK automatically on macOS 12–14 and releases before
-v2.16.0 use GTK on every supported Mac. To choose GTK explicitly on
-v2.16.0 or later, quit the native windows first and run
+The apps select GTK automatically on macOS 12–14. Finder releases through
+v2.15.1 use GTK on every supported Mac. To switch from the native monitor
+to GTK, quit the native windows first and run
 
 ```sh
 open -a "Entropy Server" --args --gtk
@@ -195,8 +203,8 @@ xcrun stapler validate "/Applications/Entropy Client.app"
 
 If verification reports `a sealed resource is missing or invalid`, run
 `codesign --verify --deep --strict --verbose=4` on the affected app to see
-which resource failed. Replace that app with a fresh copy extracted from the
-checksum-verified ZIP. Re-signing a damaged copy would seal its modified
+which resource failed. Replace that app with a fresh copy from the
+checksum-verified DMG or ZIP. Re-signing a damaged copy would seal its modified
 contents. Keep logs, certificates and Python cache files outside the app.
 
 To compare an individual signed executable with the release record, run

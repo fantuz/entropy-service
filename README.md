@@ -62,12 +62,14 @@ From v2.9.3, it also contains the [desktop GUI launcher](docs/desktop-gui.md#por
 [Linux DEB / RPM packages](https://github.com/fantuz/entropy-service/releases/latest) · [SHA-256 checksums](https://github.com/fantuz/entropy-service/releases/latest/download/checksums.txt) · [Windows installation choices](docs/windows.md#choose-a-windows-download) · [macOS Finder apps, Homebrew and CLI setup](docs/macos.md).
 The buttons track the latest stable release automatically.
 
-**On macOS**, use the Intel or Apple Silicon button for the command-line
-archive. For the apps, choose the matching Finder ZIP in [Releases](https://github.com/fantuz/entropy-service/releases/latest).
-From v2.16.0, [open the two native Finder apps](docs/macos.md#finder-apps) on
-macOS 15 or later without installing Homebrew, GTK, Python or Go. The native
-interface runs a local server and charts client statistics. The optional GTK
-interface retains remote connections, TLS setup and waterfall controls.
+**On macOS**, the Intel and Apple Silicon buttons above download the command-line
+tools. For **Entropy Server.app** and **Entropy Client.app**, choose the
+[disk image or Finder ZIP](docs/macos.md#finder-apps) for your Mac.
+From [v2.16.1](docs/releases/v2.16.1.md#downloads), both apps run a
+[native local monitor](docs/macos.md#native-local-monitor) on macOS 15 or
+later without Homebrew, GTK, Python or Go. Use
+[GTK mode](docs/macos.md#advanced-gtk-mode) for remote connections, TLS
+setup or the waterfall display, and on macOS 12–14.
 Starting with v2.15.1, stable releases require Developer ID signing and
 Apple notarization for both command-line tools and both Finder apps.
 See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).

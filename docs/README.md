@@ -7,6 +7,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | Document | Contents |
 | --- | --- |
 | [Engineering practices](development-practices.md) | Source and client safeguards, checks, release evidence and handoff. |
+| [v2.16.1 release notes](releases/v2.16.1.md) | Native local monitoring on macOS 15 or later without Homebrew. Notarized disk images and Finder ZIPs for Intel and Apple Silicon. |
 | [v2.15.0 release notes](releases/v2.15.0.md) | Dark, Light and System appearance for both desktop windows, state shown in words and color, themed plots and corrected interface glitches. |
 | [v2.14.2 release notes](releases/v2.14.2.md) | Private-CA client metrics, bounded retry scheduling, explicit remote-access limits and recoverable browser metrics refresh. |
 | [v2.14.1 release notes](releases/v2.14.1.md) | Corrected architecture and platform references, release-link integrity, expanded coverage evidence, dependency maintenance and cross-platform CI hardening. |
@@ -29,7 +30,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | [Linux desktop GUI](desktop-gui.md#linux-setup) | Packaged and source launchers, GTK dependencies, service monitoring and the client waterfall. |
 | [GUI validation and load observations](desktop-gui-validation.md) | Large-frame investigation, failure diagnostics, native settings checks and remaining manual coverage. |
 | [Windows Service](windows-service.md) | Native SCM installation, account/state policy, certificates, stop/restart, logs and upgrades. |
-| [macOS CLI and GUI](macos.md) | Finder apps, Homebrew installation, Intel/Apple Silicon CLI downloads and platform limits. |
+| [macOS CLI and GUI](macos.md) | Choose a DMG, Finder ZIP or command-line archive, verify the download and start the native monitor or GTK interface. |
 | [v2.6.0 release notes](releases/v2.6.0.md) | Linux/Windows/macOS downloads, Homebrew GUI and offline OCI distribution. |
 | [v2.5.0 release notes](releases/v2.5.0.md) | Experimental direct CPU output, resilient GHCR publication and parallel CI. |
 | [v2.4.1 release notes](releases/v2.4.1.md) | Tested Windows GUI installer, matching runtime sources and release checksums. |
