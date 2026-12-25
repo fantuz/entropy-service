@@ -65,10 +65,12 @@ at v2.15.1 require Developer ID signing and notarization on **both** CPUs.
    tag. Dedicated macOS 15 jobs sign the two Finder apps, including their
    helpers, and the two standalone CLIs on Intel and Apple Silicon. These
    jobs do not execute programs from the packages.
-2. Each job submits the four signed items together to Apple. Publication
-   requires two `Accepted` results and a validated, stapled ticket on each
-   of the four app bundles across the two CPUs.
-3. Each job regenerates the `_gui.json` receipt using schema 3. It records
+2. Each job submits the four signed items together to Apple. Both submissions
+   must be accepted, with a validated, stapled ticket on each app bundle.
+   From v2.16.1 each CPU also requires a separate accepted submission
+   and validated ticket for its disk image.
+3. Each job regenerates the `_gui.json` receipt using schema 4 for releases
+   with disk images and schema 3 for the earlier signed archives. It records
    the tagged source revision, original and final TAR.GZ digests, final ZIP
    digest, executable SHA-256 and code directory hashes, and notarization
    evidence. Separate native jobs test the final signed files. The Apple
@@ -76,19 +78,20 @@ at v2.15.1 require Developer ID signing and notarization on **both** CPUs.
 
 Publication verifies the signed archives and receipts against the staged
 inputs. The published checksum manifest covers the final TAR.GZ files,
-their stable aliases, both ZIPs and both receipts. See the
+their stable aliases, both ZIPs and both receipts. Starting with v2.16.1,
+it also covers both DMGs. See the
 [macOS verification guide](macos.md#verify-a-macos-release). Recovery uses
 the qualified files from the original run. Older tags keep their original
 asset inventory and signing policy.
 
-For v2.16.0 the native monitor tests run on both architectures before the
+The native monitor tests run on both architectures before the
 Homebrew setup step. A disposable test app starts the packaged helpers
 with only system tools on PATH. Checks cover an unavailable listener,
 recovery, read-only observation, client reports, restart and cleanup.
 The relocated Finder tests check both native and explicit GTK windows.
 The test harness stays out of the signed binaries.
 
-For stable versions after v2.16.0 each signing job also builds a compressed,
+Starting with v2.16.1 each signing job also builds a compressed,
 read-only DMG from the two stapled apps. It signs and submits the image
 separately. The job records the final digest after stapling. Signing jobs
 never mount the image. Jobs without credentials mount it read-only, compare
@@ -129,8 +132,9 @@ artifact, so neither test runner has to download the source ZIP.
 
 Tagged publication waits for the Linux, browser, native, package, endurance,
 installer and container checks. The publisher downloads the staged inputs,
-verifies them and uploads the native packages, macOS GUI ZIPs, Windows installer, runtime sources,
-offline OCI archives and stable aliases with a combined checksum file.
+verifies them and uploads the native packages, macOS Finder ZIPs and DMGs,
+Windows installer, runtime sources, offline OCI archives and stable aliases
+with a combined checksum file.
 External actions in jobs with write access, including those used by local
 composite actions, are pinned to full commit SHAs. The adjacent version
 comments identify the upstream tags. Dependabot checks the workflows and

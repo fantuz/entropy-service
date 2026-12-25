@@ -196,11 +196,16 @@ history. Adjustable panels are available from v2.8.1.
 
 ## macOS desktop installation
 
-On macOS 15 and later, the v2.16.0 Finder apps open a native local monitor
-without Homebrew. Use [advanced GTK mode](macos.md#advanced-gtk-mode) for
-the full options and waterfall described here. Homebrew also provides
-`entropy-server-gui` and `entropy-client-gui` through the project tap.
-[macOS installation and first launch](macos.md)
+Install the [Finder apps from a DMG or ZIP](macos.md#finder-apps) for
+Intel or Apple Silicon. Starting with v2.16.1, both apps open a
+[native local monitor](macos.md#native-local-monitor) on macOS 15 or
+later without Homebrew.
+
+For remote servers, TLS settings or the waterfall described here, use
+[advanced GTK mode](macos.md#advanced-gtk-mode). This mode requires
+Homebrew dependencies and is the default on macOS 12–14. The
+[Homebrew formula](macos.md#homebrew-installation) also provides
+`entropy-server-gui` and `entropy-client-gui` for Terminal users.
 
 ## Portable archives
 
