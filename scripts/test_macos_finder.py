@@ -32,6 +32,15 @@ def app_process(app, *, gtk):
     return None
 
 
+def check_launcher_help(app):
+    # A fast --help can exit before open -W installs its kevent watcher.
+    # Wait on the actual child. Both window tests still use Launch Services.
+    executable = app / "Contents/MacOS/entropy-gui"
+    output = subprocess.check_output([executable, "--help"], text=True, timeout=35)
+    if "--view" not in output:
+        raise RuntimeError(f"{app.name} did not display the packaged GUI help")
+
+
 def launch(app, role, window_probe, root, *, gtk):
     kind = "GTK" if gtk else "SwiftUI"
     stderr = root / f"{role}-{kind}.log"
@@ -145,11 +154,7 @@ def main():
                                           developer_id=args.require_notarized)
                 if role == "server":
                     check_resource_working_directory(app, root)
-                help_file = root / (role + "-help.txt")
-                subprocess.run(["/usr/bin/open", "-n", "-W", "--stdout", help_file, app, "--args", "--help"],
-                               check=True, timeout=35)
-                if "--view" not in help_file.read_text():
-                    raise RuntimeError(f"{app.name} did not display the packaged GUI help")
+                check_launcher_help(app)
                 launch(app, role, window_probe, root, gtk=False)
                 launch(app, role, window_probe, root, gtk=True)
             for installed in (app, app.resolve(strict=True)):
@@ -159,7 +164,7 @@ def main():
                 raise ValueError(f"the signed {role} executables differ from the producing runner's receipt")
             print(f"{role}: verified macOS target {FINDER_MINIMUM}, launcher CDHash {actual['launcher']['cdhash']}, "
                   f"helper CDHash {actual['helper']['cdhash']}", flush=True)
-            print(f"Finder help, {role} window and shutdown preserved the installed bundle.")
+            print(f"Launcher help, {role} window and shutdown preserved the installed bundle.")
 
         if args.require_notarized and disks:
             image = archive.with_suffix(".dmg")

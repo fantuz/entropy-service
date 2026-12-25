@@ -1,6 +1,7 @@
 """Check Darwin distribution inputs and Finder metadata without a signing identity."""
 
 import io
+import subprocess
 from pathlib import Path
 import tarfile
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from macos_installed_tree import unchanged_tree
-from test_macos_finder import app_process
+from test_macos_finder import app_process, check_launcher_help
 
 from build_macos_apps import (
     archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
@@ -35,6 +36,21 @@ def fixture(archive, *, missing=None, replace=None, duplicate=None):
 
 
 class AppPackageTests(unittest.TestCase):
+    def test_short_lived_help_waits_for_the_relocated_child_and_checks_output(self):
+        app = Path("Current Apps/Entropy Client.app")
+        command = [app / "Contents/MacOS/entropy-gui", "--help"]
+        with patch("test_macos_finder.subprocess.check_output", return_value="--view client") as run:
+            check_launcher_help(app)
+            run.assert_called_once_with(command, text=True, timeout=35)
+            run.return_value = ""
+            with self.assertRaisesRegex(RuntimeError, "packaged GUI help"):
+                check_launcher_help(app)
+            for error in (subprocess.CalledProcessError(1, command, output="--view client"),
+                          subprocess.TimeoutExpired(command, 35)):
+                run.side_effect = error
+                with self.assertRaises(type(error)):
+                    check_launcher_help(app)
+
     def test_finder_matches_only_the_app_under_test_through_alias_or_real_path(self):
         alias = Path("Current Apps/Entropy Server.app")
         physical = Path("Installed Apps/2.16.0/Entropy Server.app")
