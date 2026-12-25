@@ -129,8 +129,13 @@ jobs:
           }
           export HOMEBREW_NO_INSTALL_FROM_API=1
           echo 'HOMEBREW_NO_INSTALL_FROM_API=1' >> "$GITHUB_ENV"
-          retry_network brew tap --force homebrew/core
+          # brew --repository also resolves an untapped core. Fetch only the
+          # pinned snapshot on fresh runners, without cloning the full history.
           core=$(brew --repository homebrew/core)
+          if [[ ! -d "$core/.git" ]]; then
+            git init --quiet "$core"
+            git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
+          fi
           retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"
           git -C "$core" checkout --detach "$CORE_SHA"
           test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"

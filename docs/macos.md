@@ -247,9 +247,11 @@ Current Homebrew no longer publishes Intel macOS bottles for GTK and
 PyGObject, so an Intel `brew install` may attempt a large unsupported source
 build. The downloadable Intel CLI archive has no Homebrew dependency. Project
 CI qualifies the Intel GUI against the last checksum-verified Sonoma bottle
-graph from an immutable homebrew-core revision; this tests the application but
-does not imply that current Homebrew supports Intel. Apple Silicon CI continues
-to use the current Homebrew dependency graph.
+graph from an immutable homebrew-core revision. Fresh Intel runners fetch
+only that revision into the Homebrew tap and verify the commit and bottle
+checksums before installation. This tests the application on Intel. Current
+Homebrew support for Intel is limited. Apple Silicon CI continues to use the
+current Homebrew dependency graph.
 
 ## Homebrew GUI
 
