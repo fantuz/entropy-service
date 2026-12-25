@@ -367,12 +367,17 @@ class WorkflowContracts(unittest.TestCase):
             "delay=$((attempt * 5))",
             'if [[ "$attempt" == 3 ]]',
             "return 1",
-            "retry_network brew tap --force homebrew/core",
+            "core=$(brew --repository homebrew/core)",
+            'if [[ ! -d "$core/.git" ]]',
+            'git init --quiet "$core"',
+            'git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git',
             'retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"',
             "checkout --detach",
             "rev-parse HEAD",
         ):
             self.assertIn(required, pin["run"])
+        self.assertNotIn("brew tap --force", pin["run"])
+        self.assertNotIn("git clone", pin["run"])
         self.assertLess(pin["run"].index("retry_network git"),
                         pin["run"].index("checkout --detach"))
 

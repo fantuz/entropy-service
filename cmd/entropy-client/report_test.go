@@ -321,23 +321,100 @@ func TestDurationInterruptsPendingHTTPAndWSHandshake(t *testing.T) {
 	}
 }
 
+// The report is still open. Only inspect complete JSONL records, never a
+// partial write or a request that has not yet reached the analyser.
+func reportHasAnalysedSample(path string) (bool, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	for {
+		line, rest, complete := bytes.Cut(data, []byte{'\n'})
+		if !complete {
+			return false, nil
+		}
+
+		var sample sampleRecord
+		if err := json.Unmarshal(line, &sample); err != nil {
+			return false, err
+		}
+
+		if sample.Type == "sample" && sample.AnalysedSamples > 0 {
+			return true, nil
+		}
+
+		data = rest
+	}
+}
+
 func TestUnlimitedRunEndsWithInterruptSummary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "interrupted.jsonl")
 	cfg := experimentConfig(modePull, serveExperiment(t, modePull), path)
 	cfg.Duration = 0
+	cfg.Refresh = 100 * time.Millisecond // The first pull deliberately falls after the old 60 ms cutoff.
 
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	if err := runConfigured(ctx, cfg); err != nil {
-		t.Fatal(err)
+	done := make(chan error, 1)
+	go func() { done <- runConfigured(ctx, cfg) }()
+
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+
+	watchdog := time.After(5 * time.Second)
+
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("unlimited client stopped before interruption (error: %v)", err)
+		case <-watchdog:
+			t.Error("timed out waiting for the first analysed sample")
+		case <-poll.C:
+			ready, err := reportHasAnalysedSample(path)
+			if err != nil {
+				t.Errorf("reading sample report: %v", err)
+			} else if !ready {
+				continue
+			}
+		}
+
+		break
+	}
+
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("unlimited client did not stop after cancellation")
+	}
+
+	if t.Failed() {
+		return
 	}
 
 	records := readReport(t, path)
 
 	summary := decodeRecord[summaryRecord](t, records[len(records)-1])
-	if summary.Termination != "interrupted" || summary.Failed || summary.AnalysedSamples == 0 {
-		t.Fatalf("missing interruption summary: %+v", summary)
+	if summary.Type != "run_summary" {
+		t.Fatal("missing final run_summary record")
+	}
+
+	if summary.Termination != "interrupted" || summary.Failed {
+		t.Fatalf("expected a clean interruption, got termination=%q failed=%t", summary.Termination, summary.Failed)
+	}
+
+	if !summary.MeasurementBegan || summary.AnalysedSamples == 0 {
+		t.Fatalf("summary lost the measured sample (measurement_began=%t analysed_samples=%d)", summary.MeasurementBegan, summary.AnalysedSamples)
 	}
 }
 

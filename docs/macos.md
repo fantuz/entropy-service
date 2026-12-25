@@ -98,6 +98,24 @@ requests fail explicitly; they do not silently substitute an OS source.
 
 ## Finder apps
 
+### Install from a disk image
+
+Stable releases after v2.16.0 offer a disk image alongside the Finder ZIP.
+Choose `_darwin_amd64_gui.dmg` for Intel or `_darwin_arm64_gui.dmg` for
+Apple Silicon. Both formats contain the same **Entropy Server** and
+**Entropy Client** apps. The Terminal tools remain available in the TAR.GZ.
+
+1. Compare the DMG's SHA-256 with the matching entry in the release's `checksums.txt`.
+2. Open the DMG and drag either or both apps onto **Applications**. Eject the disk image.
+3. Open the installed apps from **Applications**. See [native local monitor](#native-local-monitor).
+
+The matching `_gui.json` receipt uses schema 4. The `disk_image` field
+records the final image digest, its separate Apple acceptance ID and ticket
+status. The ZIP and portable fields retain their original meanings. The
+v2.15.1 and v2.16.0 downloads use schema 3 and offer the ZIP only for Finder.
+
+### Install from the ZIP
+
 In the release's **Assets**, choose `entropy-service_<version>_darwin_arm64_gui.zip`
 for Apple Silicon or `entropy-service_<version>_darwin_amd64_gui.zip` for Intel.
 **About This Mac** shows the chip or processor. Download `checksums.txt` from
@@ -229,9 +247,11 @@ Current Homebrew no longer publishes Intel macOS bottles for GTK and
 PyGObject, so an Intel `brew install` may attempt a large unsupported source
 build. The downloadable Intel CLI archive has no Homebrew dependency. Project
 CI qualifies the Intel GUI against the last checksum-verified Sonoma bottle
-graph from an immutable homebrew-core revision; this tests the application but
-does not imply that current Homebrew supports Intel. Apple Silicon CI continues
-to use the current Homebrew dependency graph.
+graph from an immutable homebrew-core revision. Fresh Intel runners fetch
+only that revision into the Homebrew tap and verify the commit and bottle
+checksums before installation. This tests the application on Intel. Current
+Homebrew support for Intel is limited. Apple Silicon CI continues to use the
+current Homebrew dependency graph.
 
 ## Homebrew GUI
 

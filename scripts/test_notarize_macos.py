@@ -160,6 +160,30 @@ class SigningTests(unittest.TestCase):
                     self.assertEqual(package.extractfile("docs/macos.md").read(), b"fixture")
         self.assertEqual(self.submissions, 2)
 
+    def test_disk_image_and_zip_are_staged_together_only_after_both_acceptances(self):
+        def accepted_image(apps_folder, image, *args):
+            for role in ("Server", "Client"):
+                self.assertTrue((apps_folder / f"Entropy {role}.app/Contents/ticket").is_file())
+            image.write_bytes(b"compressed disk")
+            return {"name": image.name, "sha256": apps.file_digest(image),
+                    "id": "11223344-5566-7788-9900-123456789abc",
+                    "status": "Accepted", "stapled": True}
+
+        with patch(__name__ + ".VERSION", "2.16.1"), patch.object(signing, "sign_image") as image:
+            image.side_effect = accepted_image
+            args = self.stage("amd64")
+            signing.notarize(*args)
+            output = args[-1]
+            self.assertEqual(len(list(output.iterdir())), 4)
+            evidence = json.loads(next(output.glob("*.json")).read_text())
+            self.assertEqual(evidence["schema"], 4)
+            self.assertEqual(evidence["disk_image"]["name"], next(output.glob("*.dmg")).name)
+            image.side_effect = ValueError("image not accepted")
+            args = self.stage("arm64")
+            with self.assertRaisesRegex(ValueError, "image not accepted"):
+                signing.notarize(*args)
+            self.assertFalse(list(args[-1].iterdir()))
+
     def test_reject_altered_inputs_before_signing(self):
         args = self.stage()
         archive, original, *_ = args

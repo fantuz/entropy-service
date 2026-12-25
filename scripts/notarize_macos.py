@@ -19,7 +19,9 @@ import zipfile
 from build_macos_apps import (ARCHES, ROLES, archive_version, bundle_info, extract_inputs,
                               file_digest, native, verify_extracted, verify_signature)
 from check_release_downloads import read_checksums
+from macos_disk_image import create_image
 from native_release import verified_macos_archive
+from release_notes import requires_disk_images
 
 
 def unpack_apps(archive, stage, inputs, metadata):
@@ -89,6 +91,10 @@ def verify_pair(stage, inputs, metadata, cpu, requirement, *, stapled):
 def submit(folder, keychain):
     submission = folder.parent / "submission.zip"
     native("/usr/bin/ditto", "-c", "-k", "--keepParent", folder, submission)
+    return submit_file(submission, keychain)
+
+
+def submit_file(submission, keychain):
     response = json.loads(subprocess.check_output([
         "/usr/bin/xcrun", "notarytool", "submit", submission, "--keychain-profile", "entropy-notary",
         "--keychain", keychain, "--wait", "--timeout", "30m", "--output-format", "json",
@@ -98,6 +104,19 @@ def submit(folder, keychain):
         raise ValueError(f"Apple did not accept submission {submission_id}")
     print("Apple accepted submission", submission_id)
     return str(submission_id)
+
+
+def sign_image(apps, image, identity, keychain, requirement):
+    create_image(apps, image)
+    native("/usr/bin/codesign", "--force", "--sign", identity, "--keychain", keychain,
+           "--timestamp", "--identifier", "org.fantuz.entropy-service.disk", image)
+    native("/usr/bin/codesign", "--verify", "--strict", requirement, image)
+    submission = submit_file(image, keychain)
+    native("/usr/bin/xcrun", "stapler", "staple", image)
+    native("/usr/bin/xcrun", "stapler", "validate", image)
+    native("/usr/bin/codesign", "--verify", "--strict", requirement, image)
+    return {"name": image.name, "sha256": file_digest(image), "id": submission,
+            "status": "Accepted", "stapled": True}
 
 
 def notarize(archive, apps, arch, version, source_sha, output):
@@ -166,10 +185,13 @@ def notarize(archive, apps, arch, version, source_sha, output):
         receipt.update(schema=3, signing="developer-id", sha256=file_digest(zipped), executables=after,
                        original_portable_sha256=receipt["portable_sha256"], portable_sha256=file_digest(signed),
                        notarization={"id": submission_id, "status": "Accepted", "stapled": list(ROLES)})
+        if requires_disk_images(version):
+            image = zipped.with_suffix(".dmg")
+            receipt.update(schema=4, disk_image=sign_image(stage, image, fingerprint, keychain, requirement))
         evidence = final / original_json.name
         evidence.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         verified_macos_archive(final, archive.parent, version, source_sha, arch, require_notarized=True)
-        for path in (signed, zipped, evidence):
+        for path in sorted(final.iterdir()):
             path.replace(output / path.name)
 
 

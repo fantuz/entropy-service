@@ -49,7 +49,8 @@ jobs:
     permissions:
       contents: read
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
+    # Each CPU submits its signed apps and CLIs first, then its disk image.
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:

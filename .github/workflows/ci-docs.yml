@@ -39,6 +39,7 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
           bash -n scripts/apple_keychain.sh
           python3 -m unittest discover -s scripts -p 'test_notarize_macos.py'
+          python3 -m unittest discover -s scripts -p 'test_macos_disk_image.py'
           python3 -m unittest discover -s scripts -p 'test_update_homebrew_formula.py'
           python3 -m unittest discover -s scripts -p 'test_validate_release_recovery.py'
           python3 -m unittest discover -s scripts -p 'test_release_notes.py'

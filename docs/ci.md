@@ -88,6 +88,15 @@ recovery, read-only observation, client reports, restart and cleanup.
 The relocated Finder tests check both native and explicit GTK windows.
 The test harness stays out of the signed binaries.
 
+For stable versions after v2.16.0 each signing job also builds a compressed,
+read-only DMG from the two stapled apps. It signs and submits the image
+separately. The job records the final digest after stapling. Signing jobs
+never mount the image. Jobs without credentials mount it read-only, compare
+both apps to the ZIP, check signatures and tickets, run Gatekeeper assessment
+and detach the volume. Pull requests rehearse the round trip with ad hoc
+apps. Only protected releases require Apple acceptance. Both publication
+and recovery require four distinct submissions, two per architecture.
+
 The `apple-signing` environment requires a reviewer and an explicit release
 tag allowlist. For the first signed release only `v2.15.1` is eligible. For
 each later version, authorize its exact tag separately. Before approval,

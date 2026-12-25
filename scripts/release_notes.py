@@ -15,6 +15,11 @@ from check_release_downloads import ALIASES
 PREVIEW_LIMIT = 9_997
 
 
+def requires_disk_images(version):
+    """Keep the historical ZIP-only inventory and preview builds intact."""
+    return "-" not in version and tuple(map(int, version.split("."))) > (2, 16, 0)
+
+
 # Release notes use inline Markdown links and reference definitions. Skip
 # code examples so a command or a literal Markdown example stays unchanged.
 LINK = re.compile(
@@ -103,6 +108,13 @@ def render(text, root, repository, tag, assets=None, *, check_files=True):
     linked = set()
     prefix = f"https://github.com/{repository}/releases/download/{tag}/"
     blob = f"/{repository}/blob/{tag}/"
+    if requires_disk_images(tag[1:]) and "## Downloads" in text:
+        images = [f"entropy-service_{tag[1:]}_darwin_{arch}_gui.dmg" for arch in ("arm64", "amd64")]
+        links = [f"[{label}]({prefix}{name})" for label, name in zip(("Apple Silicon", "Intel"), images)
+                 if prefix + name not in text]
+        if links:
+            text = re.sub(r"(?m)^## Downloads[ \t]*$", "## Downloads\n\n**Mac disk images** · " +
+                          " · ".join(links), text, count=1)
 
     def expand(match):
         if match["code"]:
