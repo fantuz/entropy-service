@@ -1,10 +1,16 @@
 # entropy-service
 
+<!-- project-badges:start -->
 <p align="center">
   <a href="https://github.com/fantuz/entropy-service/actions/workflows/build.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/build.yml/badge.svg?branch=main" alt="Tests and packages" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/actions/workflows/github-code-scanning/codeql?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main" alt="CodeQL" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/releases/latest"><img src="https://img.shields.io/github/v/release/fantuz/entropy-service?label=release" alt="Latest stable release" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/releases"><img src="https://img.shields.io/github/downloads/fantuz/entropy-service/total?label=downloads" alt="Downloads" height="20"></a>
+  <br>
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/swift-codeql.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/swift-codeql.yml/badge.svg?branch=main" alt="Swift CodeQL analysis on main" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/quantis-driver.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/quantis-driver.yml/badge.svg?branch=main" alt="Quantis PCI driver: kernel builds and simulated device tests, no physical card" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/container-maintenance.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/container-maintenance.yml/badge.svg?branch=main" alt="Weekly scan of the published container images" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/actions/workflows/endurance.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/endurance.yml/badge.svg?branch=main" alt="Endurance and fault tests on main" height="20"></a>
   <br>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/fantuz/entropy-service" alt="MIT license" height="20"></a>
   <a href="https://github.com/fantuz/entropy-service/stargazers"><img src="https://img.shields.io/github/stars/fantuz/entropy-service?style=flat" alt="GitHub stars" height="20"></a>
@@ -23,7 +29,22 @@
   <a href="https://github.com/fantuz/entropy-service/actions/workflows/desktop-gui.yml?query=branch%3Amain"><img src="https://github.com/fantuz/entropy-service/actions/workflows/desktop-gui.yml/badge.svg?branch=main" alt="Desktop GUI tests on main" height="20"></a>
   <a href="https://golangci-lint.run/"><img src="https://img.shields.io/badge/golangci--lint-enabled-brightgreen?logo=go" alt="golangci-lint" height="20"></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/security-private%20reporting-507269" alt="Security policy and private vulnerability reporting" height="20"></a>
+  <br>
+  <a href="docs/containers.md"><img src="https://img.shields.io/badge/containers-server_%2B_client_on_GHCR-286090?logo=docker&amp;logoColor=white" alt="Server and client container images on GitHub Container Registry" height="20"></a>
+  <a href="docs/macos.md#homebrew-installation"><img src="https://img.shields.io/badge/Homebrew-formula-FBB040?logo=homebrew" alt="Install with Homebrew" height="20"></a>
+  <a href="docs/api.md"><img src="https://img.shields.io/badge/API-HTTP_%2B_WebSocket-365aa2" alt="HTTP and WebSocket API" height="20"></a>
+  <a href="docs/api.md#health-and-metrics"><img src="https://img.shields.io/badge/metrics-Prometheus-365aa2?logo=prometheus&amp;logoColor=white" alt="Prometheus metrics" height="20"></a>
+  <a href="docs/drbg-construction.md"><img src="https://img.shields.io/badge/DRBG-AES--256--CTR_%7C_ChaCha20-365aa2" alt="Selectable DRBG stream backends: AES-256-CTR and ChaCha20" height="20"></a>
+  <a href="docs/benchmarks.md"><img src="https://img.shields.io/badge/benchmarks-results-326b4c" alt="Benchmark results and methods" height="20"></a>
+  <br>
+  <a href="https://fantuz.github.io/entropy-service/"><img src="https://img.shields.io/website?url=https%3A%2F%2Ffantuz.github.io%2Fentropy-service%2F&amp;label=website&amp;logo=github&amp;logoColor=white" alt="Project website" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/forks"><img src="https://img.shields.io/github/forks/fantuz/entropy-service?style=flat" alt="Forks" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/graphs/commit-activity"><img src="https://img.shields.io/github/commit-activity/m/fantuz/entropy-service" alt="Commit activity" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/pulls"><img src="https://img.shields.io/github/issues-pr/fantuz/entropy-service" alt="Open pull requests" height="20"></a>
+  <a href="https://github.com/fantuz/entropy-service/discussions"><img src="https://img.shields.io/badge/discussions-community-507269" alt="Community discussions" height="20"></a>
+  <a href=".github/dependabot.yml"><img src="https://img.shields.io/badge/Dependabot-weekly-025E8C?logo=dependabot&amp;logoColor=white" alt="Weekly Dependabot updates" height="20"></a>
 </p>
+<!-- project-badges:end -->
 
 **Self-hosted random data — configurable entropy sources, high-throughput delivery, and interactive exploration.**
 

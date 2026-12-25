@@ -285,7 +285,14 @@ tests should not require a physical QRNG or external services.
 | Last commit | Most recent commit on `main`, not the date of the latest published binary. |
 | Latest release / downloads | GitHub release metadata and asset-download counts, excluding Git clones and other distribution channels. |
 | License / golangci-lint | License metadata and the fact that lint is configured; build details show the actual lint result. |
-| Stars / open issues | GitHub community activity, linking to stargazers and issues. Counts are not measures of correctness, security or adoption; open issues exclude pull requests. |
+| Swift CodeQL | Swift analysis of the native macOS tools on `main`. It runs when those files change, so the result can be older than the latest commit. |
+| Quantis PCI driver | Kernel builds and simulated device tests of the Linux driver. It says nothing about a physical card; see the [hardware matrix](hardware-qualification.md). |
+| Container maintenance | Weekly rescan of the published `latest` and `edge` images. |
+| Endurance and fault tests | Latest standalone run on `main`, started by hand. Runs inside other workflows are not counted. |
+| Containers / Homebrew / API / metrics / DRBG / benchmarks | Neutral links to the matching guide. They make no pass/fail assertion, and the DRBG badge names the selectable stream backends, not a certification. |
+| Website | Whether the project website answers. |
+| Stars / forks / open issues / pull requests / commit activity | GitHub community activity. Counts are not measures of correctness, security or adoption; open issues exclude pull requests. |
+| Discussions / Dependabot | Links to the discussions and to the weekly dependency update configuration. |
 
 Badges may be cached by GitHub/Shields. Open the linked workflow, module or
 release for the underlying result; no badge asserts general Go compliance
