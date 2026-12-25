@@ -112,7 +112,8 @@ Apple Silicon. Both formats contain the same **Entropy Server** and
 The matching `_gui.json` receipt uses schema 4. The `disk_image` field
 records the final image digest, its separate Apple acceptance ID and ticket
 status. The ZIP and portable fields retain their original meanings. The
-v2.15.1 and v2.16.0 downloads use schema 3 and offer the ZIP only for Finder.
+v2.15.1 downloads use schema 3 and offer the ZIP only for Finder. v2.16.0
+was tagged but not published; v2.16.1 is the first release with disk images.
 
 ### Install from the ZIP
 
