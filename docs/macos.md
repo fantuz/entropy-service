@@ -340,6 +340,13 @@ session, run `entropy-server-gui --help` and `entropy-client-gui --help` to
 check that each launcher can load GTK. To pick up a later formula version, use `brew update` followed by
 `brew upgrade entropy-service`.
 
+The formula for v2.17.0 is the last with GTK. When the tap moves to a later
+release, the formula installs `entropy-server` and `entropy-client` only: it
+has no Homebrew dependency, and `entropy-server-gui` and `entropy-client-gui`
+are gone. Use the [cask](#homebrew-cask) for the windows. `brew upgrade`
+removes the two launchers; it leaves `gtk4` and `pygobject3` installed, and
+`brew autoremove` removes them if nothing else needs them.
+
 Current Homebrew no longer publishes Intel macOS bottles for GTK and
 PyGObject, so an Intel `brew install` may attempt a large unsupported source
 build. The downloadable Intel CLI archive has no Homebrew dependency. Project
@@ -369,7 +376,9 @@ be installed together. The cask does not add `entropy-server` or
 [TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
 later. The v2.17.0 apps that the cask installs today still need
 `brew install gtk4 pygobject3` on macOS 12–14 and for
-[GTK mode](#gtk-mode-through-v2170).
+[GTK mode](#gtk-mode-through-v2170). When the tap moves to a later release,
+the cask itself requires macOS 15 and Homebrew declines to install it on
+older systems.
 
 Homebrew checks the disk image against the SHA-256 pinned in the cask. To
 confirm the installed apps yourself, use the commands in

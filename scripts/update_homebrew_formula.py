@@ -19,6 +19,53 @@ CASK = Path(__file__).resolve().parents[1] / "Casks/entropy-service.rb"
 ARCHES = {"arm": "arm64", "intel": "amd64"}
 # The first stable release with signed, notarized disk images.
 FIRST_DISK_IMAGE = (2, 16, 1)
+# The last release whose Mac downloads include GTK. Later releases install
+# the two command-line tools only, and their Finder apps need macOS 15.
+LAST_GTK = (2, 17, 0)
+GTK_DEPENDENCIES = ('  depends_on "gtk4"\n', '  depends_on "pygobject3"\n')
+NATIVE_INSTALL = '''  def install
+    bin.install "entropy-server", "entropy-client"
+    doc.install "docs/macos.md", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt"
+  end
+
+  test do
+    %w[server client].each do |role|
+      utility = bin/"entropy-#{role}"
+      assert_equal role, JSON.parse(shell_output("#{utility} -describe-json")).fetch("role")
+      refute_path_exists bin/"entropy-#{role}-gui"
+    end
+  end
+end
+'''
+GTK_CASK = '''  depends_on macos: :monterey
+'''
+NATIVE_CASK = '''  depends_on macos: :sequoia
+'''
+GTK_CAVEATS = re.compile(r"\n  caveats <<~EOS\n.*?\n  EOS\n", re.DOTALL)
+
+
+def after_gtk(version):
+    return tuple(map(int, version.split("."))) > LAST_GTK
+
+
+def native_formula(current):
+    """Drop the GTK dependencies and Terminal launchers. Applying it twice changes nothing."""
+    present = [line in current for line in GTK_DEPENDENCIES]
+    start = current.find("  def install\n")
+    if start < 0 or any(present) != all(present):
+        raise ValueError("unexpected formula layout: cannot remove the GTK dependencies")
+    for line in GTK_DEPENDENCIES:
+        current = current.replace(line, "")
+    return current[:current.index("  def install\n")] + NATIVE_INSTALL
+
+
+def native_cask(current):
+    """Require macOS 15 and drop the GTK advice. Applying it twice changes nothing."""
+    if NATIVE_CASK not in current:
+        if current.count(GTK_CASK) != 1:
+            raise ValueError("unexpected cask layout: cannot raise the macOS requirement")
+        current = current.replace(GTK_CASK, NATIVE_CASK)
+    return GTK_CAVEATS.sub("", current)
 
 
 def verified_checksums(tag, release, manifest):
@@ -64,6 +111,10 @@ def cask_for_release(current, tag, release, manifest):
     updated, count = re.subn(pattern, block, updated, flags=re.MULTILINE)
     if count != 1:
         raise ValueError("expected exactly one pair of cask disk-image pins")
+    if after_gtk(version):
+        return native_cask(updated)
+    if NATIVE_CASK in updated:
+        raise ValueError("this cask describes native-only apps and cannot be pinned to a GTK release")
     return updated
 
 
@@ -81,15 +132,37 @@ def formula_for_release(current, tag, release, manifest):
         updated, count = re.subn(pattern, block, updated, flags=re.MULTILINE)
         if count != 1:
             raise ValueError(f"expected exactly one on_{cpu} archive pin")
+    if after_gtk(version):
+        return native_formula(updated)
+    if GTK_DEPENDENCIES[0] not in updated:
+        raise ValueError("this formula describes native-only releases and cannot be pinned to a GTK release")
     return updated
+
+
+def write_native_preview(directory):
+    """Lay out a tap with the native recipes and the pins of the current files."""
+    for path, convert in ((FORMULA, native_formula), (CASK, native_cask)):
+        target = directory / path.parent.name / path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(convert(path.read_text()))
+    print(f"Wrote the native formula and cask with today's pins to {directory}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="published stable release, e.g. v2.9.5")
+    parser.add_argument("tag", nargs="?", help="published stable release, e.g. v2.9.5")
     parser.add_argument("--write", action="store_true", help="update the formula and the cask")
+    parser.add_argument("--native-preview", type=Path, metavar="DIRECTORY",
+                        help="write the recipes that the first release after v%s will get, keeping "
+                             "today's pins, so a Mac can install them before that release exists"
+                             % ".".join(map(str, LAST_GTK)))
     args = parser.parse_args()
-    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
+    if args.native_preview:
+        if args.tag or args.write:
+            parser.error("--native-preview takes no tag and writes only to its directory")
+        write_native_preview(args.native_preview)
+        return
+    if not args.tag or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
         parser.error("expected a stable tag such as v2.9.5")
 
     with urlopen(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{args.tag}", timeout=30) as response:
