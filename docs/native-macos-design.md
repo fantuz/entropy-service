@@ -60,9 +60,10 @@ release. It met its gate on 27 December 2026:
   Silicon package opened on macOS 26.
 - The curated download links match the published files, and the checksums
   pinned in the formula and cask match the digests GitHub reports for them.
-- The formula and cask point at v2.17.0. CI installed the formula from the
-  published Intel archive. No job has installed the cask from the published
-  disk image; the release job opened the same disk image before publication.
+- The formula and cask point at v2.17.0. On an Intel Mac, CI installed the
+  formula from the published archive and the cask from the published disk
+  image, and checked the installed apps' signatures and tickets (#227). The
+  published Apple Silicon files were checked before publication only.
 
 Stage 4 is under way, in the order the rules below give:
 
