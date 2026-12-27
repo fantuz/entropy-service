@@ -88,7 +88,9 @@ The native monitor tests run on both architectures before the
 Homebrew setup step. A disposable test app starts the packaged helpers
 with only system tools on PATH. Checks cover an unavailable listener,
 recovery, read-only observation, client reports, restart and cleanup.
-The relocated Finder tests check both native and explicit GTK windows.
+The relocated Finder tests run before Homebrew installs anything. They open
+both native windows through Launch Services, require each app to hold only its
+two executables and the notices, and require `--gtk` to be refused.
 The test harness stays out of the signed binaries.
 
 Starting with v2.16.1 each signing job also builds a compressed,

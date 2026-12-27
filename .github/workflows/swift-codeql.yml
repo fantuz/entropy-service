@@ -4,7 +4,6 @@ on:
     paths:
       - 'tools/native-macos/**'
       - 'scripts/build_macos_apps.py'
-      - 'tools/desktop-gui/macos/**'
       - 'tools/Package.swift'
       - 'scripts/macos-window-probe/**'
       - '.github/workflows/swift-codeql.yml'
@@ -13,7 +12,6 @@ on:
     paths:
       - 'tools/native-macos/**'
       - 'scripts/build_macos_apps.py'
-      - 'tools/desktop-gui/macos/**'
       - 'tools/Package.swift'
       - 'scripts/macos-window-probe/**'
       - '.github/workflows/swift-codeql.yml'

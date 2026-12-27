@@ -9,17 +9,19 @@ import unittest
 from unittest.mock import patch
 
 from macos_installed_tree import unchanged_tree
-from test_macos_finder import app_process, check_launcher_help
+from test_macos_finder import app_process, check_launcher_help, check_native_contents, check_retired_options
 
 from build_macos_apps import (
     archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
-    extract_inputs, GUI, NOTICES, SCRIPTS, signature_cdhash,
+    extract_inputs, LAUNCHER_HELP, NOTICES, signature_cdhash,
 )
+
+# Shipped in the Darwin archive for other uses; never copied into the apps.
+RETIRED = ("entropy-gui-macos", "entropy-gui", "entropy_gui/app.py")
 
 
 def fixture(archive, *, missing=None, replace=None, duplicate=None):
-    names = ["entropy-server", "entropy-client", *NOTICES, *SCRIPTS]
-    names.extend("entropy_gui/" + p.name for p in (GUI / "entropy_gui").glob("*.py"))
+    names = ["entropy-server", "entropy-client", *NOTICES, *RETIRED]
     with tarfile.open(archive, "w:gz") as output:
         for name in [*names, "../../outside", "entropy_gui/__pycache__/unexpected.pyc"]:
             if name == missing:
@@ -39,34 +41,79 @@ class AppPackageTests(unittest.TestCase):
     def test_short_lived_help_waits_for_the_relocated_child_and_checks_output(self):
         app = Path("Current Apps/Entropy Client.app")
         command = [app / "Contents/MacOS/entropy-gui", "--help"]
-        with patch("test_macos_finder.subprocess.check_output", return_value="--view client") as run:
+        with patch("test_macos_finder.subprocess.check_output", return_value=LAUNCHER_HELP) as run:
             check_launcher_help(app)
             run.assert_called_once_with(command, text=True, timeout=35)
-            run.return_value = ""
-            with self.assertRaisesRegex(RuntimeError, "packaged GUI help"):
-                check_launcher_help(app)
-            for error in (subprocess.CalledProcessError(1, command, output="--view client"),
+            for other in ("", "--view client"):
+                run.return_value = other
+                with self.assertRaisesRegex(RuntimeError, "native launcher help"):
+                    check_launcher_help(app)
+            for error in (subprocess.CalledProcessError(1, command, output=LAUNCHER_HELP),
                           subprocess.TimeoutExpired(command, 35)):
                 run.side_effect = error
                 with self.assertRaises(type(error)):
                     check_launcher_help(app)
+
+    def test_retired_gtk_options_must_be_refused_without_a_window(self):
+        app = Path("Current Apps/Entropy Server.app")
+
+        def answer(code=64, stderr="Unsupported option: {}\n", stdout=""):
+            return lambda command, **_: subprocess.CompletedProcess(command, code, stdout, stderr.format(command[1]))
+
+        with patch("test_macos_finder.app_process", return_value=None) as running, \
+                patch("test_macos_finder.subprocess.run", side_effect=answer()) as run:
+            check_retired_options(app)
+            self.assertEqual([call.args[0][1:] for call in run.call_args_list],
+                             [["--gtk"], ["--gtk", "--help"], ["--view", "client"]])
+            # Opening the old interface, printing its help or ignoring the option all fail.
+            for wrong in (answer(code=0), answer(stderr="usage\n"), answer(stdout="--view server")):
+                run.side_effect = wrong
+                with self.assertRaisesRegex(RuntimeError, "retired option --gtk"):
+                    check_retired_options(app)
+            run.side_effect = answer()
+            running.return_value = (7, "entropy-gui")
+            with self.assertRaisesRegex(RuntimeError, "left a process behind"):
+                check_retired_options(app)
+
+    def test_app_holds_only_two_executables_and_the_notices(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "Entropy Client.app"
+            contents = app / "Contents"
+            for name in ("Info.plist", "MacOS/entropy-gui", "Helpers/entropy-client", "_CodeSignature/CodeResources",
+                         *("Resources/" + notice for notice in NOTICES)):
+                (contents / name).parent.mkdir(parents=True, exist_ok=True)
+                (contents / name).write_text("fixture")
+            check_native_contents(app)
+            (contents / "CodeResources").write_text("stapled ticket")
+            check_native_contents(app)
+            for extra in ("Resources/entropy-gui-macos", "Resources/entropy_gui/options.py", "Helpers/entropy-server",
+                          "Frameworks/libgtk-4.dylib"):
+                with self.subTest(extra=extra):
+                    (contents / extra).parent.mkdir(parents=True, exist_ok=True)
+                    (contents / extra).write_text("unexpected")
+                    with self.assertRaisesRegex(ValueError, "unexpected files"):
+                        check_native_contents(app)
+                    (contents / extra).unlink()
+            (contents / "Resources" / NOTICES[0]).unlink()
+            with self.assertRaisesRegex(ValueError, "unexpected files"):
+                check_native_contents(app)
+            (contents / "Resources" / NOTICES[0]).symlink_to(contents / "Info.plist")
+            with self.assertRaisesRegex(ValueError, "unexpected link"):
+                check_native_contents(app)
 
     def test_finder_matches_only_the_app_under_test_through_alias_or_real_path(self):
         alias = Path("Current Apps/Entropy Server.app")
         physical = Path("Installed Apps/2.16.0/Entropy Server.app")
         for base in (alias, physical):
             executable = base / "Contents/MacOS/entropy-gui"
-            resource = base / "Contents/Resources/entropy-gui"
-            listing = (f"1 {executable}-other\n2 /bin/python {resource} --view server\n"
+            listing = (f"1 {executable}-other\n2 /bin/python {executable} --view server\n"
                        f"3 {executable} -psn_test\n")
             with patch.object(Path, "resolve", return_value=physical), \
                     patch("test_macos_finder.subprocess.check_output", return_value=listing):
-                self.assertEqual(app_process(alias, gtk=True)[0], 2)
-                self.assertEqual(app_process(alias, gtk=False)[0], 3)
+                self.assertEqual(app_process(alias)[0], 3)
             with patch.object(Path, "resolve", return_value=Path("Other.app")), \
                     patch("test_macos_finder.subprocess.check_output", return_value=listing):
-                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=False))
-                self.assertIsNone(app_process(Path("Elsewhere.app"), gtk=True))
+                self.assertIsNone(app_process(Path("Elsewhere.app")))
 
     def test_inputs_are_copied_from_the_archive_by_exact_name(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -74,15 +121,16 @@ class AppPackageTests(unittest.TestCase):
             portable = work / "archive.tar.gz"
             fixture(portable)
             extract_inputs(portable, work / "in")
-            self.assertEqual((work / "in/entropy_gui/app.py").read_bytes(), b"fixture")
+            self.assertEqual({path.name for path in (work / "in").iterdir()},
+                             {"entropy-server", "entropy-client", *NOTICES})
             self.assertEqual((work / "in/entropy-client").stat().st_mode & 0o777, 0o755)
-            self.assertFalse((work / "in/entropy_gui/__pycache__").exists())
+            self.assertEqual((work / "in" / NOTICES[0]).stat().st_mode & 0o777, 0o644)
             self.assertFalse((work / "outside").exists())
 
     def test_reject_missing_duplicate_or_linked_inputs(self):
         for args, match in [({"missing": "LICENSE"}, "missing.*LICENSE"),
                             ({"duplicate": "entropy-client"}, "duplicate.*entropy-client"),
-                            ({"replace": "entropy-gui-macos"}, "non-regular.*entropy-gui-macos")]:
+                            ({"replace": "entropy-server"}, "non-regular.*entropy-server")]:
             with self.subTest(args=args), tempfile.TemporaryDirectory() as temp:
                 work = Path(temp)
                 portable = work / "archive.tar.gz"
@@ -105,28 +153,30 @@ class AppPackageTests(unittest.TestCase):
                     (keg / "__pycache__").mkdir()
                     resource.write_text("changed")
 
-    def test_launcher_compiles_only_the_shipping_swift_files_and_gtk_adapter(self):
+    def test_launcher_compiles_only_the_shipping_swift_files(self):
         for cpu in ("x86_64", "arm64"):
             with patch("build_macos_apps.native") as run:
                 build_launcher(cpu, Path("App Folder/launcher"))
-            clang, swift = (call.args for call in run.call_args_list)
-            self.assertEqual(clang[1], "clang")
-            self.assertIn("-c", clang)
+            swift, = (call.args for call in run.call_args_list)
             self.assertEqual(swift[1], "swiftc")
-            self.assertIn(cpu + "-apple-macosx12.0", swift)
-            self.assertIn(clang[-1], swift)
-            sources = {arg.name for arg in swift if isinstance(arg, Path) and arg.suffix == ".swift"}
-            self.assertEqual(sources, {"App.swift", "Entry.swift", "Views.swift", "OptionsView.swift", "Panels.swift",
-                                       "Monitor.swift", "MonitorModel.swift", "Options.swift", "Dashboard.swift"})
+            self.assertIn(cpu + "-apple-macosx15.0", swift)
+            # No Objective-C adapter, bridging header or extra framework: Swift sources only.
+            self.assertFalse({"clang", "-import-objc-header", "-framework"} & set(map(str, swift)))
+            inputs = [arg for arg in swift if isinstance(arg, Path)]
+            self.assertEqual({arg.suffix for arg in inputs[:-1]}, {".swift"})
+            self.assertEqual({arg.name for arg in inputs[:-1]},
+                             {"App.swift", "Entry.swift", "Views.swift", "OptionsView.swift", "Panels.swift",
+                              "Monitor.swift", "MonitorModel.swift", "Options.swift", "Dashboard.swift"})
+            self.assertEqual(inputs[-1], Path("App Folder/launcher"))
         with self.assertRaises(ValueError):
             build_launcher("unexpected", Path("app"))
 
     def test_deployment_rejects_drift_and_allows_older_cli(self):
-        check_deployment("12.0.0", "12", "11.6")
-        check_deployment("12.0", "12.0.0", "12.0")
-        for targets in [("11.0", "12.0", "12"), ("12.0", "11.0", "11"),
-                        ("12", "12.0.1", "12"), ("12", "12", "13.0"),
-                        ("12", "12", "12.0.1"), (None, "12", "12"), ("12", "12.", "12")]:
+        check_deployment("15.0.0", "15", "12.0")
+        check_deployment("15.0", "15.0.0", "15.0")
+        for targets in [("12.0", "15.0", "12"), ("15.0", "12.0", "12"),
+                        ("15", "15.0.1", "12"), ("15", "15", "26.0"),
+                        ("15", "15", "15.0.1"), (None, "15", "12"), ("15", "15.", "12")]:
             with self.subTest(targets=targets), self.assertRaises(ValueError):
                 check_deployment(*targets)
 
@@ -183,7 +233,7 @@ class AppPackageTests(unittest.TestCase):
             self.assertEqual(info["CFBundleVersion"], "2.9.5")
             self.assertEqual(info["CFBundleExecutable"], "entropy-gui")
             self.assertEqual(info["EntropyView"], role)
-            self.assertEqual(info["LSMinimumSystemVersion"], "12.0")
+            self.assertEqual(info["LSMinimumSystemVersion"], "15.0")
         self.assertEqual(ids, {"org.fantuz.entropy-service.server", "org.fantuz.entropy-service.client"})
 
 

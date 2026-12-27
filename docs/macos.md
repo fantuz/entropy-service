@@ -11,7 +11,7 @@ on macOS 26. Choose a download or installation method below.
 | Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
 | Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, from v2.17.0. |
 | Server activity, the waterfall and guided HTTPS on macOS 15 or later without Homebrew | Built into the Finder apps from v2.17.0. [Details](#server-activity-waterfall-and-guided-https) |
-| Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
+| Finder apps on macOS 12–14 | Keep v2.17.0 and install the Homebrew dependencies for its [GTK mode](#gtk-mode-through-v2170). Later versions of the apps need macOS 15. |
 | Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
@@ -126,8 +126,9 @@ published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
 
 [Verify the download](#verify-a-macos-release) before opening it. If you
 are upgrading, quit both apps before replacing your installed copies.
-On macOS 12–14, install the [GTK dependencies](#advanced-gtk-mode)
-before first launch.
+After v2.17.0 the apps need macOS 15 or later and nothing else. On macOS
+12–14, keep v2.17.0 and install its [GTK dependencies](#gtk-mode-through-v2170)
+before first launch, or use the [command-line tools](#cli-installation).
 
 ### Install from a disk image
 
@@ -227,38 +228,36 @@ for the same names is reused. The certificate is self-signed, so browsers and
 clients must be told to trust it. Use a certificate from a certificate
 authority for anything public.
 
-### Advanced GTK mode
+### GTK mode through v2.17.0
 
-The native windows cover every option, server activity, the waterfall and
-HTTPS setup on macOS 15 and later. GTK mode remains for the Finder apps on
-macOS 12–14 and for the terminal-style display options. For it,
-install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
-The apps select GTK automatically on macOS 12–14. GitHub no longer offers
-hosted runners for macOS 13 or 14, so the native windows cannot be tested
-there and are not claimed. Finder releases through
-v2.15.1 use GTK on every supported Mac. To switch from the native monitor
-to GTK, quit the native windows first and run
+After v2.17.0 the Finder apps are native only. They need macOS 15 or later,
+take no command-line options and contain two executables and the licence
+notices: no Python, no GTK and no script. `--gtk` and the other GUI options
+are refused with exit status 64, and no window opens. On macOS 12–14 Finder
+declines to open the apps; the command-line tools from the TAR.GZ keep running
+there. The client's terminal-style display options remain in Terminal with
+`entropy-client`.
+
+v2.17.0 is the last release whose apps include GTK mode. In v2.17.0 and
+earlier the apps select GTK automatically on macOS 12–14, and on request on
+macOS 15 and later. It needs [Homebrew](https://brew.sh/) and
+`brew install gtk4 pygobject3`. Finder releases through v2.15.1 use GTK on
+every supported Mac. With one of those releases installed, quit the native
+windows first and run
 
 ```sh
 open -a "Entropy Server" --args --gtk
 open -a "Entropy Client" --args --gtk
 ```
 
-v2.17.0 is the last release with GTK mode on the Mac. From the next version
-the Finder apps are native only and need macOS 15 or later; the command-line
-tools keep running on macOS 12–14. See the
+GitHub no longer offers hosted runners for macOS 13 or 14, so the native
+windows cannot be tested there and are not claimed. See the
 [roadmap](native-macos-design.md#roadmap-homebrew-removal-follows-the-native-release).
 
-The existing long-form GUI options still select GTK. For local HTTPS,
-choose **Set up a self-signed certificate** and store the certificate and
-key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
-
-Finder can launch the app from a different working directory than Terminal.
-Use absolute paths for TLS keys, certificates, LAB registries and exports,
-and keep those files outside the app bundle. If the launcher starts inside the
-bundle, it switches to your home directory so a relative export cannot modify
-the installed app. When launched from another working directory in Terminal,
-relative paths use that directory.
+In those releases Finder can launch GTK mode from a different working
+directory than Terminal. Use absolute paths for TLS keys, certificates, LAB
+registries and exports, and keep those files outside the app bundle.
+[Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
 
 ### Check the installed apps
 
@@ -291,7 +290,7 @@ If verification reports `a sealed resource is missing or invalid`, run
 `codesign --verify --deep --strict --verbose=4` on the affected app to see
 which resource failed. Replace that app with a fresh copy from the
 checksum-verified DMG or ZIP. Re-signing a damaged copy would seal its modified
-contents. Keep logs, certificates and Python cache files outside the app.
+contents. Keep logs and certificates outside the app.
 
 To compare an individual signed executable with the release record, run
 these commands for the installed server app. The client paths use
@@ -305,11 +304,12 @@ for exe in "$app/Contents/MacOS/entropy-gui" "$app/Contents/Helpers/entropy-serv
 done
 ```
 
-The Finder launcher targets macOS 12.0, the deployment target declared by
-the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
-(Intel and Apple Silicon). Release validation adds macOS 26
-(Apple Silicon). Installing GTK on
-older macOS versions also depends on Homebrew package availability.
+After v2.17.0 the Finder launcher targets macOS 15.0, the oldest version
+with a hosted test runner, and each receipt records `"minimum_macos": "15.0"`.
+The command-line tools inside the apps keep the macOS 12.0 target of the
+published CLI binaries. Through v2.17.0 the launcher targets macOS 12.0.
+Native CI runs on macOS 15 (Intel and Apple Silicon). Release validation adds
+macOS 26 (Apple Silicon).
 
 If Gatekeeper blocks a current release, keep it enabled. Recheck the version,
 download source, checksum and signature. If a fresh download still fails,
@@ -367,8 +367,9 @@ The formula and the cask share one name, so pass `--cask` for the apps and
 be installed together. The cask does not add `entropy-server` or
 `entropy-client` to your `PATH`; use the formula or the
 [TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
-later. On macOS 12–14, and for [advanced GTK mode](#advanced-gtk-mode), the
-apps still need `brew install gtk4 pygobject3`.
+later. The v2.17.0 apps that the cask installs today still need
+`brew install gtk4 pygobject3` on macOS 12–14 and for
+[GTK mode](#gtk-mode-through-v2170).
 
 Homebrew checks the disk image against the SHA-256 pinned in the cask. To
 confirm the installed apps yourself, use the commands in

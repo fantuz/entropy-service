@@ -1,34 +1,32 @@
 import Foundation
 import SwiftUI
-#if SWIFT_PACKAGE
-import GTKAdapter
-#endif
 
-// Keep one signed executable per app. Normal Finder launches on current
-// systems never run the Python bootstrapper, even when it is installed.
+// One signed executable per app. It opens the native window and nothing
+// else: the app takes its role from its bundle and starts no interpreter.
 @main
 enum EntropyLauncher {
+    static let usage = """
+        Entropy Server and Entropy Client open a native window from Finder.
+        They need macOS 15 or later and take no options.
+        For command-line use, run the tool inside the app with -h:
+        Contents/Helpers/entropy-server or Contents/Helpers/entropy-client.
+        """
+
     @MainActor static func main() {
+        // Launch Services may still pass a process serial number.
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
-        // The native windows are exercised on macOS 15 and 26, the versions
-        // with a hosted test runner. Older systems keep the GTK interface.
-        if #available(macOS 15, *) {
-            if args.count == 1 && (args.first == "--help" || args.first == "-h") {
-                print("""
-                Open from Finder for the native local monitor. No Homebrew is required.
-                Use --gtk for the advanced GTK interface or --gtk --help for its options.
-                The app selects --view server or --view client from its bundle.
-                """)
-                return
-            }
-            if !args.contains(where: { $0.hasPrefix("--") }) {
-                NativeEntropyApp.main()
-                return
-            }
+        if args.count == 1 && (args.first == "--help" || args.first == "-h") {
+            print(usage)
+            return
         }
-        // The GTK adapter supplies its own argv[0]. Consume the selector
-        // only in first position, leaving option values untouched.
-        let skip = CommandLine.arguments.dropFirst().first == "--gtk" ? 1 : 0
-        exit(entropy_gtk_main(CommandLine.argc - Int32(skip), CommandLine.unsafeArgv + skip))
+        if let unknown = args.first(where: { $0.hasPrefix("--") }) {
+            // GTK mode and its long options ended with v2.17.0. Refuse them
+            // rather than opening a window that ignores what was asked.
+            // Single-dash arguments stay with AppKit, which reads them as
+            // defaults such as -AppleLanguages.
+            FileHandle.standardError.write(Data("Unsupported option: \(unknown)\n\(usage)\n".utf8))
+            exit(64)
+        }
+        NativeEntropyApp.main()
     }
 }
