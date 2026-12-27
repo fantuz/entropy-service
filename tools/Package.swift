@@ -2,13 +2,11 @@
 import PackageDescription
 
 // Build the shipping Finder sources as a SwiftPM target so CodeQL can
-// trace the Swift compiler and its Objective-C adapter on a clean runner.
+// trace the Swift compiler on a clean runner.
 let package = Package(
     name: "EntropyMonitor",
-    platforms: [.macOS(.v12)],
+    platforms: [.macOS("15.0")],
     targets: [
-        .target(name: "GTKAdapter", path: "desktop-gui/macos", publicHeadersPath: "."),
-        .executableTarget(name: "EntropyMonitor", dependencies: ["GTKAdapter"],
-                          path: "native-macos", exclude: ["tests"])
+        .executableTarget(name: "EntropyMonitor", path: "native-macos", exclude: ["tests"])
     ]
 )

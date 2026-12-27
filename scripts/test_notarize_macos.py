@@ -70,20 +70,20 @@ class SigningTests(unittest.TestCase):
         if tool == "/usr/bin/lipo":
             return self.cpu
         if tool == "/usr/bin/otool":
-            return "minos 12.0" if "-l" in args else "binary:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1)"
+            # The native launcher targets the tested macOS; the Go tools keep their older target.
+            minimum = "15.0" if path.name in ("entropy-gui", "launcher") else "12.0"
+            return ("minos " + minimum if "-l" in args else
+                    "binary:\n\t/usr/lib/libSystem.B.dylib (compatibility version 1)")
         if tool == "/usr/bin/plutil":
             if stdin:
                 Path(args[-2]).write_text(stdin)
             else:
                 return path.read_text()
         elif tool == "/usr/bin/xcrun":
-            if args[0] == "clang":
-                self.assertIn("-c", args)
-                path.write_text("GTK adapter object")
-            elif args[0] == "swiftc":
+            if args[0] == "swiftc":
+                # Swift sources only: no Objective-C adapter is compiled or linked.
                 self.assertIn("-parse-as-library", args)
-                self.assertEqual(path.with_suffix(".o").read_text(), "GTK adapter object")
-                self.assertIn(path.with_suffix(".o"), args)
+                self.assertFalse([arg for arg in args[:-1] if Path(str(arg)).suffix in (".o", ".m", ".h")])
                 path.write_text("launcher")
             elif args[0:2] == ("stapler", "staple"):
                 (path / "Contents/ticket").touch()
@@ -132,8 +132,9 @@ class SigningTests(unittest.TestCase):
         folder = self.work / arch
         folder.mkdir()
         archive = folder / f"entropy-service_{VERSION}_darwin_{arch}.tar.gz"
-        names = ["entropy-server", "entropy-client", *apps.NOTICES, *apps.SCRIPTS, "docs/macos.md"]
-        names.extend("entropy_gui/" + f.name for f in (apps.GUI / "entropy_gui").glob("*.py"))
+        # The Darwin archive still carries files the apps no longer bundle.
+        names = ["entropy-server", "entropy-client", *apps.NOTICES, "entropy-gui-macos", "entropy_gui/app.py",
+                 "docs/macos.md"]
         with tarfile.open(archive, "w:gz") as out:
             for name in names:
                 entry = tarfile.TarInfo(name)

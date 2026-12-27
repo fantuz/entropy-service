@@ -107,6 +107,21 @@ jobs:
         run: |
           python3 scripts/test_native_monitor.py --bin "$RUNNER_TEMP/Entropy portable binaries" \
             --snapshots macos-gui-artifacts/native-windows
+      # The Finder apps are native only. Build, relocate and open them before
+      # Homebrew installs anything, so they cannot lean on a desktop runtime.
+      - name: Build and test the relocated Finder apps without Homebrew
+        if: inputs.full && !cancelled() && steps.archives.outcome == 'success'
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
+          if [[ "${{ inputs.notarized }}" != true ]]; then
+            python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
+              --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
+          fi
+          python3 scripts/native_release.py verify-macos-app --artifacts macos-apps --native macos-downloads \
+            --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA" \
+            ${{ inputs.notarized && '--require-notarized' || '' }}
+          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" \
+            --source-sha "$GITHUB_SHA" ${{ inputs.notarized && '--require-notarized' || '' }}
       - name: Pin the Intel Homebrew bottle graph
         id: intel-bottles
         if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && matrix.arch == 'amd64'
@@ -170,20 +185,6 @@ jobs:
           bundle="$RUNNER_TEMP/Entropy portable binaries"
           "$bundle/entropy-gui-macos" --view client --help
           "$bundle/entropy-gui-macos" --python-check scripts/test_macos_gui.py --bin "$bundle" --artifacts macos-gui-artifacts
-      # A failure in the source GUI tests must still leave a native package result.
-      - name: Build and test the relocated Finder apps
-        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && steps.bindings.outcome == 'success'
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_build_macos_apps.py'
-          if [[ "${{ inputs.notarized }}" != true ]]; then
-            python3 scripts/build_macos_apps.py --archive macos-downloads/*_darwin_"${MACOS_ARCH}".tar.gz \
-              --arch "$MACOS_ARCH" --source-sha "$GITHUB_SHA" --output macos-apps
-          fi
-          python3 scripts/native_release.py verify-macos-app --artifacts macos-apps --native macos-downloads \
-            --arch "$MACOS_ARCH" --version "$(jq -er .version macos-downloads/metadata.json)" --source-sha "$GITHUB_SHA" \
-            ${{ inputs.notarized && '--require-notarized' || '' }}
-          python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" \
-            --source-sha "$GITHUB_SHA" ${{ inputs.notarized && '--require-notarized' || '' }}
       - name: Install and exercise the pinned Homebrew formula on Intel
         if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && steps.bindings.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh

@@ -165,7 +165,7 @@ def _verified_macos_payload(folder, native, version, source_sha, arch, require_n
         archive_hash = hashlib.file_digest(stream, "sha256").hexdigest()
     with portable.open("rb") as stream:
         portable_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-    expected = {"schema": 2, "source_sha": source_sha, "version": version, "arch": arch, "minimum_macos": "12.0",
+    expected = {"schema": 2, "source_sha": source_sha, "version": version, "arch": arch, "minimum_macos": "15.0",
                 "archive": archive.name, "sha256": archive_hash, "portable_sha256": portable_hash,
                 "signing": "adhoc", "bundles": {"server": "org.fantuz.entropy-service.server",
                                                  "client": "org.fantuz.entropy-service.client"}}

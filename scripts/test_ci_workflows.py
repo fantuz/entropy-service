@@ -398,10 +398,21 @@ class WorkflowContracts(unittest.TestCase):
         formula = next(step for step in job["steps"]
                        if step.get("name") == "Install and exercise the pinned Homebrew formula on Intel")
         self.assertIn("steps.bindings.outcome == 'success'", formula["if"])
-        for name in ("Test GUI models and process lifecycle with Homebrew Python",
-                     "Build and test the relocated Finder apps"):
-            step = next(step for step in job["steps"] if step.get("name") == name)
-            self.assertIn("steps.bindings.outcome == 'success'", step["if"])
+        gtk = next(step for step in job["steps"]
+                   if step.get("name") == "Test GUI models and process lifecycle with Homebrew Python")
+        self.assertIn("steps.bindings.outcome == 'success'", gtk["if"])
+
+        # The native Finder apps are built, opened and sealed before Homebrew
+        # installs GTK, and they do not wait for it.
+        names = [step.get("name") for step in job["steps"]]
+        finder = job["steps"][names.index("Build and test the relocated Finder apps without Homebrew")]
+        self.assertNotIn("bindings", finder["if"])
+        self.assertNotIn("brew", finder["run"])
+        self.assertIn("steps.archives.outcome == 'success'", finder["if"])
+        self.assertLess(names.index("Verify native monitor and helper lifecycle without Homebrew"),
+                        names.index(finder["name"]))
+        self.assertLess(names.index(finder["name"]), names.index("Pin the Intel Homebrew bottle graph"))
+        self.assertLess(names.index(finder["name"]), names.index("Install Homebrew GTK bindings"))
 
     def test_windows_installer_qualifications_share_one_verified_executable(self):
         jobs = workflow("windows-gui-installer")["jobs"]

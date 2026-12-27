@@ -81,7 +81,7 @@ class NativeReleaseTests(unittest.TestCase):
                         identities[kind] = {"cdhash": "a" * 40, "sha256": digest}
                     executables[role] = identities
             receipt = {
-                "schema": 2, "source_sha": self.sha, "version": self.version, "arch": arch, "minimum_macos": "12.0",
+                "schema": 2, "source_sha": self.sha, "version": self.version, "arch": arch, "minimum_macos": "15.0",
                 "archive": archive.name, "sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
                 "portable_sha256": hashlib.sha256(files[stem + ".tar.gz"].read_bytes()).hexdigest(),
                 "executables": executables,

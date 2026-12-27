@@ -16,13 +16,15 @@ import tempfile
 
 from check_release_downloads import read_checksums
 
-GUI = Path(__file__).resolve().parents[1] / "tools/desktop-gui"
-SWIFT_UI = GUI.parent / "native-macos"
+SWIFT_UI = Path(__file__).resolve().parents[1] / "tools/native-macos"
 ARCHES = {"amd64": "x86_64", "arm64": "arm64"}
 ROLES = ("server", "client")
-FINDER_MINIMUM = "12.0"  # Matches the published Darwin CLIs.
+# The native windows are exercised on macOS 15 and 26, the versions with a
+# hosted test runner. The command-line tools keep their own, older target.
+FINDER_MINIMUM = "15.0"
 NOTICES = ("LICENSE", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt")
-SCRIPTS = ("entropy-gui-macos", "entropy-gui")
+# Printed by the launcher for --help. The apps take no other option.
+LAUNCHER_HELP = "open a native window from Finder"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?"
 
 
@@ -40,9 +42,8 @@ def archive_version(archive, arch):
 
 def extract_inputs(archive, folder):
     """Copy only known regular inputs. No archive-controlled extraction paths."""
-    modules = {"entropy_gui/" + p.name for p in (GUI / "entropy_gui").glob("*.py")}
-    executables = {*SCRIPTS, "entropy-server", "entropy-client"}
-    missing = {*NOTICES, *executables, *modules}
+    executables = {"entropy-server", "entropy-client"}
+    missing = {*NOTICES, *executables}
     wanted = missing.copy()
     with tarfile.open(archive, "r:gz") as source:
         for member in source:
@@ -91,8 +92,8 @@ def check_deployment(plist_minimum, launcher_minimum, helper_minimum):
 
 
 def check_system_libraries(listing):
-    # The native launcher and Go CLI link system libraries only. GTK belongs
-    # to a separate Homebrew Python process selected at launch.
+    # The native launcher and Go CLI link system libraries only, so the apps
+    # need nothing that macOS does not already provide.
     dependencies = listing.splitlines()[1:]
     if not dependencies:
         raise ValueError("otool reported no linked libraries")
@@ -157,9 +158,8 @@ def make_bundle(root, role, inputs, launcher, info):
     cli = "entropy-" + role
     helper = contents / "Helpers" / cli
     shutil.copy2(inputs / cli, helper)
-    for name in (*NOTICES, *SCRIPTS):
+    for name in NOTICES:
         shutil.copy2(inputs / name, contents / "Resources" / name)
-    shutil.copytree(inputs / "entropy_gui", contents / "Resources/entropy_gui")
     sign(helper, info["CFBundleIdentifier"] + ".cli")
     sign(contents.parent, info["CFBundleIdentifier"])
 
@@ -172,7 +172,7 @@ def verify_extracted(root, role, info, cpu, developer_id=False, *, execute=True)
     helper = contents / "Helpers" / ("entropy-" + role)
     main = contents / "MacOS/entropy-gui"
     check_deployment(actual_info.get("LSMinimumSystemVersion"), deployment_target(main), deployment_target(helper))
-    actual_info["LSMinimumSystemVersion"] = FINDER_MINIMUM  # Plist 12.0.0 and 12.0 are equivalent.
+    actual_info["LSMinimumSystemVersion"] = FINDER_MINIMUM  # Plist 15.0.0 and 15.0 are equivalent.
     if actual_info != info or not (contents / "_CodeSignature/CodeResources").is_file():
         raise ValueError(f"missing or incorrect application metadata or resource seal: {app}")
     for executable in (main, helper):
@@ -185,14 +185,14 @@ def verify_extracted(root, role, info, cpu, developer_id=False, *, execute=True)
                    "sha256": file_digest(helper)},
     }
     # codesign can rewrite Mach-O load commands. Exercise the finished helper
-    # just as the GTK startup inspector does, without starting any listener.
+    # just as the native window does, without starting any listener.
     if execute:
         description = json.loads(native(helper, "-describe-json"))
         if description.get("role") != role or description.get("type") != "configuration":
             raise ValueError(f"unexpected packaged CLI configuration for {role}")
-        if "--view" not in native(main, "--help"):
-            raise ValueError(f"relocated {app.name} did not run its packaged GUI launcher")
-    # Starting Python must not add bytecode or modify the sealed resources.
+        if LAUNCHER_HELP not in native(main, "--help"):
+            raise ValueError(f"relocated {app.name} did not run its packaged native launcher")
+    # Running the executables must not modify the sealed resources.
     native("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
     return executables
 
@@ -201,13 +201,9 @@ def build_launcher(cpu, launcher):
     """Produce the same thin binary for both roles, using only the macOS SDK."""
     if cpu not in ARCHES.values():
         raise ValueError("unexpected macOS target")
-    adapter = launcher.with_suffix(".o")
-    native("/usr/bin/xcrun", "clang", "-arch", cpu, "-mmacosx-version-min=" + FINDER_MINIMUM,
-           "-Wall", "-Wextra", "-Werror", "-c", GUI / "macos/launcher.m", "-o", adapter)
     native("/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
            "-target", f"{cpu}-apple-macosx{FINDER_MINIMUM}", "-O",
-           "-import-objc-header", GUI / "macos/Legacy.h", *sorted(SWIFT_UI.glob("*.swift")),
-           adapter, "-framework", "Foundation", "-o", launcher)
+           *sorted(SWIFT_UI.glob("*.swift")), "-o", launcher)
 
 
 def build(archive, arch, version, source_sha, output, *, stage_only=False):

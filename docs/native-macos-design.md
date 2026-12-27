@@ -28,7 +28,7 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 | Command-line tools from the TAR.GZ | No |
 | Native windows on macOS 15 or later, including all options | No |
 | Installing the apps with `brew install --cask` | Only Homebrew itself, no GTK |
-| Finder apps on macOS 12–14 | `gtk4`, `pygobject3` |
+| Finder apps on macOS 12–14 | v2.17.0 and earlier only: `gtk4`, `pygobject3`. Later versions need macOS 15 and do not open there. |
 | Server activity, waterfall, guided HTTPS on macOS 15 or later (v2.17.0) | No |
 | The formula's Terminal launchers | `gtk4`, `pygobject3` |
 
@@ -52,12 +52,31 @@ interface.
 | 4. Swift only on the Mac (the version after v2.17.0) | The apps no longer contain or select GTK and declare macOS 15 as their minimum; `--gtk` is removed; the formula drops `gtk4`, `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
 
 Where this stands: v2.17.0 carries stages 1 and 2 and is the stage 3
-release. Its gate is open until the release is published, its notarized
-downloads are verified, and the formula and cask point at it. Stage 4 is the
-next version's work and starts after that. VoiceOver and keyboard focus in
-the native windows have not been exercised by any test; they need a manual
-pass on a Mac before GTK is removed, because GTK will no longer be there to
-fall back on.
+release. It met its gate on 27 December 2026:
+
+- The release workflow published v2.17.0 from the reviewed commit after
+  Apple accepted the app and disk-image submissions for both CPUs, both
+  architectures passed native validation of the signed files, and the Apple
+  Silicon package opened on macOS 26.
+- The curated download links match the published files, and the checksums
+  pinned in the formula and cask match the digests GitHub reports for them.
+- The formula and cask point at v2.17.0. CI installed the formula from the
+  published Intel archive. No job has installed the cask from the published
+  disk image; the release job opened the same disk image before publication.
+
+Stage 4 is under way, in the order the rules below give:
+
+| Step | State |
+| --- | --- |
+| 1. The fallback and `--gtk` | Done on `main`: the apps are Swift only, hold no Python or GTK file, refuse `--gtk` and declare macOS 15. |
+| 2. The formula and cask | Open. |
+| 3. CI and the Darwin archive | Open. |
+| 4. The guide | Open. |
+
+VoiceOver and keyboard focus in the native windows have still not been
+exercised by any test or recorded manual pass. The project owner chose to
+start stage 4 without it. It stays open as a check to make on a Mac before
+the next version is tagged, because GTK is no longer there to fall back on.
 
 Rules for the last stage:
 
