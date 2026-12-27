@@ -243,9 +243,10 @@ open -a "Entropy Server" --args --gtk
 open -a "Entropy Client" --args --gtk
 ```
 
-GTK mode stays until a release ships the fully native app; the
-[roadmap](native-macos-design.md#roadmap-homebrew-removal-follows-the-native-release)
-removes the Homebrew dependencies only after that release.
+v2.17.0 is the last release with GTK mode on the Mac. From the next version
+the Finder apps are native only and need macOS 15 or later; the command-line
+tools keep running on macOS 12–14. See the
+[roadmap](native-macos-design.md#roadmap-homebrew-removal-follows-the-native-release).
 
 The existing long-form GUI options still select GTK. For local HTTPS,
 choose **Set up a self-signed certificate** and store the certificate and
