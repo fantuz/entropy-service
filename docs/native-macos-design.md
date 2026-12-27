@@ -28,7 +28,7 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 | Command-line tools from the TAR.GZ | No |
 | Native windows on macOS 15 or later, including all options | No |
 | Installing the apps with `brew install --cask` | Only Homebrew itself, no GTK |
-| Finder apps on macOS 12–14 | v2.17.0 and earlier only: `gtk4`, `pygobject3`. Later versions need macOS 15 and do not open there. |
+| Finder apps on macOS 12–14 | v2.17.0 and earlier only: `gtk4`, `pygobject3`. From v2.18.0 the apps need macOS 15 and do not open there. |
 | Server activity, waterfall, guided HTTPS on macOS 15 or later (v2.17.0) | No |
 | The formula's Terminal launchers | `gtk4`, `pygobject3` |
 
@@ -42,14 +42,14 @@ replacement is in a published release.
 only from the version after v2.17.0. That version retires GTK on macOS and
 the Finder apps on macOS 12–14. v2.17.0 is therefore the last release with
 GTK mode on the Mac, and its notes say so. Linux and Windows keep the GTK
-interface.
+interface. That version is v2.18.0.
 
 | Stage | Content | Homebrew afterwards | Gate to the next stage |
 | --- | --- | --- | --- |
 | 1. Options and cask (done in v2.17.0) | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and older systems still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
 | 2. Native parity (done in v2.17.0) | Waterfall and histogram, server activity, certificate setup sheet. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
 | 3. Native release (v2.17.0) | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, that macOS 12–14 still use GTK, and that this is the last release with GTK on the Mac. | Still installed where present; no longer needed by the apps on macOS 15 and later. | v2.17.0 is published, notarized and verified from its downloads, and the formula and cask point at it. |
-| 4. Swift only on the Mac (the version after v2.17.0) | The apps no longer contain or select GTK and declare macOS 15 as their minimum; `--gtk` is removed; the formula drops `gtk4`, `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
+| 4. Swift only on the Mac (v2.18.0) | The apps no longer contain or select GTK and declare macOS 15 as their minimum; `--gtk` is removed; the formula drops `gtk4`, `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
 
 Where this stands: v2.17.0 carries stages 1 and 2 and is the stage 3
 release. It met its gate on 27 December 2026:

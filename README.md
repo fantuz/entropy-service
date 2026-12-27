@@ -92,8 +92,9 @@ later without Homebrew, GTK, Python or Go. From
 [v2.17.0](docs/releases/v2.17.0.md#downloads) the native windows also offer
 [every command-line option](docs/macos.md#native-options),
 [server activity, a waterfall and HTTPS setup](docs/macos.md#server-activity-waterfall-and-guided-https).
-v2.17.0 is the last release with [GTK mode](docs/macos.md#gtk-mode-through-v2170)
-for macOS 12–14; later versions of the apps are native only and need macOS 15.
+From [v2.18.0](docs/releases/v2.18.0.md#downloads) the apps are Swift only
+and need macOS 15 or later. v2.17.0 is the last release with
+[GTK mode](docs/macos.md#gtk-mode-through-v2170) for macOS 12–14.
 Starting with v2.15.1, stable releases require Developer ID signing and
 Apple notarization for both command-line tools and both Finder apps.
 See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).

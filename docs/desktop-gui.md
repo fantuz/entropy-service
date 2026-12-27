@@ -204,7 +204,7 @@ later without Homebrew.
 From v2.17.0 the native windows also offer remote servers, TLS settings,
 server activity and a waterfall; see
 [the Mac guide](macos.md#server-activity-waterfall-and-guided-https).
-After v2.17.0 the Finder apps are native only and need macOS 15 or later.
+From v2.18.0 the Finder apps are native only and need macOS 15 or later.
 [GTK mode](macos.md#gtk-mode-through-v2170), the interface described on this
 page, is part of the Finder apps through v2.17.0, where it requires Homebrew
 dependencies and is the default on macOS 12–14. The

@@ -182,10 +182,15 @@ def check_published(root, repository, inventory):
         tag = source.stem
         if tag not in inventory and tag != current:
             raise ValueError(f"{tag}: no published release for {source}")
+        assets = inventory.get(tag)
+        if tag == current and not assets:
+            # The page of the release being published can exist before the
+            # workflow uploads its files. Only an older release must have them.
+            assets = None
         # The current checkout cannot prove which guides existed in an older tag.
-        render(source.read_text(encoding="utf-8"), root, repository, tag, inventory.get(tag),
+        render(source.read_text(encoding="utf-8"), root, repository, tag, assets,
                check_files=tag == current)
-        if tag in inventory:
+        if assets is not None:
             checked += 1
     if not checked:
         raise ValueError("no published release inventories checked")
