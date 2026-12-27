@@ -10,7 +10,7 @@ cask "entropy-service" do
   desc "Local random data server and client monitors"
   homepage "https://github.com/fantuz/entropy-service"
 
-  depends_on macos: ">= :monterey"
+  depends_on macos: :monterey
 
   app "Entropy Server.app"
   app "Entropy Client.app"
