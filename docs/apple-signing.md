@@ -176,7 +176,7 @@ scripts, the environment and the published v2.17.0 files showed.
 | Do not replace the user's keychain search list | **Was a gap, fixed here.** The step replaced the list and never restored it. It now adds its keychain in front and restores the list on exit. |
 | Sign from the inside out, hardened runtime, timestamp, never `--deep` | **Met.** |
 | Notarize the final candidate with `notarytool --wait`; staple the app or disk image; create the ZIP after stapling | **Met.** |
-| Reopen a fresh archive and verify identities, tickets, Gatekeeper, architecture, files, version and launch | **Met before publication**, on the run's own files. **Open:** no job downloads the files from the release page afterwards and repeats the checks on a Mac. |
+| Reopen a fresh archive and verify identities, tickets, Gatekeeper, architecture, files, version and launch | **Met before publication**, on the run's own files. **Partly met afterwards:** the pull request that points Homebrew at a release installs the published Intel TAR.GZ and disk image on a Mac and checks their checksums, signatures and tickets ([#227](https://github.com/fantuz/entropy-service/pull/227) for v2.17.0). **Open:** the published Apple Silicon files, Gatekeeper and a launch are not repeated after publication. |
 | Keep public evidence, never private values | **Partly met.** **Open:** the receipt has no certificate fingerprint or team identifier. They are recorded above for v2.17.0. |
 | Negative tests | **Met**, see below. Encoding and cleanup tests were missing and are added here. |
 | Expiry, revocation and rotation are documented | **Was a gap, fixed here.** |
@@ -207,8 +207,9 @@ encoding and search-list helpers against the real macOS tools.
 
 ### Still open
 
-- A check on a Mac of the files downloaded from the release page after
-  publication.
+- After publication, the same check of the downloaded Apple Silicon files,
+  with a Gatekeeper assessment and a launch. Only the Intel downloads are
+  installed and checked today, by the Homebrew pull request.
 - The signer's team identifier and certificate fingerprint in the receipt.
 - One universal download signed once, as proposed in issue #223. Today each
   release needs four accepted submissions.
