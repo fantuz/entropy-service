@@ -88,9 +88,11 @@ tools. For **Entropy Server.app** and **Entropy Client.app**, choose the
 [disk image or Finder ZIP](docs/macos.md#finder-apps) for your Mac.
 From [v2.16.1](docs/releases/v2.16.1.md#downloads), both apps run a
 [native local monitor](docs/macos.md#native-local-monitor) on macOS 15 or
-later without Homebrew, GTK, Python or Go. Use
-[GTK mode](docs/macos.md#advanced-gtk-mode) for remote connections, TLS
-setup or the waterfall display, and on macOS 12–14 (12–13 from v2.17.0).
+later without Homebrew, GTK, Python or Go. From v2.17.0 the native windows
+run on macOS 14 or later and add
+[every command-line option](docs/macos.md#native-options),
+[server activity, a waterfall and HTTPS setup](docs/macos.md#server-activity-waterfall-and-guided-https).
+[GTK mode](docs/macos.md#advanced-gtk-mode) remains for macOS 12–13.
 Starting with v2.15.1, stable releases require Developer ID signing and
 Apple notarization for both command-line tools and both Finder apps.
 See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).
