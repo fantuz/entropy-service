@@ -1,9 +1,9 @@
 cask "entropy-service" do
   arch arm: "arm64", intel: "amd64"
 
-  version "2.16.1"
-  sha256 arm:   "86f31a57127eb50af43227b44b9936fa951c97670d93928d96f99040b507efd1",
-         intel: "2b9294eb1092767c0f8fafcff30d022e33acc774d8b53f0064e29b4061dff596"
+  version "2.17.0"
+  sha256 arm:   "cbdc86f04e9d42899df760890eebce8f792b72f18b2ce90ef1c8c7b62720e70b",
+         intel: "2fdb96d4a8370952cf1865067b24d28cd3ebe3bfd5c34b74823e0d659d5a419c"
 
   url "https://github.com/fantuz/entropy-service/releases/download/v#{version}/entropy-service_#{version}_darwin_#{arch}_gui.dmg"
   name "Entropy Service"
