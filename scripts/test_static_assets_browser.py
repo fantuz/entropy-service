@@ -232,7 +232,7 @@ def english_and_frozen_checks(browser, base, french, artifacts):
             page.locator("#submit-upload").click()
         assert "no-store" in upload.value.headers.get("cache-control", "")
         assert not upload.value.headers.get("content-encoding") and not upload.value.headers.get("etag")
-        page.wait_for_function("Boolean(window.__diagnosticWorkspace?.sample)")
+        page.wait_for_function("()=>(Boolean(window.__diagnosticWorkspace?.sample))")
         wait_paint(page)
         digest = selected_hash(page)
         assert digest == hashlib.sha256(payload).hexdigest()

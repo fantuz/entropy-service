@@ -134,6 +134,10 @@ Histogram, bit balance and entropy refer to the analysed prefix, not necessarily
 | `/metrics-1` | Compatibility metrics including deprecated aliases. Private listener by default. |
 | `/metrics-2` | Same compatibility metrics as `/metrics-1`. Private listener by default. |
 
+Health, metrics and static routes accept GET and HEAD. Other methods receive
+405 with `Allow: GET, HEAD`. Every response also carries the
+[browser page policy](security-boundaries.md#browser-page-policy).
+
 `/health-1`, `/health-2` and `/ready` inspect the same root. Remote desktop
 GUIs and service probes can continue to monitor those public health routes.
 By default, scrape **only `http://127.0.0.1:6061/metrics` for each instance**.

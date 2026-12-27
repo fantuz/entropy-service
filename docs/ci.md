@@ -109,17 +109,18 @@ and App Store Connect team key. The temporary keychain is removed before
 upload. A missing approval, timeout or rejected submission blocks release.
 Do not move a published tag or substitute an ordinary CI build.
 
-After a stable release is public, refresh the Homebrew formula in a follow-up
-PR. For example, for tag `v2.9.5` run
+After a stable release is public, refresh the Homebrew formula and cask in a
+follow-up PR. For example, for tag `v2.16.1` run
 
 ```sh
-python3 scripts/update_homebrew_formula.py v2.9.5 --write
-git diff -- Formula/entropy-service.rb
-python3 scripts/update_homebrew_formula.py v2.9.5
+python3 scripts/update_homebrew_formula.py v2.16.1 --write
+git diff -- Formula/entropy-service.rb Casks/entropy-service.rb
+python3 scripts/update_homebrew_formula.py v2.16.1
 ```
 
-The updater checks both Darwin archive digests against the release API and
-the published checksum file. The formula can continue installing the
+The updater checks both Darwin archive digests and both disk-image digests
+against the release API and the published checksum file. The cask needs a
+release with disk images, v2.16.1 or later. The formula can continue installing the
 previous stable release while the next tag is being built.
 
 The Windows GUI installer has a separate build because its server supports

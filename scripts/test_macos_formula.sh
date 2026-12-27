@@ -40,3 +40,19 @@ for role in server client; do
     fi
 done
 CHECK
+
+# The cask installs the notarized Finder apps of the same release and needs no
+# GTK package. Check the installed bundles the way the Mac guide describes.
+brew install --cask fantuz/entropy-service/entropy-service
+version=$(brew info --json=v2 --cask fantuz/entropy-service/entropy-service | jq -er '.casks[0].version')
+test "$version" = "$(brew info --json=v2 --formula fantuz/entropy-service/entropy-service | jq -er '.formulae[0].versions.stable')"
+for role in Server Client; do
+    app="/Applications/Entropy $role.app"
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+    /usr/bin/codesign --verify --deep --strict --verbose=4 "$app"
+    /usr/bin/xcrun stapler validate "$app"
+    helper="$app/Contents/Helpers/entropy-$(tr '[:upper:]' '[:lower:]' <<<"$role")"
+    test "$("$helper" -describe-json | jq -er .role)" = "$(tr '[:upper:]' '[:lower:]' <<<"$role")"
+done
+brew uninstall --cask fantuz/entropy-service/entropy-service
+test ! -e "/Applications/Entropy Server.app" && test ! -e "/Applications/Entropy Client.app"

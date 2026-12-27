@@ -277,7 +277,7 @@ def preference_checks(context, page, base):
         expect(page.locator("html")).to_have_attribute("data-graph-palette", "contrast")
         expect(page.locator("select[data-graph-palette]")).to_have_value("contrast")
     page.bring_to_front()
-    page.wait_for_function("!document.hidden")
+    page.wait_for_function("()=>(!document.hidden)")
     navigate_analysis_page(page, base + "/api-upload.html")
     wait_paint(page)
     navigate_analysis_page(page)

@@ -285,7 +285,7 @@ def run_browser(base, artifacts, chromium, upload_only=False):
             browser.close()
             return {"upload":results,"browser_errors":errors}
         page.goto(base + "/api-stream.html?bytes=1048576&refresh=50")
-        page.wait_for_function("document.getElementById('analysed-frames').textContent !== '0'")
+        page.wait_for_function("()=>(document.getElementById('analysed-frames').textContent !== '0')")
         page.locator("#analysis-size").select_option("1048576")
         page.locator("#fft-size").select_option("65536")
         expect(page.locator("#fftvalue")).to_contain_text("65,536 points")
@@ -406,7 +406,7 @@ def run_browser(base, artifacts, chromium, upload_only=False):
         fixture.close()
         upload_results = check_upload_workspace(page, base, artifacts)
         page.goto(base + "/api-bytes.html?bytes=256&refresh=100")
-        page.wait_for_function("document.getElementById('base64').textContent.length > 4")
+        page.wait_for_function("()=>(document.getElementById('base64').textContent.length > 4)")
         base64 = page.locator("#base64").evaluate("element => ({value:element.textContent,align:getComputedStyle(element).textAlign,decoded:atob(element.textContent).length})")
         assert base64["decoded"] == 256 and base64["align"] == "justify"
         assert not re.search(r"\s", base64["value"]), "Layout must not modify copyable Base64"

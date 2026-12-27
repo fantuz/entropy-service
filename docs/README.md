@@ -47,6 +47,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | [Coverage review, November 13](coverage-review-2026-11-13.md) | Historical snapshot at `dcc01a8`. See [Go quality](go-quality.md#v2140-coverage) for v2.14.0. |
 | [Maintenance change report, November 13](maintenance-review-2026-11-13.md) | Removed/rephrased claims, implementation evidence and unused-source cleanup inventory. |
 | [Security boundaries & threat model](security-boundaries.md) | Trust boundaries, seed failure modes, adversaries, explicit non-guarantees and prioritized threat register. |
+| [Endpoint and browser-policy audit](endpoint-audit.md) | Listener separation, Host and Origin checks, page policy, findings with status and the repeatable audit script. |
 | [Configuration](configuration.md) | Server and client flags, timing semantics, source selection and client analysis settings. |
 | [Containers and GHCR](containers.md) | Server/client Linux images, Docker/Compose, TLS, persistent exports, hardware access, offline OCI downloads and registry fault tests. |
 | [Optional Windows port](windows.md) | Native x64 builds, OS randomness, capability limits, private ACL files, console output and validation. |

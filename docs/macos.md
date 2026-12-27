@@ -11,6 +11,7 @@ compatibility check. Choose a download or installation method below.
 | Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
 | Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, in the release after v2.16.1. |
 | The waterfall display, the metrics dashboard or Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
+| Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
 The Finder ZIPs are available from v2.10.0. Use the
@@ -206,6 +207,10 @@ open -a "Entropy Server" --args --gtk
 open -a "Entropy Client" --args --gtk
 ```
 
+GTK mode stays until a release ships the fully native app; the
+[roadmap](native-macos-design.md#roadmap-homebrew-removal-follows-the-native-release)
+removes the Homebrew dependencies only after that release.
+
 The existing long-form GUI options still select GTK. For local HTTPS,
 choose **Set up a self-signed certificate** and store the certificate and
 key in a private directory you own. [Desktop HTTPS setup](desktop-gui.md#set-up-local-https)
@@ -286,7 +291,8 @@ entropy-client-gui
 Homebrew installs both CLI commands (`entropy-server`, `entropy-client`)
 and two Terminal launchers with their GTK dependencies. The formula uses
 the TAR.GZ for your CPU and checks its SHA-256. It does not install the
-Finder apps. The formula can still point to an older version after a release.
+Finder apps; the [cask](#homebrew-cask) does. The formula and the cask can
+still point to an older version after a release.
 Use `brew info fantuz/entropy-service/entropy-service` to check the version
 before relying on the [release signing policy](#verify-a-macos-release). Run
 `brew test fantuz/entropy-service/entropy-service` to check the installed
@@ -304,6 +310,31 @@ only that revision into the Homebrew tap and verify the commit and bottle
 checksums before installation. This tests the application on Intel. Current
 Homebrew support for Intel is limited. Apple Silicon CI continues to use the
 current Homebrew dependency graph.
+
+### Homebrew cask
+
+From v2.16.1 the same tap also offers a cask for the two Finder apps. It
+installs the signed, notarized disk image for your CPU into `/Applications`
+and depends on no other Homebrew package.
+
+```sh
+brew tap fantuz/entropy-service https://github.com/fantuz/entropy-service.git
+brew install --cask fantuz/entropy-service/entropy-service
+open -a "Entropy Server"
+```
+
+The formula and the cask share one name, so pass `--cask` for the apps and
+`--formula` for the command-line tools. They install different files and can
+be installed together. The cask does not add `entropy-server` or
+`entropy-client` to your `PATH`; use the formula or the
+[TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
+later. On macOS 12–14, and for [advanced GTK mode](#advanced-gtk-mode), the
+apps still need `brew install gtk4 pygobject3`.
+
+Homebrew checks the disk image against the SHA-256 pinned in the cask. To
+confirm the installed apps yourself, use the commands in
+[Verify a macOS release](#verify-a-macos-release). Remove the apps with
+`brew uninstall --cask fantuz/entropy-service/entropy-service`.
 
 ## Homebrew GUI
 
