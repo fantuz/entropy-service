@@ -34,36 +34,42 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 
 ## Roadmap: Homebrew removal follows the native release
 
-Removing the remaining Homebrew dependencies is the **last** stage. It starts
-only after a stable release has shipped the fully native app and that release
-has been verified on the claimed macOS versions. Until then GTK mode, the
-formula's GTK dependencies and the Intel bottle pin in CI all stay, so nobody
-loses a feature before its native replacement is in their hands.
+Removing the remaining Homebrew dependencies is the **last** stage, and it
+follows the native release: nobody loses a feature before its native
+replacement is in a published release.
+
+**Decision, 27 December 2026 (project owner).** The Mac interface is Swift
+only from the version after v2.17.0. That version retires GTK on macOS and
+the Finder apps on macOS 12–14. v2.17.0 is therefore the last release with
+GTK mode on the Mac, and its notes say so. Linux and Windows keep the GTK
+interface.
 
 | Stage | Content | Homebrew afterwards | Gate to the next stage |
 | --- | --- | --- | --- |
 | 1. Options and cask (done in v2.17.0) | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and older systems still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
 | 2. Native parity (done in v2.17.0) | Waterfall and histogram, server activity, certificate setup sheet. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
-| 3. Native release (v2.17.0) | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, and that macOS 12–14 still use GTK. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
-| 4. Homebrew removal | The apps stop selecting GTK on macOS; `--gtk` prints a notice for one release and is then removed; the formula drops `gtk4` and `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
+| 3. Native release (v2.17.0) | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, that macOS 12–14 still use GTK, and that this is the last release with GTK on the Mac. | Still installed where present; no longer needed by the apps on macOS 15 and later. | v2.17.0 is published, notarized and verified from its downloads, and the formula and cask point at it. |
+| 4. Swift only on the Mac (the version after v2.17.0) | The apps no longer contain or select GTK and declare macOS 15 as their minimum; `--gtk` is removed; the formula drops `gtk4`, `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
 
 Where this stands: v2.17.0 carries stages 1 and 2 and is the stage 3
-release. Its gate is still open until the release is published, its
-notarized downloads are verified, the formula and cask point at it, and one
-further stable release has shipped without a regression that needs GTK.
-VoiceOver and keyboard focus in the new windows have not been exercised by
-any test and need a manual pass on a Mac.
+release. Its gate is open until the release is published, its notarized
+downloads are verified, and the formula and cask point at it. Stage 4 is the
+next version's work and starts after that. VoiceOver and keyboard focus in
+the native windows have not been exercised by any test; they need a manual
+pass on a Mac before GTK is removed, because GTK will no longer be there to
+fall back on.
 
 Rules for the last stage:
 
 - No change in stage 4 is merged before the stage 3 gate is met. A pull
-  request for stage 4 names the release that met it.
-- The removal lands in steps that can each be reverted: the fallback first,
-  then the formula, then CI, then the guide.
-- The native windows are claimed for macOS 15 and later, the versions with a
-  hosted test runner. macOS 12–14 keep GTK mode through stage 3. Whether stage
-  4 drops the Finder apps there or waits for a tested native build is a
-  support decision to record in that release's notes, not a silent drop.
+  request for stage 4 names v2.17.0 as the release that met it.
+- The removal lands in steps that can each be reverted: the fallback and
+  `--gtk` first, then the formula, then CI, then the guide.
+- macOS 12–14 keep the command-line tools. The Finder apps stop opening
+  there because their declared minimum becomes macOS 15; the release notes of
+  that version repeat this, and v2.17.0 remains available for those systems.
+- The client's terminal display options stay in the command-line tool. They
+  were the last thing only GTK mode offered in a window on the Mac.
 - Linux and Windows keep the GTK interface. This roadmap is about macOS only.
 
 ## Decisions in the options step
