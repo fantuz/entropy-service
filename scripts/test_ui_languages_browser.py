@@ -137,7 +137,7 @@ def frozen_data_checks(page, base, catalog, artifacts):
     page.locator("#fileInput").set_input_files({"name": filename, "mimeType": "application/octet-stream", "buffer": payload})
     page.locator("#submit-upload").click()
     expect(page.locator("#upload-status")).to_have_text("Analysis complete")
-    page.wait_for_function("Boolean(window.__diagnosticWorkspace?.sample)")
+    page.wait_for_function("()=>(Boolean(window.__diagnosticWorkspace?.sample))")
     wait_paint(page)
     raw_hash = selected_hash(page)
     assert raw_hash == hashlib.sha256(payload).hexdigest()
@@ -252,7 +252,7 @@ def preference_checks(context, page, base, catalog, artifacts):
         expect(page.locator("html")).to_have_attribute("lang", "ru")
         expect(page.locator("#explore-title")).to_have_text(expected(catalog, "ru", "Explore in your browser"))
         page.bring_to_front()
-        page.wait_for_function("!document.hidden")
+        page.wait_for_function("()=>(!document.hidden)")
         for event, language in (("focus", "it"), ("pageshow", "fr"), ("visibilitychange", "el")):
             checkpoint(artifacts, "preference-restoration", event=event, language=language)
             before = page.locator("html").get_attribute("lang")

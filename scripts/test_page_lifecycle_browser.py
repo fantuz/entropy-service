@@ -172,7 +172,7 @@ def back_from_home(page, base):
     # A cached document can emit pageshow without a new BiDi navigation-commit
     # notification. Invoke the real History API and observe the resulting page.
     page.evaluate("history.back()")
-    page.wait_for_function("location.pathname!=='/'")
+    page.wait_for_function("()=>(location.pathname!=='/')")
     page.wait_for_function("id=>window.__lifecycle && (__lifecycle.id!==id || __lifecycle.events.some(event=>event.type==='show'&&event.persisted))", arg=identity)
     history = page.evaluate("""id=>({cached:__lifecycle.id===id,events:__lifecycle.events,
       navigation_type:performance.getEntriesByType('navigation')[0].type,
@@ -203,8 +203,8 @@ def compact_view(connect, switch_back, base, path):
     try:
         page.goto(base + path)
         page.bring_to_front()
-        page.wait_for_function("document.getElementById('hash').textContent.replace(/\\s/g,'').length===64")
-        page.wait_for_function("__lifecycle.workers.length===1")
+        page.wait_for_function("()=>(document.getElementById('hash').textContent.replace(/\\s/g,'').length===64)")
+        page.wait_for_function("()=>(__lifecycle.workers.length===1)")
         wait_connections(context, base, 1)
         retire_callbacks(page)
         # Observe after the application's visibility handler, including the
@@ -226,7 +226,7 @@ def compact_view(connect, switch_back, base, path):
         peer.bring_to_front()
         if switch_back is None:
             # Background tabs stop animation frames. Use timer polling in Firefox.
-            page.wait_for_function("document.hidden", polling=50)
+            page.wait_for_function("()=>(document.hidden)", polling=50)
             wait_connections(context, base, 0)
             page.bring_to_front()
         else:
@@ -238,7 +238,7 @@ def compact_view(connect, switch_back, base, path):
             context = connect()
             page, = [tab for tab in context.pages if tab.url == original]
             peer, = [tab for tab in context.pages if tab.url == cover]
-        page.wait_for_function("!document.hidden&&__lifecycle.workers.length===2")
+        page.wait_for_function("()=>(!document.hidden&&__lifecycle.workers.length===2)")
         wait_connections(context, base, 1)
         switches = page.evaluate("__lifecycle.switches")
         assert switches == [
@@ -287,8 +287,8 @@ def upload(context, page, payload, name):
     }""", {"name": name, "bytes": list(payload)})
     digest = hashlib.sha256(payload).hexdigest()
     page.wait_for_function("digest=>document.getElementById('file-sha256').textContent===digest", arg=digest)
-    page.wait_for_function("document.getElementById('upload-status').textContent==='Analysis complete'")
-    page.wait_for_function("__lifecycle.workspace.sample!==null")
+    page.wait_for_function("()=>(document.getElementById('upload-status').textContent==='Analysis complete')")
+    page.wait_for_function("()=>(__lifecycle.workspace.sample!==null)")
     return digest
 
 
@@ -337,7 +337,7 @@ def upload_request_ownership(context, base):
         }""")
         page.locator("#fileInput").set_input_files({"name": "retired.bin", "mimeType": "application/octet-stream", "buffer": bytes(1024)})
         page.locator("#submit-upload").click()
-        page.wait_for_function("__uploadResponses.length===1")
+        page.wait_for_function("()=>(__uploadResponses.length===1)")
         retire_callbacks(page)
         page.evaluate("""()=>{
           dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));
@@ -348,7 +348,7 @@ def upload_request_ownership(context, base):
         current = bytes([42]) * 2048
         page.locator("#fileInput").set_input_files({"name": "current.bin", "mimeType": "application/octet-stream", "buffer": current})
         page.locator("#submit-upload").click()
-        page.wait_for_function("__uploadResponses.length===2")
+        page.wait_for_function("()=>(__uploadResponses.length===2)")
         page.evaluate("async()=>{__uploadResponses[0]();await new Promise(resolve=>setTimeout(resolve,0));}")
         expect(page.locator("#submit-upload")).to_be_disabled()
         expect(page.locator("#upload-status")).to_have_text("Uploading and analyzing")
@@ -368,7 +368,7 @@ def stream_history(context, base):
     try:
         page.goto(base + "/api-stream.html?bytes=4096&refresh=50")
         page.bring_to_front()
-        page.wait_for_function("Boolean(__lifecycle.workspace?.sample)")
+        page.wait_for_function("()=>(Boolean(__lifecycle.workspace?.sample))")
         wait_connections(context, base, 1)
         page.locator("#pause-plots").click()
         expect(page.locator("#pause-plots")).to_have_attribute("aria-pressed", "true")
@@ -377,7 +377,7 @@ def stream_history(context, base):
         generations = 2 if history["cached"] else 1
         page.wait_for_function("count=>__lifecycle.sockets.length===count&&__lifecycle.workers.length===count", arg=generations)
         wait_connections(context, base, 1)
-        page.wait_for_function("Boolean(__lifecycle.workspace?.sample)")
+        page.wait_for_function("()=>(Boolean(__lifecycle.workspace?.sample))")
         if history["cached"]:
             assert page.evaluate("__lifecycle.workspace.sample.frame") == before
             assert page.evaluate("document.getElementById('pause-plots').getAttribute('aria-pressed')") == "true"
@@ -417,7 +417,7 @@ def terminal_errors(context, base):
         for view, failure, notice in cases:
             page.goto(f"{base}/api-{view}.html?refresh=500")
             wait_connections(context, base, 1)
-            page.wait_for_function("__lifecycle.sockets.at(-1)?.ref.deref()?.readyState === WebSocket.OPEN")
+            page.wait_for_function("()=>(__lifecycle.sockets.at(-1)?.ref.deref()?.readyState === WebSocket.OPEN)")
             page.evaluate("""failure => {
                 if (failure === "worker") {
                     __lifecycle.workers.at(-1).ref.deref().dispatchEvent(new ErrorEvent("error"));
@@ -443,7 +443,7 @@ def terminal_errors(context, base):
             url.protocol = "ws:";
             worker.postMessage({type: "start", view: "bytes", url: url.href});
         }""")
-        page.wait_for_function("typeof window.fixtureError === 'string'")
+        page.wait_for_function("()=>(typeof window.fixtureError === 'string')")
         assert page.evaluate("window.fixtureError") == "Invalid preview response"
         wait_connections(context, base, 0)
         return {"closed_while_page_open": ["words", "stream", "analysis worker", "preview worker"]}
