@@ -5,6 +5,10 @@ brew tap fantuz/entropy-service "file://${GITHUB_WORKSPACE:?missing CI checkout}
 test "$(git -C "$(brew --repository fantuz/entropy-service)" rev-parse HEAD)" = "${GITHUB_SHA:?missing CI commit}"
 brew install --formula fantuz/entropy-service/entropy-service
 prefix=$(brew --prefix fantuz/entropy-service/entropy-service)
+# Read the pinned version while the formula is installed: Homebrew stops
+# reading a formula of a third-party tap once it has been uninstalled.
+formula_version=$(brew info --json=v2 --formula fantuz/entropy-service/entropy-service |
+    jq -er '.formulae[0].versions.stable')
 
 # Releases after v2.17.0 install the two command-line tools and nothing else.
 check_native_formula() {
@@ -78,7 +82,7 @@ check_native_formula fantuz/entropy-preview
 brew trust --cask fantuz/entropy-preview/entropy-service || true
 brew info --json=v2 --cask fantuz/entropy-preview/entropy-service | jq -c '.casks[0].depends_on'
 brew info --json=v2 --cask fantuz/entropy-preview/entropy-service |
-    jq -e '.casks[0].depends_on.macos | tostring | test("15")' >/dev/null
+    jq -e '.casks[0].depends_on.macos == {">=": ["15"]}' >/dev/null
 brew uninstall --formula fantuz/entropy-preview/entropy-service
 brew untap fantuz/entropy-preview
 fi
@@ -87,7 +91,7 @@ fi
 # GTK package. Check the installed bundles the way the Mac guide describes.
 brew install --cask fantuz/entropy-service/entropy-service
 version=$(brew info --json=v2 --cask fantuz/entropy-service/entropy-service | jq -er '.casks[0].version')
-test "$version" = "$(brew info --json=v2 --formula fantuz/entropy-service/entropy-service | jq -er '.formulae[0].versions.stable')"
+test "$version" = "$formula_version"
 for role in Server Client; do
     app="/Applications/Entropy $role.app"
     test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
