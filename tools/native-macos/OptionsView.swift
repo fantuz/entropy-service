@@ -10,6 +10,7 @@ struct OptionsView: View {
     @ObservedObject var monitor: Monitor
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var settingUpHTTPS = false
 
     private var visible: [OptionEntry] {
         let words = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -46,6 +47,9 @@ struct OptionsView: View {
         .task {
             await monitor.loadOptions()
         }
+        .sheet(isPresented: $settingUpHTTPS) {
+            CertificateView(monitor: monitor)
+        }
     }
 
     private var header: some View {
@@ -60,6 +64,15 @@ struct OptionsView: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
+            }
+            if monitor.role == "server" {
+                Button {
+                    monitor.forgetIdentityNote()
+                    settingUpHTTPS = true
+                } label: {
+                    Label("Set Up HTTPS…", systemImage: "lock.shield")
+                }
+                .help("Create a self-signed certificate and turn on the HTTPS listener for this Mac")
             }
             TextField("Search options", text: $search, prompt: Text("Search by name or description"))
                 .textFieldStyle(.roundedBorder)

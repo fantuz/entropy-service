@@ -64,11 +64,11 @@ struct Snapshots {
     }
 
     static func main() async throws {
-        guard CommandLine.arguments.count == 3 else {
-            fatalError("usage: snapshots PORT DIRECTORY")
+        guard CommandLine.arguments.count == 4 else {
+            fatalError("usage: snapshots PORT HTTPS-PORT DIRECTORY")
         }
         let port = CommandLine.arguments[1]
-        output = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+        output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         NSApplication.shared.setActivationPolicy(.accessory)
 
@@ -112,8 +112,39 @@ struct Snapshots {
             MonitorView(monitor: server)
         }
         client.shutdown()
+
+        // The waterfall, on request.
+        client.waterfall = true
+        try await render("12-client-idle-waterfall-on", width: 960, height: 630) { MonitorView(monitor: client) }
+        client.start()
+        try await wait("waterfall") { client.rows.count >= 6 }
+        try await render("13-client-waterfall", width: 960, height: 900) { MonitorView(monitor: client) }
+        try await render("14-client-waterfall-dark", width: 960, height: 900, dark: true) { MonitorView(monitor: client) }
+        try await wait("server activity") { !server.activity.isEmpty && server.activityRate.count >= 3 }
+        try await render("15-server-activity", width: 960, height: 1000) { MonitorView(monitor: server) }
+        try await render("16-server-activity-minimum-dark", width: 710, height: 900, dark: true) {
+            MonitorView(monitor: server)
+        }
+        client.shutdown()
         server.shutdown()
-        precondition(!client.active && !server.active && written == 11)
+
+        // Guided HTTPS, before and after the tool created the identity.
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("identity-" + port)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        try await render("17-https-setup", width: 560, height: 430) { CertificateView(monitor: server, folder: folder) }
+        await server.createIdentity(in: folder, hosts: "localhost,127.0.0.1,::1", validity: "168h")
+        precondition(server.identityReady, server.identityNote ?? "no note")
+        try await render("18-https-ready", width: 560, height: 430) { CertificateView(monitor: server, folder: folder) }
+        server.set("127.0.0.1:" + CommandLine.arguments[2], for: entry(server, "https"))
+        try await render("19-server-options-https", width: 720, height: 640) { OptionsView(monitor: server) }
+        server.start()
+        try await wait("HTTPS") { server.ready && server.activity.contains { $0.label == "HTTPS" && $0.value == "On" } }
+        try await render("20-server-https-running", width: 960, height: 1000) { MonitorView(monitor: server) }
+        server.shutdown()
+        server.resetOptions()
+        try FileManager.default.removeItem(at: folder)
+        precondition(!client.active && !server.active && written == 20)
         print("Rendered \(written) native window images to \(output.path)")
     }
 }

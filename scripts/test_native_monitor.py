@@ -50,28 +50,31 @@ def require_closed(port):
 def smoke(portable, root):
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(root), "TMPDIR": str(root)}
     parser = root / "model-tests"
-    compile_test(parser, "ModelTests.swift", "MonitorModel.swift", "Options.swift")
+    compile_test(parser, "ModelTests.swift", "MonitorModel.swift", "Options.swift", "Dashboard.swift")
     subprocess.run([parser], env=env, check=True, timeout=30)
     binary = bundle(root, "session tests", portable)
-    compile_test(binary, "SessionTests.swift", "MonitorModel.swift", "Options.swift", "Monitor.swift")
-    port = free_port()
-    subprocess.run([binary, str(port)], env=env, cwd=root, check=True, timeout=120)
+    compile_test(binary, "SessionTests.swift", "MonitorModel.swift", "Options.swift", "Dashboard.swift",
+                 "Monitor.swift")
+    port, secure = free_port(), free_port()
+    subprocess.run([binary, str(port), str(secure)], env=env, cwd=root, check=True, timeout=180)
     require_closed(port)
+    require_closed(secure)
     return env
 
 
 def snapshots(portable, root, env, output):
     """Draw the real windows and the Options sheet into PNG files."""
     binary = bundle(root, "window images", portable)
-    compile_test(binary, "Snapshots.swift", "MonitorModel.swift", "Options.swift", "Monitor.swift",
-                 "Views.swift", "OptionsView.swift")
+    compile_test(binary, "Snapshots.swift", "MonitorModel.swift", "Options.swift", "Dashboard.swift",
+                 "Monitor.swift", "Views.swift", "OptionsView.swift", "Panels.swift")
     output.mkdir(parents=True, exist_ok=True)
-    port = free_port()
-    subprocess.run([binary, str(port), output], env=env, cwd=root, check=True, timeout=240)
+    port, secure = free_port(), free_port()
+    subprocess.run([binary, str(port), str(secure), output], env=env, cwd=root, check=True, timeout=300)
     require_closed(port)
+    require_closed(secure)
     drawn = sorted(path for path in output.glob("[0-9][0-9]-*.png") if not path.stem.endswith("-screen"))
-    if len(drawn) != 11 or any(path.stat().st_size < 2000 for path in drawn):
-        raise RuntimeError(f"expected 11 window images in {output}, found {[p.name for p in drawn]}")
+    if len(drawn) != 20 or any(path.stat().st_size < 2000 for path in drawn):
+        raise RuntimeError(f"expected 20 window images in {output}, found {[p.name for p in drawn]}")
     captured = len(list(output.glob("*-screen.png")))
     print(f"Window images: {len(drawn)} drawn, {captured} captured by the system, in {output}")
 

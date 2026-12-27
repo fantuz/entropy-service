@@ -36,6 +36,13 @@ struct MonitorView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                        if server && !monitor.activity.isEmpty {
+                            ActivityView(tiles: monitor.activity, rate: monitor.activityRate, accent: accent,
+                                         columns: window.size.width >= 584 ? 3 : 2)
+                        }
+                        if !server && monitor.waterfall {
+                            WaterfallView(rows: monitor.rows, histogram: monitor.histogram, accent: accent)
+                        }
                     }
                     .padding(22)
                 }
@@ -100,6 +107,16 @@ struct MonitorView: View {
                     .labelsHidden()
                     .accessibilityLabel(interval)
                     .disabled(monitor.intervalFromOptions)
+                }
+
+                if !server {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Show waterfall", isOn: $monitor.waterfall)
+                        Text("Sends the first 256 bytes of each sample to this window. Nothing is saved.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 Button {
@@ -193,7 +210,9 @@ struct MonitorView: View {
         }
         return server
             ? "Start uses the macOS random source. Connect only checks health and leaves the existing server running."
-            : "Start Entropy Server first, then use its port here. Only summary statistics appear in this window."
+            : (monitor.waterfall
+               ? "Start Entropy Server first, then use its port here. The waterfall shows sample bytes; the readings stay summaries."
+               : "Start Entropy Server first, then use its port here. Only summary statistics appear in this window.")
     }
 
     private var session: some View {
@@ -263,7 +282,7 @@ struct MonitorView: View {
 }
 
 @available(macOS 14.0, *)
-private extension View {
+extension View {
     func panel() -> some View {
         padding(14)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
@@ -277,7 +296,7 @@ private extension View {
 // Only the monitor's bounded sequence of aggregate readings enters the plot.
 // Use observation order on the x axis because update intervals can vary.
 @available(macOS 14.0, *)
-private struct HistoryView: View {
+struct HistoryView: View {
     let title: String
     let values: [Double]
     let accent: Color
