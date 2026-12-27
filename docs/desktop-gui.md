@@ -213,15 +213,16 @@ dependencies and is the default on macOS 12–14. The
 
 ## Portable archives
 
-From v2.9.3, extract the entire Linux or macOS TAR.GZ or Windows ZIP for your
-architecture. The `entropy-gui` launcher, its `entropy_gui/` Python modules
+From v2.9.3, extract the entire Linux TAR.GZ or Windows ZIP for your
+architecture. The macOS TAR.GZ includes this interface through v2.17.0 only;
+later Mac releases use the [native Finder apps](macos.md#finder-apps). The `entropy-gui` launcher, its `entropy_gui/` Python modules
 and both CLI executables live together in the extracted directory. Run the
 command for the window you want from that directory.
 
 | Platform and desktop dependencies | Server window | Client window |
 | --- | --- | --- |
 | Linux with [distribution GTK packages](#linux-setup) | `./entropy-gui --view server` | `./entropy-gui --view client` |
-| macOS with [Homebrew GTK](macos.md#homebrew-gui) | `./entropy-gui-macos --view server` | `./entropy-gui-macos --view client` |
+| macOS through v2.17.0 with [Homebrew GTK](macos.md#homebrew-gui) | `./entropy-gui-macos --view server` | `./entropy-gui-macos --view client` |
 | Windows in the [MSYS2 UCRT64 terminal](#install-the-desktop-dependencies) | `python ./entropy-gui --view server` | `python ./entropy-gui --view client` |
 
 The launcher finds the matching executables beside it. The plain server
@@ -882,7 +883,7 @@ python scripts/test_desktop_gui_gtk.py \
   --server bin/entropy-server.exe --client bin/entropy-client.exe --artifacts gui-artifacts/windows
 ```
 
-CI exercises native GTK windows on Linux, Windows and both macOS architectures, real CLI acquisition,
+CI exercises native GTK windows on Linux and Windows, real CLI acquisition,
 option editing, live health, process cleanup and terminal interruption,
 alongside the CLI/browser regression suites. Fullscreen geometry and native
 Wayland/HiDPI behavior can depend on the desktop compositor. The
@@ -901,8 +902,9 @@ descriptor also lists its compiled export destinations. The desktop client
 reserves stdout for its JSONL report. [Descriptor fields](configuration.md) ·
 [Direct CPU backend](experimental-rdrand.md)
 
-macOS Intel and Apple Silicon use the same interface through the
-[Homebrew launcher](macos.md#homebrew-gui).
+Through v2.17.0, macOS Intel and Apple Silicon use the same interface through
+the [Homebrew launcher](macos.md#homebrew-gui). Later Mac releases use the
+[native Finder apps](macos.md#finder-apps) instead.
 
 ## Server limits and acquisition performance
 

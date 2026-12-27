@@ -70,8 +70,8 @@ Stage 4 is under way, in the order the rules below give:
 | Step | State |
 | --- | --- |
 | 1. The fallback and `--gtk` | Done on `main`: the apps are Swift only, hold no Python or GTK file, refuse `--gtk` and declare macOS 15. |
-| 2. The formula and cask | Open. |
-| 3. CI and the Darwin archive | Open. |
+| 2. The formula and cask | Prepared on `main`, effective with the next release: the tap is live for users and still points at v2.17.0, so its recipes keep GTK until then. `update_homebrew_formula.py` writes the GTK-free formula and the macOS 15 cask the first time it pins a release after v2.17.0, and CI installs that formula in a preview tap on a Mac today. |
+| 3. CI and the Darwin archive | Half done on `main`: Darwin archives hold no GTK file, the Mac GTK launcher and its tests are gone from the source tree, and CI no longer runs the GTK interface on a Mac. CI still installs GTK for one purpose, the pinned v2.17.0 formula; that setup and the Intel bottle pin go when the tap moves to the next release. |
 | 4. The guide | Open. |
 
 VoiceOver and keyboard focus in the native windows have still not been

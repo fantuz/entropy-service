@@ -378,35 +378,25 @@ confirm the installed apps yourself, use the commands in
 
 ## Homebrew GUI
 
-The GUI uses the same GTK 4 interface and Go utilities as Linux/Windows. It can
-start/stop its owned server/client, monitor live server health, edit startup
-options and display the client waterfall/fullscreen view. Install the
-dependencies with Homebrew.
+This section applies to **v2.17.0 and earlier**. Later releases have no GTK
+interface on the Mac: their TAR.GZ archives hold the two command-line tools
+and no launcher or Python module, the source tree has no Mac GTK launcher,
+and `tools/desktop-gui/entropy-gui` refuses to start on macOS and points to
+the Finder apps.
+
+In those earlier releases the GUI uses the same GTK 4 interface and Go
+utilities as Linux and Windows. Install the dependencies with Homebrew.
 
 ```sh
 brew install gtk4 pygobject3
 ```
 
-From v2.9.3, both Mac TAR.GZ archives include the Homebrew launcher. From
-the extracted directory, run either command.
+From v2.9.3 through v2.17.0, both Mac TAR.GZ archives include the Homebrew
+launcher. From the extracted directory, run either command.
 
 ```sh
 ./entropy-gui-macos --view server
 ./entropy-gui-macos --view client
-```
-
-For a source checkout or a portable release through v2.9.2, use the matching
-source tree containing `tools/desktop-gui`, then launch from its root. Pass
-the absolute path to each CLI binary if it is installed elsewhere:
-
-```sh
-tools/desktop-gui/entropy-gui-macos --view server \
-  --server-binary /absolute/path/entropy-server -- \
-  -enable-https=false -http=127.0.0.1:8080
-
-tools/desktop-gui/entropy-gui-macos --view client \
-  --client-binary /absolute/path/entropy-client -- \
-  -mode=push -wsurl=ws://127.0.0.1:8080/stream
 ```
 
 For a private HTTPS health endpoint, pass `--health-ca /absolute/path/public-ca.pem`
@@ -416,25 +406,17 @@ only the public CA/certificate, never the server's private key.
 
 Click **Start** in each view. The launcher selects a Homebrew Python that can
 import GTK/PyGObject/Cairo; it does not replace the system Python or change the
-user's global environment. Install dependencies using Homebrew's supported
-macOS versions. Stop closes only GUI-owned child processes; connecting to a
-separately launched server remains read-only.
+user's global environment. Stop closes only GUI-owned child processes;
+connecting to a separately launched server remains read-only.
 
-To build instead of downloading CLI archives:
+## Build and test on a Mac
+
+To build the command-line tools instead of downloading them:
 
 ```sh
 brew install go
 make build
 ```
-
-The default GUI binary paths then resolve to `bin/entropy-server` and
-`bin/entropy-client`. Ordinary unit tests are GTK-independent; native CI also
-exercises real GTK windows, client acquisition, server health, options,
-fullscreen, resizing and joined process shutdown on both Mac architectures.
-
-Native fullscreen completion/failure checks run in separate application processes
-to match AppKit’s process-wide application lifecycle. Qualification also closes
-a running fullscreen client and checks that its owned process is reaped.
 
 Finder qualification and the Swift CodeQL job use the same dependency-free
 package to check window ownership and geometry. From the repository root on

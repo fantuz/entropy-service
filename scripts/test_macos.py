@@ -42,11 +42,10 @@ def prepare(directory, output, source_sha, notarized=None):
             assert not entry.name.startswith('/') and '..' not in Path(entry.name).parts
             assert entry.isfile() or entry.isdir()
         source.extractall(output, filter='data')
-    gui = Path(__file__).resolve().parents[1]/'tools/desktop-gui'
-    expected = [gui/'entropy-gui', gui/'entropy-gui-macos', *(gui/'entropy_gui').glob('*.py')]
-    for original in expected:
-        packaged = output/original.relative_to(gui)
-        assert packaged.read_bytes() == original.read_bytes(), f'GUI file differs from checkout: {packaged}'
+    # The Mac interface is the native Finder apps: the archive holds no GTK file.
+    retired = [path for path in output.rglob('*')
+               if path.name in ('entropy-gui', 'entropy-gui-macos', 'entropy_gui') or path.suffix == '.py']
+    assert not retired, f'retired GTK files in the Darwin archive: {retired}'
     for role in ('server', 'client'):
         file = output/('entropy-'+role)
         if notarized is not None:

@@ -37,12 +37,25 @@ for platform in linux_amd64 linux_arm64 linux_armv7 darwin_amd64 darwin_arm64; d
     echo "Checking ${archive##*/}"
     mkdir "$root"
     tar -xpf "$archive" -C "$root"
-    check_gui "$root"
     cmp "$repo/docs/desktop-gui.md" "$root/docs/desktop-gui.md"
     if [[ "$platform" == darwin_* ]]; then
-        check_file "$source_dir/entropy-gui-macos" "$root/entropy-gui-macos" 755
+        # The Mac interface is the native Finder apps: no GTK file ships here.
+        for retired in entropy-gui entropy-gui-macos entropy_gui; do
+            if [[ -e "$root/$retired" ]]; then
+                echo "Darwin archive contains the retired GTK file $retired: $archive" >&2
+                exit 1
+            fi
+        done
+        if [[ -n $(find "$root" \( -name '*.py' -o -name '*.pyc' -o -name __pycache__ \) -print -quit) ]]; then
+            echo "Darwin archive contains Python files: $archive" >&2
+            exit 1
+        fi
+        for tool in entropy-server entropy-client; do
+            [[ -f "$root/$tool" && -x "$root/$tool" ]]
+        done
         continue
     fi
+    check_gui "$root"
     if [[ -e "$root/entropy-gui-macos" ]]; then
         echo "Linux archive contains the macOS launcher: $archive" >&2
         exit 1
