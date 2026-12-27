@@ -15,7 +15,7 @@ reads the list from the Mac tool itself, so its own count is authoritative.
 | Command line | Nothing beyond the TAR.GZ | 47 | 39 |
 | GTK editor | Homebrew `gtk4` and `pygobject3` | 33 | 18 |
 | Native window, v2.16.1 | macOS 15 | 2 | 2 |
-| Native window, with **Options** (v2.17.0) | macOS 14 | 46 editable, 1 set by the window | 20 editable, 19 listed with a reason (`-report-waterfall` follows **Show waterfall**) |
+| Native window, with **Options** (v2.17.0) | macOS 15 | 46 editable, 1 set by the window | 20 editable, 19 listed with a reason (`-report-waterfall` follows **Show waterfall**) |
 
 The 19 client options that cannot be changed are the four the window sets
 itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
@@ -26,10 +26,10 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 | Use | Homebrew |
 | --- | --- |
 | Command-line tools from the TAR.GZ | No |
-| Native windows on macOS 14 or later, including all options | No |
+| Native windows on macOS 15 or later, including all options | No |
 | Installing the apps with `brew install --cask` | Only Homebrew itself, no GTK |
-| Finder apps on macOS 12–13 | `gtk4`, `pygobject3` |
-| Server activity, waterfall, guided HTTPS on macOS 14 or later (v2.17.0) | No |
+| Finder apps on macOS 12–14 | `gtk4`, `pygobject3` |
+| Server activity, waterfall, guided HTTPS on macOS 15 or later (v2.17.0) | No |
 | The formula's Terminal launchers | `gtk4`, `pygobject3` |
 
 ## Roadmap: Homebrew removal follows the native release
@@ -43,8 +43,8 @@ loses a feature before its native replacement is in their hands.
 | Stage | Content | Homebrew afterwards | Gate to the next stage |
 | --- | --- | --- | --- |
 | 1. Options and cask | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and older systems still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
-| 2. Native parity (done in v2.17.0) | Waterfall and histogram, server activity, certificate setup sheet, native windows on macOS 14. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
-| 3. Native release | A stable release whose notes state that the Finder apps need no Homebrew on every supported macOS version. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
+| 2. Native parity (done in v2.17.0) | Waterfall and histogram, server activity, certificate setup sheet. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
+| 3. Native release | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, and that macOS 12–14 still use GTK. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
 | 4. Homebrew removal | The apps stop selecting GTK on macOS; `--gtk` prints a notice for one release and is then removed; the formula drops `gtk4` and `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
 
 Rules for the last stage:
@@ -53,9 +53,10 @@ Rules for the last stage:
   request for stage 4 names the release that met it.
 - The removal lands in steps that can each be reverted: the fallback first,
   then the formula, then CI, then the guide.
-- If stage 2 cannot reach macOS 12, the release notes of stage 3 say so and
-  macOS 12 keeps the command-line tools; that is a support decision to record
-  there, not a silent drop.
+- The native windows are claimed for macOS 15 and later, the versions with a
+  hosted test runner. macOS 12–14 keep GTK mode through stage 3. Whether stage
+  4 drops the Finder apps there or waits for a tested native build is a
+  support decision to record in that release's notes, not a silent drop.
 - Linux and Windows keep the GTK interface. This roadmap is about macOS only.
 
 ## Decisions in the options step
@@ -91,7 +92,7 @@ These are stages 2 to 4 of the roadmap above, in the order they should land.
 | Waterfall and histogram in the client window | GTK for the waterfall | Done in v2.17.0 as an explicit opt-in; see decision 3. |
 | Server activity in the server window | GTK for server figures | Done in v2.17.0. Reads `/metrics` only from the loopback listener the window monitors, without redirects, cookies, credentials or a proxy. |
 | Certificate setup sheet | GTK for guided HTTPS | Done in v2.17.0. Runs `entropy-server generate-cert -if-missing` into a folder the user chooses and turns on a loopback HTTPS listener. |
-| Native windows on macOS 14 | GTK on macOS 14 | Done in v2.17.0. The delivered Apple Silicon package is launched natively on a macOS 14 runner before each release, and the session tests run there against its helpers. macOS 13 has no hosted runner, so it is not claimed and keeps GTK. |
+| Native windows on macOS 13 and 14 | GTK on those versions | Blocked: GitHub retired its hosted macOS 13 and 14 runners, so neither can be tested and neither is claimed. The code needs only the availability gate lowered; it must first be exercised on a real Mac of that version. |
 | Retire the GTK fallback on macOS | The Homebrew dependency of the apps and of the formula | Stage 4. Only after the native release has shipped and met its gate. |
 | One universal app and disk image | Two downloads per release | Build both slices and join them before signing. |
 | App icon, menu-bar status, start at login | Nothing | Presentation and convenience. |

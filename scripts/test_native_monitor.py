@@ -13,7 +13,7 @@ from build_macos_apps import SWIFT_UI, ROLES
 
 def compile_test(output, test, *sources):
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
-                    "-target", os.uname().machine + "-apple-macosx14.0",
+                    "-target", os.uname().machine + "-apple-macosx15.0",
                     *[SWIFT_UI / name for name in sources], SWIFT_UI / "tests" / test,
                     "-o", output], check=True, timeout=120)
 

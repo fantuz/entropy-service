@@ -3,7 +3,7 @@ import SwiftUI
 
 // Figures from the server's own metrics, read from the loopback listener
 // this window monitors. Counts only; no request or client detail.
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 struct ActivityView: View {
     let tiles: [Metric]
@@ -47,12 +47,42 @@ struct ActivityView: View {
 // The first bytes of the newest samples, one row per sample with the newest
 // on top, and how often each byte value occurs in them. A picture of the
 // bytes cannot establish source quality.
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 struct WaterfallView: View {
     let rows: [[UInt8]]
     let histogram: [Int]
     let accent: Color
+
+    // One grey pixel per byte, newest row on top; rows that have not arrived
+    // stay black. A bitmap keeps the drawing cheap and needs no GPU.
+    private var bitmap: CGImage? {
+        let width = Waterfall.rowBytes
+        let height = Waterfall.rows
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        for (line, row) in rows.reversed().enumerated() where line < height {
+            for (column, byte) in row.enumerated() where column < width {
+                pixels[line * width + column] = byte
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                       space: CGColorSpaceCreateDeviceGray(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+    }
+
+    private func bars(_ size: CGSize) -> Path {
+        let most = CGFloat(max(1, histogram.max() ?? 1))
+        let width = size.width / 256
+        var path = Path()
+        for (value, count) in histogram.enumerated() where count > 0 {
+            let height = size.height * CGFloat(count) / most
+            path.addRect(CGRect(x: CGFloat(value) * width, y: size.height - height,
+                                width: max(1, width - 0.5), height: height))
+        }
+        return path
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -65,19 +95,16 @@ struct WaterfallView: View {
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Canvas { context, size in
-                let width = size.width / CGFloat(Waterfall.rowBytes)
-                let height = size.height / CGFloat(Waterfall.rows)
-                for (line, row) in rows.reversed().enumerated() {
-                    for (column, byte) in row.enumerated() {
-                        let cell = CGRect(x: CGFloat(column) * width, y: CGFloat(line) * height,
-                                          width: width + 0.5, height: height + 0.5)
-                        context.fill(Path(cell), with: .color(Color(white: Double(byte) / 255)))
-                    }
+            Group {
+                if let bitmap {
+                    Image(decorative: bitmap, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                } else {
+                    Color.black
                 }
             }
             .frame(height: 192)
-            .background(Color.black)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .accessibilityElement()
             .accessibilityLabel("Waterfall")
@@ -87,15 +114,8 @@ struct WaterfallView: View {
             Text("Byte values 0 to 255")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Canvas { context, size in
-                let most = max(1, histogram.max() ?? 1)
-                let width = size.width / 256
-                for (value, count) in histogram.enumerated() where count > 0 {
-                    let height = size.height * CGFloat(count) / CGFloat(most)
-                    let bar = CGRect(x: CGFloat(value) * width, y: size.height - height,
-                                     width: max(1, width - 0.5), height: height)
-                    context.fill(Path(bar), with: .color(accent))
-                }
+            GeometryReader { area in
+                bars(area.size).fill(accent)
             }
             .frame(height: 72)
             .accessibilityElement()
@@ -112,7 +132,7 @@ struct WaterfallView: View {
 }
 
 // Guided creation of a self-signed identity with the bundled tool.
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 struct CertificateView: View {
     @ObservedObject var monitor: Monitor

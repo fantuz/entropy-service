@@ -3,7 +3,7 @@ import SwiftUI
 
 // The single Finder window owns one session. Closing it and choosing Quit
 // take the same cleanup path, including when the process is still starting.
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 private final class EntropyDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var monitor: Monitor? = {
@@ -21,7 +21,7 @@ private final class EntropyDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 struct NativeEntropyApp: App {
     @NSApplicationDelegateAdaptor(EntropyDelegate.self) private var delegate

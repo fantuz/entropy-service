@@ -58,7 +58,7 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
     }
 }
 
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 final class Monitor: ObservableObject {
     let role: String
