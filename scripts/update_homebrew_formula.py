@@ -15,10 +15,14 @@ from check_release_downloads import read_checksums
 REPOSITORY = "fantuz/entropy-service"
 DOWNLOAD = f"https://github.com/{REPOSITORY}/releases/download"
 FORMULA = Path(__file__).resolve().parents[1] / "Formula/entropy-service.rb"
+CASK = Path(__file__).resolve().parents[1] / "Casks/entropy-service.rb"
 ARCHES = {"arm": "arm64", "intel": "amd64"}
+# The first stable release with signed, notarized disk images.
+FIRST_DISK_IMAGE = (2, 16, 1)
 
 
-def formula_for_release(current, tag, release, manifest):
+def verified_checksums(tag, release, manifest):
+    """Return a digest lookup that accepts only names the release and its manifest agree on."""
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("expected a stable tag such as v2.9.5")
     if release["tag_name"] != tag or release["draft"] or release["prerelease"] or not release["published_at"]:
@@ -35,16 +39,43 @@ def formula_for_release(current, tag, release, manifest):
 
     check_digest("checksums.txt", hashlib.sha256(manifest.read_bytes()).hexdigest())
     checksums = read_checksums(manifest)
+
+    def digest_for(name):
+        if name not in checksums:
+            raise ValueError(f"checksum manifest lacks {name}")
+        check_digest(name, checksums[name])
+        return checksums[name]
+
+    return digest_for
+
+
+def cask_for_release(current, tag, release, manifest):
+    """Pin the Finder-app cask to the signed disk images of one release."""
+    digest_for = verified_checksums(tag, release, manifest)
+    version = tag[1:]
+    if tuple(map(int, version.split("."))) < FIRST_DISK_IMAGE:
+        raise ValueError("disk images start with v" + ".".join(map(str, FIRST_DISK_IMAGE)))
+    updated, count = re.subn(r'^  version "[^"]+"$', f'  version "{version}"', current, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError("expected exactly one cask version")
+    digests = {cpu: digest_for(f"entropy-service_{version}_darwin_{arch}_gui.dmg") for cpu, arch in ARCHES.items()}
+    pattern = r'^  sha256 arm:   "[0-9a-f]{64}",\n         intel: "[0-9a-f]{64}"$'
+    block = f'  sha256 arm:   "{digests["arm"]}",\n         intel: "{digests["intel"]}"'
+    updated, count = re.subn(pattern, block, updated, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError("expected exactly one pair of cask disk-image pins")
+    return updated
+
+
+def formula_for_release(current, tag, release, manifest):
+    digest_for = verified_checksums(tag, release, manifest)
     version = tag[1:]
     updated, count = re.subn(r'^  version "[^"]+"$', f'  version "{version}"', current, flags=re.MULTILINE)
     if count != 1:
         raise ValueError("expected exactly one formula version")
     for cpu, arch in ARCHES.items():
         name = f"entropy-service_{version}_darwin_{arch}.tar.gz"
-        if name not in checksums:
-            raise ValueError(f"checksum manifest lacks {name}")
-        digest = checksums[name]
-        check_digest(name, digest)
+        digest = digest_for(name)
         pattern = rf'^  on_{cpu} do\n    url "[^"]+"\n    sha256 "[0-9a-f]{{64}}"\n  end$'
         block = f'  on_{cpu} do\n    url "{DOWNLOAD}/{tag}/{name}"\n    sha256 "{digest}"\n  end'
         updated, count = re.subn(pattern, block, updated, flags=re.MULTILINE)
@@ -56,7 +87,7 @@ def formula_for_release(current, tag, release, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="published stable release, e.g. v2.9.5")
-    parser.add_argument("--write", action="store_true", help="update Formula/entropy-service.rb")
+    parser.add_argument("--write", action="store_true", help="update the formula and the cask")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
         parser.error("expected a stable tag such as v2.9.5")
@@ -67,13 +98,19 @@ def main():
         manifest = Path(temporary) / "checksums.txt"
         with urlopen(f"{DOWNLOAD}/{args.tag}/checksums.txt", timeout=30) as response:
             manifest.write_bytes(response.read())
-        current = FORMULA.read_text()
-        updated = formula_for_release(current, args.tag, release, manifest)
-    if current != updated:
-        if not args.write:
-            raise SystemExit(f"Formula differs from {args.tag}. Review and rerun with --write to update.")
-        FORMULA.write_text(updated)
-    print(f"Verified Homebrew archive URLs and checksums for {args.tag} (Intel and Apple Silicon)")
+        pins = [(FORMULA, "Formula", formula_for_release), (CASK, "Cask", cask_for_release)]
+        changes = []
+        for path, label, pin in pins:
+            current = path.read_text()
+            updated = pin(current, args.tag, release, manifest)
+            if current != updated:
+                changes.append((path, label, updated))
+    if changes and not args.write:
+        labels = " and ".join(label for _, label, _ in changes)
+        raise SystemExit(f"{labels} differs from {args.tag}. Review and rerun with --write to update.")
+    for path, _, updated in changes:
+        path.write_text(updated)
+    print(f"Verified Homebrew archive, disk-image URLs and checksums for {args.tag} (Intel and Apple Silicon)")
 
 
 if __name__ == "__main__":
