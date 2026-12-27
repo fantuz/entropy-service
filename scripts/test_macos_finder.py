@@ -104,6 +104,8 @@ def main():
     parser.add_argument("--require-notarized", action="store_true")
     parser.add_argument("--os-major", type=int, required=True,
                         help="require the requested macOS generation even on a rerun")
+    parser.add_argument("--native-only", action="store_true",
+                        help="launch only the SwiftUI windows; for a runner without the Homebrew GTK packages")
     args = parser.parse_args()
     host = {"x86_64": "amd64", "arm64": "arm64"}.get(platform.machine())
     if sys.platform != "darwin" or args.arch != host:
@@ -152,11 +154,12 @@ def main():
                                    check=True, timeout=90)
                 actual = verify_extracted(payload, role, info, ARCHES[args.arch],
                                           developer_id=args.require_notarized)
-                if role == "server":
+                if role == "server" and not args.native_only:
                     check_resource_working_directory(app, root)
                 check_launcher_help(app)
                 launch(app, role, window_probe, root, gtk=False)
-                launch(app, role, window_probe, root, gtk=True)
+                if not args.native_only:
+                    launch(app, role, window_probe, root, gtk=True)
             for installed in (app, app.resolve(strict=True)):
                 subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=4",
                                 installed], check=True)

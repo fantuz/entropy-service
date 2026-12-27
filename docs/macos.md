@@ -2,15 +2,16 @@
 
 Both utilities support Intel (`darwin_amd64`) and Apple Silicon
 (`darwin_arm64`) starting with **v2.6.0**. Native CI tests macOS 15 on both
-architectures. The Apple Silicon Finder package also runs through a macOS 26
-compatibility check. Choose a download or installation method below.
+architectures. Before a release, the Apple Silicon Finder package also runs
+on macOS 26 and, from v2.17.0, natively on macOS 14. Choose a download or
+installation method below.
 
 | What you want | Installation |
 | --- | --- |
 | Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
-| Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
-| Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, in the release after v2.16.1. |
-| The waterfall display, the metrics dashboard or Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
+| Local monitoring without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac: v2.16.1 on macOS 15 or later, v2.17.0 on macOS 14 or later. |
+| Remote endpoints, TLS and every other command-line option on macOS 14 or later without Homebrew | Use [Options](#native-options) in the Finder apps, from v2.17.0. |
+| The waterfall display, the metrics dashboard or Finder apps on macOS 12–13 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
 | Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
@@ -122,8 +123,8 @@ published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
 
 [Verify the download](#verify-a-macos-release) before opening it. If you
 are upgrading, quit both apps before replacing your installed copies.
-On macOS 12–14, install the [GTK dependencies](#advanced-gtk-mode)
-before first launch.
+On macOS 12–13, and on macOS 14 before v2.17.0, install the
+[GTK dependencies](#advanced-gtk-mode) before first launch.
 
 ### Install from a disk image
 
@@ -139,7 +140,7 @@ before first launch.
 ### Native local monitor
 
 Starting with v2.16.1, the two Finder apps open native SwiftUI windows on
-macOS 15 and later. They include the command-line tools and use system
+macOS 15 and later; v2.17.0 extends this to macOS 14. They include the command-line tools and use system
 frameworks. You can leave Homebrew, Python, Go and GTK uninstalled.
 
 1. Open **Entropy Server**. Leave port 8080 selected or choose a free port. Click **Start server** (⌘R). The local server binds only to `127.0.0.1` and serves HTTP and WebSocket on the same port. It uses the macOS system source and stops generation if reseeding fails. Experimental Lab inputs are disabled.
@@ -154,7 +155,7 @@ For remote endpoints or a separate HTTPS listener, use **Options**.
 
 ### Native options
 
-In the release after v2.16.1, **Options…** (⌘,) in each native window lists
+From v2.17.0, **Options…** (⌘,) in each native window lists
 every option of the bundled `entropy-server` or `entropy-client`. The list is
 read from the tool's own help text, so it always matches the tool inside the
 app, including options added later. No Homebrew package is involved.
@@ -196,9 +197,11 @@ opens that server's origin without the path, query or any credentials.
 
 The waterfall display, the server metrics dashboard and the guided
 self-signed certificate setup are GTK features. For those, and for the
-Finder apps on macOS 12–14,
+Finder apps on macOS 12–13,
 install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
-The apps select GTK automatically on macOS 12–14. Finder releases through
+The apps select GTK automatically on macOS 12–13, and on macOS 14 before
+v2.17.0. macOS 13 has no hosted test runner, so the native windows are not
+claimed there. Finder releases through
 v2.15.1 use GTK on every supported Mac. To switch from the native monitor
 to GTK, quit the native windows first and run
 
@@ -269,7 +272,8 @@ done
 
 The Finder launcher targets macOS 12.0, the deployment target declared by
 the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
-(Intel and Apple Silicon) and macOS 26 (Apple Silicon). Installing GTK on
+(Intel and Apple Silicon). Release validation adds macOS 26 and, from
+v2.17.0, macOS 14 (both Apple Silicon). Installing GTK on
 older macOS versions also depends on Homebrew package availability.
 
 If Gatekeeper blocks a current release, keep it enabled. Recheck the version,
@@ -328,8 +332,9 @@ The formula and the cask share one name, so pass `--cask` for the apps and
 be installed together. The cask does not add `entropy-server` or
 `entropy-client` to your `PATH`; use the formula or the
 [TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
-later. On macOS 12–14, and for [advanced GTK mode](#advanced-gtk-mode), the
-apps still need `brew install gtk4 pygobject3`.
+later in v2.16.1 and macOS 14 or later from v2.17.0. On older systems, and
+for [advanced GTK mode](#advanced-gtk-mode), the apps still need
+`brew install gtk4 pygobject3`.
 
 Homebrew checks the disk image against the SHA-256 pinned in the cask. To
 confirm the installed apps yourself, use the commands in

@@ -4,7 +4,7 @@ import SwiftUI
 // Every option of the bundled command-line tool, listed from its own help
 // text. Values are checked by that tool when the session starts, so this
 // window never keeps a second copy of its validation rules.
-@available(macOS 15.0, *)
+@available(macOS 14.0, *)
 @MainActor
 struct OptionsView: View {
     @ObservedObject var monitor: Monitor
@@ -133,7 +133,7 @@ struct OptionsView: View {
     }
 }
 
-@available(macOS 15.0, *)
+@available(macOS 14.0, *)
 @MainActor
 private struct OptionRow: View {
     let entry: OptionEntry

@@ -90,7 +90,7 @@ From [v2.16.1](docs/releases/v2.16.1.md#downloads), both apps run a
 [native local monitor](docs/macos.md#native-local-monitor) on macOS 15 or
 later without Homebrew, GTK, Python or Go. Use
 [GTK mode](docs/macos.md#advanced-gtk-mode) for remote connections, TLS
-setup or the waterfall display, and on macOS 12–14.
+setup or the waterfall display, and on macOS 12–14 (12–13 from v2.17.0).
 Starting with v2.15.1, stable releases require Developer ID signing and
 Apple notarization for both command-line tools and both Finder apps.
 See [how to verify a macOS release](docs/macos.md#verify-a-macos-release).

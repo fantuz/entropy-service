@@ -341,6 +341,20 @@ class WorkflowContracts(unittest.TestCase):
         self.assertEqual("true", download["merge-multiple"])
         self.assertTrue(any("test_macos_finder.py" in s.get("run", "") for s in compatibility["steps"]))
 
+        # The oldest system that selects the native windows is a release gate
+        # of the same kind: the same artifact, launched without Homebrew.
+        floor = mac["floor"]
+        self.assertEqual(("macos-14", "macos"), (floor["runs-on"], floor["needs"]))
+        self.assertIn("inputs.compatibility", floor["if"])
+        self.assertNotIn("continue-on-error", floor)
+        delivered = next(s["with"] for s in floor["steps"]
+                         if s.get("uses", "").startswith("actions/download-artifact@"))
+        self.assertEqual("${{ needs.macos.outputs.arm64_artifact_id }}", delivered["artifact-ids"])
+        runs = " ".join(s.get("run", "") for s in floor["steps"])
+        self.assertIn("test_macos_finder.py --packages macos-apps --os-major 14 --arch arm64 --native-only", runs)
+        self.assertIn("test_native_monitor.py", runs)
+        self.assertNotIn("brew ", runs)
+
         publishing = workflow("release")["jobs"]["release"]["steps"]
         ids = next(s for s in publishing if s.get("id") == "macos-artifacts")
         self.assertEqual({"${{ needs.macos.outputs.amd64_artifact_id }}",

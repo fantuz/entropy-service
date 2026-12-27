@@ -199,11 +199,11 @@ history. Adjustable panels are available from v2.8.1.
 Install the [Finder apps from a DMG or ZIP](macos.md#finder-apps) for
 Intel or Apple Silicon. Starting with v2.16.1, both apps open a
 [native local monitor](macos.md#native-local-monitor) on macOS 15 or
-later without Homebrew.
+later without Homebrew; v2.17.0 extends this to macOS 14.
 
 For remote servers, TLS settings or the waterfall described here, use
 [advanced GTK mode](macos.md#advanced-gtk-mode). This mode requires
-Homebrew dependencies and is the default on macOS 12–14. The
+Homebrew dependencies and is the default on macOS 12–13. The
 [Homebrew formula](macos.md#homebrew-installation) also provides
 `entropy-server-gui` and `entropy-client-gui` for Terminal users.
 

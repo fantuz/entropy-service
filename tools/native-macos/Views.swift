@@ -1,6 +1,6 @@
 import SwiftUI
 
-@available(macOS 15.0, *)
+@available(macOS 14.0, *)
 @MainActor
 struct MonitorView: View {
     @ObservedObject var monitor: Monitor
@@ -262,7 +262,7 @@ struct MonitorView: View {
     }
 }
 
-@available(macOS 15.0, *)
+@available(macOS 14.0, *)
 private extension View {
     func panel() -> some View {
         padding(14)
@@ -276,7 +276,7 @@ private extension View {
 
 // Only the monitor's bounded sequence of aggregate readings enters the plot.
 // Use observation order on the x axis because update intervals can vary.
-@available(macOS 15.0, *)
+@available(macOS 14.0, *)
 private struct HistoryView: View {
     let title: String
     let values: [Double]
