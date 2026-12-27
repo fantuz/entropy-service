@@ -107,6 +107,8 @@ compare the run's SHA with the reviewed merge on `main` and check the
 signing workflow. Only the signing step receives the Developer ID identity
 and App Store Connect team key. The temporary keychain is removed before
 upload. A missing approval, timeout or rejected submission blocks release.
+[Apple signing and notarization](apple-signing.md) describes the credentials,
+their encoding, expiry and rotation.
 Do not move a published tag or substitute an ordinary CI build.
 
 After a stable release is public, refresh the Homebrew formula and cask in a
