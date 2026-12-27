@@ -17,8 +17,10 @@ struct MonitorSettings {
     let port: UInt16
     let interval: Int
     let overrides: [String: String]
+    // Ask the client for the first bytes of each sample, for the waterfall.
+    let waterfall: Bool
 
-    init?(role: String, port: String, interval: Int, overrides: [String: String] = [:]) {
+    init?(role: String, port: String, interval: Int, overrides: [String: String] = [:], waterfall: Bool = false) {
         guard role == "server" || role == "client",
               [1, 2, 5].contains(interval),
               (1...5).contains(port.utf8.count),
@@ -31,6 +33,7 @@ struct MonitorSettings {
         self.port = number
         self.interval = interval
         self.overrides = overrides
+        self.waterfall = waterfall && role == "client"
     }
 
     private var address: String { "127.0.0.1:\(port)" }
@@ -48,9 +51,13 @@ struct MonitorSettings {
     }
 
     // The WebSocket handshake rejects redirects. Keep stdout strictly
-    // statistics-only, with no raw output file or waterfall prefixes. These
-    // two are never taken from `overrides`.
-    private var fixed: [String] { role == "client" ? ["-headless", "-report=-"] : [] }
+    // statistics-only, with no raw output file. Waterfall prefixes are sent
+    // only when the user turned the waterfall on. None of these is ever
+    // taken from `overrides`.
+    private var fixed: [String] {
+        guard role == "client" else { return [] }
+        return ["-headless", "-report=-"] + (waterfall ? ["-report-waterfall"] : [])
+    }
 
     var profileValues: [String: String] {
         var values: [String: String] = [:]
@@ -91,6 +98,15 @@ struct MonitorSettings {
 
     // Where this window reads /live and /ready of its own server.
     var healthURL: URL? { role == "server" ? listen?.url : nil }
+
+    // Where the same server offers its metrics: the private listener when
+    // one is set, otherwise the combined loopback listener of the profile.
+    var metricsURL: URL? {
+        guard role == "server" else { return nil }
+        let operational = value("private-http") ?? ""
+        let base = operational.isEmpty ? listen?.url : ListenAddress(operational)?.url
+        return base?.appendingPathComponent("metrics")
+    }
 
     var webURL: URL? { role == "server" ? listen?.url : EndpointOrigin.web(endpoint) }
 
@@ -135,6 +151,8 @@ struct Reading {
     let detail: String
     let metrics: [Metric]
     let point: Double
+    // The first bytes of this sample, present only when the waterfall is on.
+    var row: [UInt8]? = nil
 
     private struct Live: Decodable { let status: String }
     private struct Health: Decodable {
@@ -199,13 +217,15 @@ struct Reading {
         let frame_bytes, sample_bytes: Int
         let elapsed_ms, shannon_bits_per_byte, receive_wait_ms: Double
         let shannon_assessment: String
+        let waterfall_prefix_base64: String?
     }
 
     // The fixed local profile expects whole 1 MiB frames, each analysed in
     // full. With changed options the frame size follows the server's limits
     // and the analysed prefix may be shorter than the frame.
+    // A waterfall prefix is accepted only when this window asked for it.
     static func report(_ record: Data, frameBytes: Int = MonitorSettings.frameBytes,
-                       custom: Bool = false) throws -> Reading? {
+                       custom: Bool = false, waterfall: Bool = false) throws -> Reading? {
         guard record.count <= limit else { throw MonitorError.tooLarge }
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: record)
@@ -224,8 +244,14 @@ struct Reading {
               sample.received_bytes >= UInt64(sample.frame_bytes),
               sample.elapsed_ms > 0, sample.receive_wait_ms >= 0,
               (0...8).contains(sample.shannon_bits_per_byte),
-              ["OK", "WARN"].contains(sample.shannon_assessment)
+              (custom ? ["OK", "WARN", "NO_SAMPLE"] : ["OK", "WARN"]).contains(sample.shannon_assessment)
         else { throw MonitorError.invalidResponse }
+        var row: [UInt8]? = nil
+        if let prefix = sample.waterfall_prefix_base64 {
+            guard waterfall, let bytes = Waterfall.decode(prefix, sampleBytes: sample.sample_bytes)
+            else { throw MonitorError.invalidResponse }
+            row = bytes
+        }
         let received = Double(sample.received_bytes)
         let rate = received * 1000 / sample.elapsed_ms
         guard rate.isFinite else { throw MonitorError.invalidResponse }
@@ -240,9 +266,10 @@ struct Reading {
                         Metric(label: "Received", value: String(format: "%.1f MiB", received / mib)),
                         Metric(label: "Samples", value: String(sample.analysed_samples)),
                         Metric(label: "Shannon", value: String(format: "%.6f bits/B", sample.shannon_bits_per_byte)),
-                        Metric(label: "Assessment", value: sample.shannon_assessment),
+                        Metric(label: "Assessment", value: sample.shannon_assessment == "NO_SAMPLE"
+                               ? "No sample" : sample.shannon_assessment),
                         Metric(label: "Receive wait", value: String(format: "%.1f ms", sample.receive_wait_ms))
-                       ], point: rate)
+                       ], point: rate, row: row)
     }
 }
 
@@ -251,16 +278,18 @@ struct ReportReader {
     private var record = Data()
     private let frameBytes: Int
     private let custom: Bool
+    private let waterfall: Bool
 
-    init(frameBytes: Int = MonitorSettings.frameBytes, custom: Bool = false) {
+    init(frameBytes: Int = MonitorSettings.frameBytes, custom: Bool = false, waterfall: Bool = false) {
         self.frameBytes = frameBytes
         self.custom = custom
+        self.waterfall = waterfall
     }
 
     mutating func append(_ byte: UInt8) throws -> Reading? {
         if byte == 10 {
             defer { record.removeAll(keepingCapacity: true) }
-            return try Reading.report(record, frameBytes: frameBytes, custom: custom)
+            return try Reading.report(record, frameBytes: frameBytes, custom: custom, waterfall: waterfall)
         }
         guard record.count < Reading.limit else { throw MonitorError.tooLarge }
         record.append(byte)

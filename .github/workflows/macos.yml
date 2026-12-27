@@ -104,7 +104,9 @@ jobs:
             --output "$RUNNER_TEMP/Entropy portable binaries" ${{ inputs.notarized && '--notarized macos-apps' || '' }}
       - name: Verify native monitor and helper lifecycle without Homebrew
         if: inputs.full
-        run: python3 scripts/test_native_monitor.py --bin "$RUNNER_TEMP/Entropy portable binaries"
+        run: |
+          python3 scripts/test_native_monitor.py --bin "$RUNNER_TEMP/Entropy portable binaries" \
+            --snapshots macos-gui-artifacts/native-windows
       - name: Pin the Intel Homebrew bottle graph
         id: intel-bottles
         if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && matrix.arch == 'amd64'

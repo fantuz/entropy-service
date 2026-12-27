@@ -187,7 +187,7 @@ enum OptionCatalog {
             "describe-json": "Used by this window to check your options before Start.",
             "headless": "Always on. This window replaces the terminal display.",
             "report": "Always standard output. This window reads the statistics from it.",
-            "report-waterfall": "Always off. Raw sample bytes are never sent to this window.",
+            "report-waterfall": "Set by Show waterfall in the client window. Off unless you turn it on there.",
             "color": terminalReason, "dashboard": terminalReason, "debug": terminalReason,
             "display-interval": terminalReason, "graph": terminalReason, "histogram": terminalReason,
             "layout": terminalReason, "matrix": terminalReason, "preview": terminalReason,

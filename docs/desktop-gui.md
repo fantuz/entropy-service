@@ -201,9 +201,11 @@ Intel or Apple Silicon. Starting with v2.16.1, both apps open a
 [native local monitor](macos.md#native-local-monitor) on macOS 15 or
 later without Homebrew.
 
-For remote servers, TLS settings or the waterfall described here, use
-[advanced GTK mode](macos.md#advanced-gtk-mode). This mode requires
-Homebrew dependencies and is the default on macOS 12–14. The
+From v2.17.0 the native windows also offer remote servers, TLS settings,
+server activity and a waterfall; see
+[the Mac guide](macos.md#server-activity-waterfall-and-guided-https).
+[Advanced GTK mode](macos.md#advanced-gtk-mode), the interface described on
+this page, requires Homebrew dependencies and is the default on macOS 12–14. The
 [Homebrew formula](macos.md#homebrew-installation) also provides
 `entropy-server-gui` and `entropy-client-gui` for Terminal users.
 

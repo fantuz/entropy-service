@@ -6,6 +6,8 @@ struct ModelTests {
         checkOptions()
         checkCatalog()
         checkChangedOptions()
+        try checkActivity()
+        try checkWaterfall()
         try checkHealth()
         try checkReports()
     }
@@ -140,6 +142,116 @@ struct ModelTests {
         precondition(HelperAnswer(code: 2, text: " \n\n").reason == nil)
     }
 
+    static func checkActivity() throws {
+        let text = [
+            "# HELP rng_bytes_generated_total Bytes generated.",
+            "# TYPE rng_bytes_generated_total counter",
+            "rng_bytes_generated_total 3.221225472e+09",
+            "rng_generation_peak_bytes_per_second 1048576",
+            "rng_reseeds_total 7",
+            "http_requests_total 42 1766840000000",
+            "wss_payloads_total 9",
+            "ws_connections_active 2",
+            "ws_connections_limit 64",
+            "tcp_connections_active{boundary=\"public\"} 3",
+            "http_generation_rejected_size_total 1",
+            "ws_rejected_connections_total 2",
+            "rng_https_enabled 1",
+            "rng_reseed_age_seconds NaN",
+            "build_info{version=\"2.17.0\",note=\"a b c\"} 1",
+            ""
+        ].joined(separator: "\n")
+        let scrape = try MetricsScrape.parse(Data(text.utf8))
+        precondition(scrape.values["rng_reseeds_total"] == 7 && scrape.values["http_requests_total"] == 42)
+        // A labelled series and a value that is not a finite number are left out.
+        precondition(scrape.values["build_info"] == nil && scrape.values["rng_reseed_age_seconds"] == nil)
+        let tiles = scrape.tiles()
+        func tile(_ label: String) -> String? { tiles.first { $0.label == label }?.value }
+        precondition(tiles.map(\.label) == ["Generated", "Peak rate", "Reseeds", "HTTP requests", "WebSocket payloads",
+                                            "WebSocket clients", "Refused", "HTTPS"])
+        precondition(tile("Generated") == "3.0 GiB" && tile("Peak rate") == "1.0 MiB/s")
+        precondition(tile("WebSocket clients") == "2 of 64" && tile("TCP connections") == nil)
+        precondition(tile("Refused") == "3" && tile("HTTPS") == "On" && tile("Reseeds") == "7")
+        // An absent series is left out, never shown as zero.
+        let few = try MetricsScrape.parse(Data("rng_reseeds_total 1\n".utf8)).tiles()
+        precondition(few.map(\.label) == ["Reseeds"])
+        for (value, shown) in [(0.0, "0 B"), (1023, "1023 B"), (1024, "1.0 KiB"), (1536, "1.5 KiB"),
+                               (1_073_741_824, "1.0 GiB"), (-5, "0 B")] {
+            precondition(MetricsScrape.bytes(value) == shown)
+        }
+        for bad in ["", "# only a comment\n", "name\n", "name 1 2 3\n", "1name 1\n", "na-me 1\n", "name one\n",
+                    "name 1\nname 2\n", "name{a=\"b\"} 1\n", String(repeating: "a", count: 129) + " 1\n"] {
+            reject { _ = try MetricsScrape.parse(Data(bad.utf8)) }
+        }
+        reject { _ = try MetricsScrape.parse(Data(repeating: 32, count: MetricsScrape.limit + 1)) }
+        reject { _ = try MetricsScrape.parse(Data(("a 1\n" + String(repeating: "b", count: 4097) + " 1\n").utf8)) }
+        reject { _ = try MetricsScrape.parse(Data((0...1024).map { "m\($0) 1" }.joined(separator: "\n").utf8)) }
+        reject { _ = try MetricsScrape.parse(Data([0xFF, 0xFE, 0x0A])) }
+
+        // Metrics follow the private listener when one is set.
+        let combined = MonitorSettings(role: "server", port: "8080", interval: 1)!
+        precondition(combined.metricsURL?.absoluteString == "http://127.0.0.1:8080/metrics")
+        let split = MonitorSettings(role: "server", port: "8080", interval: 1, overrides: ["private-http": "127.0.0.1:6061"])!
+        precondition(split.metricsURL?.absoluteString == "http://127.0.0.1:6061/metrics")
+        precondition(split.healthURL?.absoluteString == "http://127.0.0.1:8080/")
+        precondition(MonitorSettings(role: "server", port: "8080", interval: 1, overrides: ["private-http": "nowhere"])!.metricsURL == nil)
+        precondition(MonitorSettings(role: "client", port: "8080", interval: 1)!.metricsURL == nil)
+    }
+
+    static func checkWaterfall() throws {
+        var fall = Waterfall()
+        fall.append([])
+        fall.append([UInt8](repeating: 1, count: Waterfall.rowBytes + 1))
+        precondition(fall.lines.isEmpty && fall.histogram.reduce(0, +) == 0)
+        for index in 0..<(Waterfall.rows + 5) {
+            fall.append([UInt8](repeating: UInt8(index % 256), count: Waterfall.rowBytes))
+        }
+        // Only the newest rows are kept, and the histogram counts exactly them.
+        precondition(fall.lines.count == Waterfall.rows && fall.lines.first?.first == 5)
+        precondition(fall.histogram.reduce(0, +) == Waterfall.rows * Waterfall.rowBytes)
+        precondition(fall.histogram[0] == 0 && fall.histogram[5] == Waterfall.rowBytes && fall.histogram[100] == Waterfall.rowBytes)
+
+        let full = Data((0..<256).map { UInt8($0) }).base64EncodedString()
+        precondition(full.utf8.count == Waterfall.encodedLimit)
+        precondition(Waterfall.decode(full, sampleBytes: 1 << 20)?.count == 256)
+        precondition(Waterfall.decode(full, sampleBytes: 255) == nil)
+        precondition(Waterfall.decode(Data(count: 257).base64EncodedString(), sampleBytes: 1 << 20) == nil)
+        precondition(Waterfall.decode("not base64!", sampleBytes: 1 << 20) == nil && Waterfall.decode("", sampleBytes: 16) == nil)
+
+        // The client is asked for sample bytes only when the user turned the waterfall on.
+        let plain = MonitorSettings(role: "client", port: "8080", interval: 1)!
+        let shown = MonitorSettings(role: "client", port: "8080", interval: 1, waterfall: true)!
+        precondition(!plain.arguments.contains("-report-waterfall") && !plain.waterfall)
+        precondition(shown.arguments == plain.arguments + ["-report-waterfall"] && shown.waterfall && !shown.custom)
+        precondition(!MonitorSettings(role: "server", port: "8080", interval: 1, waterfall: true)!.waterfall)
+        precondition(MonitorSettings(role: "client", port: "8080", interval: 1, overrides: ["report-waterfall": "true"]) == nil)
+
+        let sample = """
+        {"schema_version":1,"type":"sample","elapsed_ms":4000,"received_bytes":2097152,
+        "analysed_samples":2,"frame_bytes":1048576,"sample_bytes":1048576,
+        "shannon_bits_per_byte":7.999,"shannon_assessment":"OK","receive_wait_ms":2.5,
+        "waterfall_prefix_base64":"\(full)"}
+        """.replacingOccurrences(of: "\n", with: "")
+        let reading = try Reading.report(Data(sample.utf8), waterfall: true)
+        precondition(reading?.row?.count == 256 && reading?.row?[255] == 255)
+        // Sample bytes that were not asked for are refused, not ignored.
+        reject { _ = try Reading.report(Data(sample.utf8)) }
+        let long = sample.replacingOccurrences(of: full, with: Data(count: 257).base64EncodedString())
+        reject { _ = try Reading.report(Data(long.utf8), waterfall: true) }
+        var reader = ReportReader(waterfall: true)
+        var rows = 0
+        for byte in (sample + "\n").utf8 {
+            if try reader.append(byte)?.row != nil { rows += 1 }
+        }
+        precondition(rows == 1)
+        // With changed options a record without an analysed sample is a reading, not an error.
+        let idle = sample.replacingOccurrences(of: "\"shannon_assessment\":\"OK\"", with: "\"shannon_assessment\":\"NO_SAMPLE\"")
+            .replacingOccurrences(of: ",\"waterfall_prefix_base64\":\"\(full)\"", with: "")
+        reject { _ = try Reading.report(Data(idle.utf8)) }
+        let unsampled = try Reading.report(Data(idle.utf8), custom: true)
+        precondition(unsampled?.metrics.first { $0.label == "Assessment" }?.value == "No sample" && unsampled?.row == nil)
+    }
+
     static func checkChangedOptions() {
         let tuned = MonitorSettings(role: "server", port: "8080", interval: 2, overrides: [
             "http": ":9000", "enable-https": "true", "cert-file": "/Users/me/tls/cert.pem", "drbg": "chacha20"
@@ -157,7 +269,7 @@ struct ModelTests {
         precondition(!plain.custom && plain.problem == nil && plain.healthURL?.absoluteString == "http://127.0.0.1:8080/")
 
         // Options this window sets itself can never be supplied as a change.
-        for (name, value) in [("headless", "false"), ("report", "/tmp/report.jsonl"), ("report-waterfall", "true"),
+        for (name, value) in [("headless", "false"), ("report", "/tmp/report.jsonl"), ("report-waterfall", "false"),
                               ("describe-json", "true"), ("dashboard", "true"), ("wsurl", "ws://h/\u{0}")] {
             precondition(MonitorSettings(role: "client", port: "8080", interval: 1, overrides: [name: value]) == nil)
         }
