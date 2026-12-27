@@ -398,9 +398,11 @@ class WorkflowContracts(unittest.TestCase):
         formula = next(step for step in job["steps"]
                        if step.get("name") == "Install and exercise the pinned Homebrew formula on Intel")
         self.assertIn("steps.bindings.outcome == 'success'", formula["if"])
-        gtk = next(step for step in job["steps"]
-                   if step.get("name") == "Test GUI models and process lifecycle with Homebrew Python")
-        self.assertIn("steps.bindings.outcome == 'success'", gtk["if"])
+        # GTK is installed only for the pinned formula of v2.17.0. No step
+        # runs the GTK interface from this checkout or from its archives.
+        for step in job["steps"]:
+            self.assertNotIn("entropy-gui-macos", step.get("run", ""), step.get("name"))
+            self.assertNotIn("test_macos_gui", step.get("run", ""), step.get("name"))
 
         # The native Finder apps are built, opened and sealed before Homebrew
         # installs GTK, and they do not wait for it.

@@ -76,11 +76,14 @@ archives:
       - LICENSE
       - README.md
       - docs/desktop-gui.md
-      - src: 'tools/desktop-gui/{{ if eq .Os "darwin" }}{entropy-gui,entropy-gui-macos}{{ else }}entropy-gui{{ end }}'
+      # The Mac interface is the native Finder apps, so Darwin archives carry
+      # no GTK file. There the two patterns below match nothing, which
+      # GoReleaser accepts for a glob.
+      - src: 'tools/desktop-gui/{{ if eq .Os "darwin" }}not-in-darwin-archives*{{ else }}entropy-gui{{ end }}'
         strip_parent: true
         info:
           mode: 0755
-      - src: tools/desktop-gui/entropy_gui/*.py
+      - src: 'tools/desktop-gui/{{ if eq .Os "darwin" }}not-in-darwin-archives*{{ else }}entropy_gui/*.py{{ end }}'
         dst: entropy_gui
         strip_parent: true
         info:
