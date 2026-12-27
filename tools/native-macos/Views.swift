@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct MonitorView: View {
     @ObservedObject var monitor: Monitor
+    @State private var showingOptions = false
 
     private var server: Bool { monitor.role == "server" }
     private var accent: Color { server ? .blue : .indigo }
@@ -42,6 +43,9 @@ struct MonitorView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(accent)
+        .sheet(isPresented: $showingOptions) {
+            OptionsView(monitor: monitor)
+        }
     }
 
     private var controls: some View {
@@ -56,9 +60,10 @@ struct MonitorView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(server ? "Local server" : "Local client")
                         .font(.headline)
-                    Text("127.0.0.1")
+                    Text(monitor.changedOptions == 0 ? "127.0.0.1" : monitor.target)
                         .font(.system(.body, design: .monospaced))
                         .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
 
@@ -70,10 +75,17 @@ struct MonitorView: View {
                         .monospacedDigit()
                         .frame(width: 86)
                         .accessibilityLabel("Local server HTTP port")
+                        .disabled(monitor.portFromOptions)
                 }
-                if monitor.webURL == nil {
-                    Label("Use a port from 1 to 65535.", systemImage: "exclamationmark.triangle")
+                if monitor.portFromOptions {
+                    Text("The address is set in Options.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if let problem = monitor.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -87,7 +99,18 @@ struct MonitorView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .accessibilityLabel(interval)
+                    .disabled(monitor.intervalFromOptions)
                 }
+
+                Button {
+                    showingOptions = true
+                } label: {
+                    Label(monitor.changedOptions == 0 ? "Options…" : "Options… (\(monitor.changedOptions) changed)",
+                          systemImage: "slider.horizontal.3")
+                        .frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut(",", modifiers: .command)
+                .help("Change any option of the bundled command-line tool")
             }
             .disabled(monitor.active)
 
@@ -152,7 +175,7 @@ struct MonitorView: View {
                     .help("Monitor an existing server without taking ownership")
                 }
             }
-            .disabled(monitor.webURL == nil)
+            .disabled(monitor.problem != nil)
         }
     }
 
@@ -162,6 +185,11 @@ struct MonitorView: View {
             return server
                 ? "Stop to change settings. Closing this window also stops the server."
                 : "Stop to change settings. The server runs independently."
+        }
+        if monitor.changedOptions > 0 {
+            return server
+                ? "Start checks your options first. Connect only checks health and leaves the existing server running."
+                : "Start checks your options first. Only summary statistics appear in this window."
         }
         return server
             ? "Start uses the macOS random source. Connect only checks health and leaves the existing server running."

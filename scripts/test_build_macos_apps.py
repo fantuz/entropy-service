@@ -116,8 +116,8 @@ class AppPackageTests(unittest.TestCase):
             self.assertIn(cpu + "-apple-macosx12.0", swift)
             self.assertIn(clang[-1], swift)
             sources = {arg.name for arg in swift if isinstance(arg, Path) and arg.suffix == ".swift"}
-            self.assertEqual(sources, {"App.swift", "Entry.swift", "Views.swift",
-                                       "Monitor.swift", "MonitorModel.swift"})
+            self.assertEqual(sources, {"App.swift", "Entry.swift", "Views.swift", "OptionsView.swift",
+                                       "Monitor.swift", "MonitorModel.swift", "Options.swift"})
         with self.assertRaises(ValueError):
             build_launcher("unexpected", Path("app"))
 

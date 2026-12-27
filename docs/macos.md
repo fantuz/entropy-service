@@ -9,7 +9,8 @@ compatibility check. Choose a download or installation method below.
 | --- | --- |
 | Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
 | Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
-| Remote monitoring, TLS options, the waterfall display or Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
+| Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, in the release after v2.16.1. |
+| The waterfall display, the metrics dashboard or Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
 | Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
@@ -149,11 +150,53 @@ If a local HTTP server is already running, choose **Connect** (⌘K) in the
 server app. It reads `/live` and `/ready` on the selected port. **Disconnect**
 leaves that process running. If another program occupies the port, choose
 a different free port in both apps. Use only a local service you trust.
-For remote endpoints or a separate HTTPS listener, use the options below.
+For remote endpoints or a separate HTTPS listener, use **Options**.
+
+### Native options
+
+In the release after v2.16.1, **Options…** (⌘,) in each native window lists
+every option of the bundled `entropy-server` or `entropy-client`. The list is
+read from the tool's own help text, so it always matches the tool inside the
+app, including options added later. No Homebrew package is involved.
+
+- Unchanged options keep the local profile described above. A changed option
+  is marked **Changed** and can be reset on its own or with **Reset All**.
+- Search by name or description. Switches, fixed choices and file pickers are
+  offered where the option has them; other values are typed as on the command
+  line, for example `:8443` or `250ms`.
+- **Start** first asks the tool to check the changed options. A refused value
+  is shown as **Invalid options** with the tool's own message, and nothing is
+  started.
+- **Copy Command** copies the equivalent Terminal command.
+- The port, interval and changed options are remembered per app. An endpoint
+  URL that contains credentials or a query string is used for the session but
+  never saved.
+
+A few options are listed but cannot be changed, each with its reason. The
+client always runs with `-headless -report=-`, because the window reads the
+statistics from the tool, and never with `-report-waterfall`, so no sample
+bytes reach the window. Terminal display options have no effect in a window.
+`-output=-` is refused because standard output carries the statistics; choose
+a file instead.
+
+The server window checks `/live` and `/ready` on the `-http` address, so that
+address needs a fixed port. With `-http=:8080` or `0.0.0.0:8080` the server
+accepts network clients and the window still checks it through `127.0.0.1`.
+The service has no authentication: before you widen a listener, read the
+[network boundaries](security-boundaries.md#6-network-api-and-privacy-boundaries).
+For HTTPS, set `-enable-https`, `-https`, `-cert-file` and `-key-file` with
+absolute paths to an identity you created with
+`entropy-server generate-cert`; see [TLS certificates](tls-certificates.md).
+
+The client window shows the same six readings and chart for a remote
+`-wsurl` or, with `-mode=pull`, a remote `-url`. **Open web interface** then
+opens that server's origin without the path, query or any credentials.
 
 ### Advanced GTK mode
 
-For the full options editor, remote URLs, TLS setup and waterfall display,
+The waterfall display, the server metrics dashboard and the guided
+self-signed certificate setup are GTK features. For those, and for the
+Finder apps on macOS 12–14,
 install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
 The apps select GTK automatically on macOS 12–14. Finder releases through
 v2.15.1 use GTK on every supported Mac. To switch from the native monitor
@@ -163,6 +206,10 @@ to GTK, quit the native windows first and run
 open -a "Entropy Server" --args --gtk
 open -a "Entropy Client" --args --gtk
 ```
+
+GTK mode stays until a release ships the fully native app; the
+[roadmap](native-macos-design.md#roadmap-homebrew-removal-follows-the-native-release)
+removes the Homebrew dependencies only after that release.
 
 The existing long-form GUI options still select GTK. For local HTTPS,
 choose **Set up a self-signed certificate** and store the certificate and

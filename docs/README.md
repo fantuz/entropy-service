@@ -51,6 +51,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | [Configuration](configuration.md) | Server and client flags, timing semantics, source selection and client analysis settings. |
 | [Containers and GHCR](containers.md) | Server/client Linux images, Docker/Compose, TLS, persistent exports, hardware access, offline OCI downloads and registry fault tests. |
 | [Optional Windows port](windows.md) | Native x64 builds, OS randomness, capability limits, private ACL files, console output and validation. |
+| [Native macOS apps: design and remaining work](native-macos-design.md) | Option coverage of each Mac interface, where Homebrew is still needed and the steps to a fully native app. |
 | [Experimental Quantis PCI adapter](quantis.md) | Windows legacy PCI driver interface, explicit hardware seeding, validation limits and Linux device integration. |
 | [Hardware discovery and probe](hardware-probe.md) | Read-only inventory, driver binding, explicit source checks, JSON reports and limits of hardware assurance. |
 | [Hardware drivers and source layers](hardware-drivers.md) | Legacy card evidence, bounded Linux overlay, Windows package audit and native USB/ChaosKey source layers. |

@@ -48,11 +48,18 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
 final class Monitor: ObservableObject {
     let role: String
     @Published var port = "8080" {
-        didSet { webURL = settings?.webURL }
+        didSet { refresh() }
     }
     @Published var refreshSeconds = 1 {
-        didSet { webURL = settings?.webURL }
+        didSet { refresh() }
     }
+    // Options changed from the local profile, keyed by option name.
+    @Published private(set) var overrides: [String: String] = [:] {
+        didSet { refresh() }
+    }
+    @Published private(set) var entries: [OptionEntry] = []
+    @Published private(set) var catalogProblem: String? = nil
+    @Published private(set) var problem: String? = nil
     @Published private(set) var webURL: URL? = nil
     @Published private(set) var active = false
     @Published private(set) var ownsProcess = false
@@ -64,8 +71,12 @@ final class Monitor: ObservableObject {
     @Published private(set) var historyLabel: String
 
     private var settings: MonitorSettings? {
-        MonitorSettings(role: role, port: port, interval: refreshSeconds)
+        MonitorSettings(role: role, port: port, interval: refreshSeconds, overrides: overrides)
     }
+    private let store: UserDefaults?
+    private var options: [CLIOption] = []
+    private var loadingOptions = false
+    private var checking: Task<Void, Never>?
     private var child: Process?
     private var session: URLSession?
     private var worker: Task<Void, Never>?
@@ -74,30 +85,151 @@ final class Monitor: ObservableObject {
     private var reportFailed = false
     private var forcedStop = false
 
-    init(role: String) {
+    // Pass a store to keep the port, interval and changed options between
+    // launches. Tests leave it out and always start from the local profile.
+    init(role: String, store: UserDefaults? = nil) {
         self.role = role
+        self.store = store
         historyLabel = role == "server" ? "Time since reseed (s)" : "Average throughput (B/s)"
         detail = role == "server" ? "Start a local server or connect to one already running."
                                   : "Start the client to receive a local stream."
-        webURL = settings?.webURL
+        if let store {
+            let savedPort = store.string(forKey: "port") ?? port
+            let savedInterval = store.object(forKey: "interval") as? Int ?? refreshSeconds
+            let saved = (store.dictionary(forKey: "options") as? [String: String] ?? [:])
+                .filter { OptionCatalog.acceptable($0.key, $0.value, role: role) }
+            // Stored values are applied only as a set that still forms valid settings.
+            if MonitorSettings(role: role, port: savedPort, interval: savedInterval, overrides: saved) != nil {
+                port = savedPort
+                refreshSeconds = savedInterval
+                overrides = saved
+            }
+        }
+        refresh(saving: false)
     }
 
+    private func refresh(saving: Bool = true) {
+        let current = settings
+        webURL = current?.webURL
+        problem = current == nil ? "Use a port from 1 to 65535." : current?.problem
+        entries = OptionCatalog.entries(role: role, options: options, profile: current?.profileValues ?? [:])
+        guard saving, let store, current != nil else { return }
+        store.set(port, forKey: "port")
+        store.set(refreshSeconds, forKey: "interval")
+        store.set(overrides.filter { OptionCatalog.mayPersist($0.key, $0.value) }, forKey: "options")
+    }
+
+    // MARK: Options
+
+    var portFromOptions: Bool {
+        if role == "server" { return overrides["http"] != nil }
+        return overrides["wsurl"] != nil || ["pull", "http"].contains(overrides["mode"] ?? "")
+    }
+
+    var intervalFromOptions: Bool { role == "client" && overrides["refresh"] != nil }
+
+    var target: String { settings?.target ?? "127.0.0.1" }
+
+    var changedOptions: Int { overrides.count }
+
+    // The command this window would start, for copying into Terminal.
+    var commandLine: String {
+        let words = (settings?.arguments ?? []).map { word -> String in
+            let plain = word.utf8.allSatisfy { byte in
+                (48...57).contains(byte) || (97...122).contains(byte) || (65...90).contains(byte)
+                    || [45, 46, 47, 58, 61, 95].contains(byte)
+            }
+            return plain ? word : "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        return (["entropy-" + role] + words).joined(separator: " ")
+    }
+
+    func value(of entry: OptionEntry) -> String {
+        overrides[entry.option.name] ?? entry.base
+    }
+
+    func changed(_ entry: OptionEntry) -> Bool {
+        overrides[entry.option.name] != nil
+    }
+
+    func set(_ value: String, for entry: OptionEntry) {
+        guard !active, entry.locked == nil else { return }
+        let name = entry.option.name
+        if value == entry.base {
+            overrides[name] = nil
+        } else if OptionCatalog.acceptable(name, value, role: role) {
+            overrides[name] = value
+        }
+    }
+
+    func resetOptions() {
+        guard !active else { return }
+        overrides = [:]
+    }
+
+    // Ask the bundled helper for its own option list. It opens no listener.
+    func loadOptions() async {
+        guard options.isEmpty, !loadingOptions else { return }
+        guard let helper = helperURL() else {
+            catalogProblem = "Reinstall the app with its matching signed command-line tool."
+            return
+        }
+        loadingOptions = true
+        let answer = await HelperAnswer.query(helper, ["-h"])
+        loadingOptions = false
+        let parsed = answer.map { CLIOption.parse(help: $0.text) } ?? []
+        guard !parsed.isEmpty else {
+            catalogProblem = "The bundled helper did not list its options."
+            return
+        }
+        catalogProblem = nil
+        options = parsed
+        refresh(saving: false)
+    }
+
+    private func helperURL() -> URL? {
+        let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        let helper = app.appendingPathComponent("Contents/Helpers/entropy-\(role)")
+        guard helper.resolvingSymlinksInPath().path == helper.path,
+              FileManager.default.isExecutableFile(atPath: helper.path) else { return nil }
+        return helper
+    }
+
+    // MARK: Session
+
     func connect() {
-        guard role == "server", let options = begin(), let base = options.webURL else { return }
+        guard role == "server", let options = begin(), let base = options.healthURL else { return }
         poll(base, interval: options.interval)
     }
 
     func start() {
-        guard let options = begin(), let base = options.webURL else { return }
-        let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
-        let helper = app.appendingPathComponent("Contents/Helpers/entropy-\(options.role)")
-        guard helper.resolvingSymlinksInPath().path == helper.path,
-              FileManager.default.isExecutableFile(atPath: helper.path) else {
+        guard let options = begin() else { return }
+        guard let helper = helperURL() else {
             active = false
             clear("Unavailable", "Reinstall the app with its matching signed command-line tool.")
             return
         }
+        // The local profile is fixed and known to be valid. Changed options
+        // are checked by the helper itself before anything is started.
+        guard options.custom else {
+            launch(options, helper)
+            return
+        }
+        clear("Checking", "Checking the selected options.")
+        checking = Task { [weak self] in
+            let answer = await HelperAnswer.query(helper, options.arguments + ["-describe-json"])
+            guard !Task.isCancelled, let self, self.active, self.child == nil else { return }
+            self.checking = nil
+            if let answer, answer.code == 0 {
+                self.launch(options, helper)
+            } else {
+                self.active = false
+                self.clear("Invalid options", answer?.reason ?? "The helper could not check these options.")
+            }
+        }
+    }
 
+    private func launch(_ options: MonitorSettings, _ helper: URL) {
         let process = Process()
         process.executableURL = helper
         process.arguments = options.arguments
@@ -123,22 +255,22 @@ final class Monitor: ObservableObject {
         child = process
         ownsProcess = true
         if let reports {
-            readReports(reports.fileHandleForReading, from: process, interval: options.interval)
-        } else {
+            readReports(reports.fileHandleForReading, from: process, settings: options)
+        } else if let base = options.healthURL {
             poll(base, interval: options.interval)
         }
     }
 
     private func begin() -> MonitorSettings? {
         guard !active else { return nil }
-        guard let settings, settings.webURL != nil else {
-            clear("Invalid settings", "Use a port from 1 to 65535 and an available interval.")
+        guard let settings, settings.problem == nil else {
+            clear("Invalid settings", settings?.problem ?? "Use a port from 1 to 65535 and an available interval.")
             return nil
         }
         reportFailed = false
         forcedStop = false
         active = true
-        clear("Connecting", "Waiting for 127.0.0.1 on port \(settings.port).")
+        clear("Connecting", "Waiting for \(settings.target).")
         return settings
     }
 
@@ -163,12 +295,15 @@ final class Monitor: ObservableObject {
         }
     }
 
-    private func readReports(_ handle: FileHandle, from process: Process, interval: Int) {
+    private func readReports(_ handle: FileHandle, from process: Process, settings: MonitorSettings) {
+        let interval = settings.watchSeconds
+        let frame = settings.frame
+        let custom = settings.custom
         // Parse bounded lines off the UI thread. Await each update rather than
         // accumulating a queue of reports when the window is busy.
         worker = Task.detached { [weak self] in
             defer { try? handle.close() }
-            var reader = ReportReader()
+            var reader = ReportReader(frameBytes: frame, custom: custom)
             do {
                 for try await byte in handle.bytes {
                     guard !Task.isCancelled else { return }
@@ -226,6 +361,13 @@ final class Monitor: ObservableObject {
 
     func stop() {
         guard active, stopTimer == nil else { return }
+        if let pending = checking {
+            pending.cancel()
+            checking = nil
+            active = false
+            clear("Stopped", "Start was cancelled.")
+            return
+        }
         cancelMonitoring()
         guard let child else {
             active = false
