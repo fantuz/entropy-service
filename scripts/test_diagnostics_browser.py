@@ -275,10 +275,10 @@ def stream_checks(page, base):
     from playwright.sync_api import expect
 
     page.goto(base + "/api-stream.html?bytes=4096&refresh=50")
-    page.wait_for_function("window.__diagnosticRendered?.analyzedBytes===4096")
+    page.wait_for_function("()=>(window.__diagnosticRendered?.analyzedBytes===4096)")
     open_details(page, "structure-diagnostics")
     wait_result(page, "r.structure?.analyzedBytes===4096")
-    page.wait_for_function("__spectralRows.length>=3")
+    page.wait_for_function("()=>(__spectralRows.length>=3)")
     page.locator("#pause-plots").click()
     expect(page.locator("#pause-plots")).to_have_attribute("aria-pressed", "true")
     page.wait_for_timeout(200)  # Let the one already running worker job settle.
@@ -298,7 +298,7 @@ def stream_checks(page, base):
     wait_paint(page)
     assert page.evaluate("__spectralRows.length") == 0, "Frozen reanalysis resurrected a cleared spectral row"
     page.locator("#pause-plots").click()
-    page.wait_for_function("__spectralRows.length>=1")
+    page.wait_for_function("()=>(__spectralRows.length>=1)")
     page.goto(base + "/api-socket.html")
     assert not page.locator("#structure-diagnostics").evaluate("e=>e.open")
     page.locator("#lab-kind").select_option("self-http")

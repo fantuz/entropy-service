@@ -1344,12 +1344,12 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	registerWordUI(publicMux, cfg.WantsCookie)
 
 	publicMux.HandleFunc("GET /v1/capabilities", capabilitiesHandler(cfg.MaxBytes, cfg.HTTPTimeouts))
-	publicMux.HandleFunc("/live", livenessHandler)
-	publicMux.HandleFunc("/ready", healthHandler(&root, maxReseedAge, reseedReads))
+	publicMux.Handle("/live", readOnlyHandler(http.HandlerFunc(livenessHandler)))
+	publicMux.Handle("/ready", readOnlyHandler(healthHandler(&root, maxReseedAge, reseedReads)))
 
 	// Keep numbered health and metrics routes as aliases of the same root.
-	publicMux.HandleFunc("/health-1", healthHandler(&root, maxReseedAge, reseedReads))
-	publicMux.HandleFunc("/health-2", healthHandler(&root, maxReseedAge, reseedReads))
+	publicMux.Handle("/health-1", readOnlyHandler(healthHandler(&root, maxReseedAge, reseedReads)))
+	publicMux.Handle("/health-2", readOnlyHandler(healthHandler(&root, maxReseedAge, reseedReads)))
 
 	sources := metricSources{
 		activity: activityMonitor, reseedReads: reseedReads,
@@ -1361,8 +1361,8 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	registerGenerationRoutes(publicMux, &root, cfg, wsBudget, httpBudget)
 	publicMux.HandleFunc("/files", uploadHandler(cfg.BytesFingerprint, httpBudget))
 
-	canonicalMetrics := withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources), tlsCfg)
-	legacyMetrics := http.Handler(metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources))
+	canonicalMetrics := readOnlyHandler(withTLSMetrics(canonicalMetricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources), tlsCfg))
+	legacyMetrics := readOnlyHandler(metricsHandler(&root, maxReseedAge, wsBudget, httpBudget, sources))
 
 	var labCatalog, labStream http.Handler
 
@@ -1377,12 +1377,12 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 	}
 
 	publicRoutes, privateRoutes := listenerRouteHandlers(publicMux, registerPrivate, cfg.PrivateHTTPAddr != "")
-	publicHandler := trustedHostHandler(countRequests(publicRoutes), cfg.TrustedHosts)
+	publicHandler := browserPolicyHandler(trustedHostHandler(countRequests(publicRoutes), cfg.TrustedHosts))
 
 	var privateHandler http.Handler
 
 	if privateRoutes != nil {
-		privateHandler = trustedHostHandler(countRequests(privateRoutes), cfg.TrustedHosts)
+		privateHandler = browserPolicyHandler(trustedHostHandler(countRequests(privateRoutes), cfg.TrustedHosts))
 	}
 
 	// placeholder for public/private key generation
@@ -1448,7 +1448,7 @@ func runServer(ctx context.Context, cfg *config.Config, ready func()) error {
 		muxdebug.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 		muxdebug.HandleFunc("/debug/pprof/trace", pprof.Trace)
 
-		debugSrv, err = startDebugHTTPBounded(ctx, "127.0.0.1:6060", localHostHandler(muxdebug), debugConnections)
+		debugSrv, err = startDebugHTTPBounded(ctx, "127.0.0.1:6060", browserPolicyHandler(localHostHandler(muxdebug)), debugConnections)
 		if err != nil {
 			return fmt.Errorf("startup debug listener: %w", err)
 		}

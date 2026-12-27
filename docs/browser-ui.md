@@ -93,6 +93,26 @@ redesign or higher default frame rate would add little value. The default
 choice. Source Lab shows network-camera setup guidance only when that source
 is selected, keeping local inputs easier to scan.
 
+## Page policy for contributors
+
+Every page is served with a Content-Security-Policy that allows only bundled
+scripts and styles. Keep new pages compatible with it:
+
+- Put script in a `.js` file and load it with `src`. Inline `<script>` blocks
+  and `on…=` attributes do not run.
+- Put styling in a stylesheet. `style="…"` attributes and `<style>` blocks
+  are ignored; setting `element.style` from script still works.
+- Connect only to this service. A page that must reach another origin needs
+  an entry in `pageConnections` in `cmd/entropy-server/page_policy.go` and a
+  row in the [policy table](security-boundaries.md#browser-page-policy).
+- In Playwright checks pass a function to `wait_for_function`, for example
+  `"()=>(document.hidden)"`. A bare expression is evaluated as a string inside
+  the page, which the policy refuses.
+
+`go test ./cmd/entropy-server -run 'Policy|ReadOnly|Directories'` rejects
+inline code in any embedded document. `scripts/endpoint_audit.py` checks the
+headers on a running server; see the [endpoint audit](endpoint-audit.md).
+
 ## Endpoint gallery
 
 Open `/api-gallery.html` for a framed view of these existing HTTP responses:

@@ -77,11 +77,11 @@ def browser_checks(base,web,artifacts):
         page.locator("#lab-show-preview").check();expect(page.locator("#lab-video")).to_be_visible()
         before=number(page,"lab-input-frames")
         page.locator("#lab-show-preview").uncheck();expect(page.locator("#lab-video")).to_be_hidden()
-        page.wait_for_function("Number(document.getElementById('lab-input-frames').textContent.replaceAll(',',''))>"+str(before))
+        page.wait_for_function("()=>(Number(document.getElementById('lab-input-frames').textContent.replaceAll(',',''))>"+str(before)+")")
         page.locator("#lab-stop").click()
         assert page.locator("#lab-preview-card").evaluate("node=>node.previousElementSibling.getAttribute('aria-labelledby')")=="lab-compare-title"
         page.locator("#lab-kind").select_option("rtsp")
-        page.wait_for_function("document.getElementById('lab-registered').options.length===2")
+        page.wait_for_function("()=>(document.getElementById('lab-registered').options.length===2)")
         page.locator("#lab-bytes").fill("4096")
         for source in ["camera","onvif"]:
             page.locator("#lab-registered").select_option(source)

@@ -257,7 +257,7 @@ def shannon_precision_checks(browser, base):
         page = browser.new_page()
         try:
             page.goto(base + path)
-            page.wait_for_function("Boolean(window.EntropyShannonAlert)")
+            page.wait_for_function("()=>(Boolean(window.EntropyShannonAlert))")
             toggle = page.locator("#entropy-alert-enabled")
             selector = page.locator("#entropy-threshold")
             card = page.locator("#entropy-alert-card")
@@ -353,7 +353,7 @@ def audio_signal_checks(browser, base):
     try:
         page.goto(base + "/api-sources.html")
         page.locator("#lab-kind").select_option("linein")
-        page.wait_for_function("document.querySelectorAll('#lab-audio-device option').length===2")
+        page.wait_for_function("()=>(document.querySelectorAll('#lab-audio-device option').length===2)")
         page.locator("#lab-once").click()
         expect(page.locator("#lab-status")).to_contain_text("Choose a line-in")
         assert page.evaluate("audioFixtureRequests.length") == 0
@@ -566,7 +566,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         wait_meters(page,**{"lab-input-frames":2,"lab-analysis-frames":1})
         page.locator("#lab-transform").select_option("raw")
         page.locator("#lab-start").click()
-        page.wait_for_function("Number(document.getElementById('lab-input-frames').textContent.replaceAll(',',''))>5")
+        page.wait_for_function("()=>(Number(document.getElementById('lab-input-frames').textContent.replaceAll(',',''))>5)")
         page.locator("#pause-plots").click();wait_paint(page);page.wait_for_timeout(200)
         frames=number(page,"lab-input-frames");analyzed=number(page,"lab-analysis-frames");frozen=page.locator("#sample-info").inner_text()
         page.wait_for_timeout(250)
@@ -580,7 +580,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         assert paused_record["meter"]["scope"]=="source-session" and paused_record["meter"]["measuredAt"]==paused_record["recordedAt"]
         assert paused_record["meter"]["frames"]>paused_record["window"]["frame"]
         page.locator("#pause-plots").click()
-        page.wait_for_function("Number(document.getElementById('lab-analysis-frames').textContent.replaceAll(',',''))>"+str(analyzed))
+        page.wait_for_function("()=>(Number(document.getElementById('lab-analysis-frames').textContent.replaceAll(',',''))>"+str(analyzed)+")")
         page.locator("#lab-stop").click();expect(page.locator("#lab-start")).to_be_enabled()
         desktop=assert_layout(page,2)
         page.screenshot(path=str(artifacts/"sources-desktop.png"),full_page=True)
@@ -629,7 +629,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
                 page.screenshot(path=str(artifacts/f"{kind}-failure.png"))
                 raise
             if kind in ["camera","microphone","media"]:
-                page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
+                page.wait_for_function("()=>labTracks.every(track=>track.readyState==='ended')")
                 expect(page.locator("#lab-video")).to_be_hidden()
             if kind in ("camera", "media"):
                 capture = page.evaluate("labMediaRequests.at(-1)")
@@ -638,7 +638,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
                 assert page.evaluate("labMediaRequests.length") == before + 1
                 expect(page.locator("#lab-camera-info")).to_be_visible()
             if kind=="serial":
-                page.wait_for_function("serialClosed>0")
+                page.wait_for_function("()=>(serialClosed>0)")
                 expect(page.locator("#lab-input-bytes")).to_have_text("4")
         # A shared grant serves both inputs. Switching analysis must not open
         # either device again, or confuse PCM metadata and camera bytes.
@@ -648,7 +648,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         captures=page.evaluate("labMediaRequests.length")
         page.locator("#lab-start").click()
         expect(page.locator("#lab-source-info")).to_contain_text("PCM16LE mono",timeout=15000)
-        page.wait_for_function("""['audio','camera'].every(id =>
+        page.wait_for_function("""()=>['audio','camera'].every(id =>
             document.getElementById(id+'-history').getAttribute('d')?.includes(' L'))""")
         assert page.evaluate("labMediaRequests.at(-1).audio && !!labMediaRequests.at(-1).video")
         if page.locator("#lab-camera-facing").input_value() == "user":
@@ -658,13 +658,13 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         expect(page.locator("#lab-download")).to_be_enabled()
         assert page.evaluate("labMediaRequests.length")==captures+1
         page.locator("#lab-stop").click()
-        page.wait_for_function("labTracks.every(track=>track.readyState==='ended')")
+        page.wait_for_function("()=>labTracks.every(track=>track.readyState==='ended')")
         expect(page.locator("#lab-video")).to_be_hidden()
         # Discovery never captures; a removed exact input cannot fall back to
         # the microphone. Device names and actual PCM capture use fake media.
         captures=page.evaluate("labMediaRequests.length")
         page.locator("#lab-kind").select_option("microphone")
-        page.wait_for_function("document.querySelectorAll('#lab-audio-device option').length>1")
+        page.wait_for_function("()=>(document.querySelectorAll('#lab-audio-device option').length>1)")
         assert page.evaluate("labMediaRequests.length")==captures
         device=page.locator("#lab-audio-device option").nth(1).get_attribute("value")
         page.locator("#lab-audio-device").select_option(device)
@@ -750,7 +750,7 @@ def browser_checks(base, peer, artifacts, chromium, udp_port, http_url, engine="
         page.locator("#lab-kind").select_option("peer-ws");page.locator("#lab-url").fill(peer)
         page.locator("#lab-once").click();expect(page.locator("#lab-status")).to_have_attribute("data-state","error")
         page.locator("#lab-kind").select_option("bridge")
-        page.wait_for_function("document.getElementById('lab-registered').options.length>=5")
+        page.wait_for_function("()=>(document.getElementById('lab-registered').options.length>=5)")
         for source in ["peer-ws","peer-http","self-ws","raw-ws","device","tcp","unix"]:
             page.locator("#lab-registered").select_option(source);page.locator("#lab-once").click()
             expect(page.locator("#lab-download")).to_be_enabled(timeout=15000)

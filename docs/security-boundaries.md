@@ -315,6 +315,60 @@ as sensitive.
   callers. Such consumers need an explicit trust and assurance decision
   about using a remote generator.
 
+### Why metrics use a separate private listener
+
+The service has no credential check, so the listener a route is bound to is
+the only built-in control over who can reach it. Metrics name the source,
+reseed timing, failure details, connection counts and certificate expiry.
+Serving them on `127.0.0.1:6061` keeps that detail off the address that
+clients use, even when public HTTP listens on every interface.
+
+- The private listener also serves every public route. The status page reads
+  `/metrics` from its own origin and Source Lab reads `/lab/*` from its own
+  origin, so `http://127.0.0.1:6061/api-status.html` shows the full dashboard
+  while the same page on the public address shows health only.
+- Loopback is not a credential. Any local user or process can read it, and a
+  tunnel or proxy that forwards the port publishes it. To scrape from another
+  host, bind the private listener to a management address and restrict it with
+  a firewall or an authenticating proxy; startup warns about a non-loopback
+  private bind.
+- `-private-http=` (empty) merges the operational routes into the public
+  listeners. Use it only when those listeners are themselves loopback-only,
+  as the native macOS monitor does.
+
+### Browser page policy
+
+Every response on the public, private and debug listeners carries
+`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer` and a Content-Security-Policy with
+`default-src 'self'`, `script-src 'self'`, `style-src 'self'`,
+`worker-src 'self'`, `object-src 'none'`, `base-uri 'none'`,
+`form-action 'none'` and `frame-ancestors 'none'`. Pages therefore run only
+bundled scripts and styles and cannot be framed by another site. Images and
+media may also come from `data:` and `blob:` URLs created by the page itself.
+
+Only `connect-src` differs between pages:
+
+| Page | Connections |
+| --- | --- |
+| `/api-randomness.html` | None. Samples stay in the browser. |
+| `/api-certificates.html` | This origin only. |
+| `/api-sources.html`, `/api-socket.html` | Any HTTP or WebSocket origin, because the operator types the endpoint to read. |
+| Every other page and script | This origin, plus `ws://` and `wss://` on the request's own host and port. |
+
+The host is copied into the policy only after the trusted-Host check and only
+when it is a plain host and optional port. Responses sent before that check,
+such as the 421 for an untrusted Host, never contain it. Probes, metrics and
+static files accept GET and HEAD only, and a directory without an index page
+answers 404 instead of a listing.
+
+The policy limits what a page can load and where it can be framed. It is not
+authentication, and it does not make HTTP confidential. The service sends no
+`Strict-Transport-Security` header: a local or self-signed installation must
+remain reachable after its certificate changes. The dated
+[endpoint audit](endpoint-audit.md) lists what was checked and how to repeat
+it.
+
 ### Availability and limits
 
 Before HTTP parsing or TLS handshakes, total TCP connection ceilings admit at

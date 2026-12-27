@@ -233,6 +233,13 @@ func (c *staticCompressor) compress(body []byte) ([]byte, error) {
 }
 
 func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Missing paths, redirects and refused methods carry the default policy too.
+	setPageHeaders(w.Header(), pagePolicy("", nil))
+
+	if refuseWriteMethod(w, r) {
+		return
+	}
+
 	w.Header().Set("Cache-Control", "no-cache")
 
 	name := strings.TrimPrefix(r.URL.Path, "/")
@@ -243,30 +250,31 @@ func (h *staticAssetHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A file path with a trailing slash still gets the file server's redirect.
+	_, file := h.assets[strings.TrimSuffix(name, "/")]
+	directory := staticDirectoryRequest(name) && !file
+
 	if name == "" || strings.HasSuffix(name, "/") {
 		name += staticIndexAsset
 	}
 
 	asset, ok := h.assets[name]
 	if !ok {
+		if directory {
+			// No directory has an index page; never fall back to a listing.
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+
+			return
+		}
+
 		h.fallback.ServeHTTP(w, r)
+
 		return
 	}
 
-	if name == "api-certificates.html" || name == "api-randomness.html" {
-		// Only the certificate tool needs to fetch service data. Compact lab
-		// samples stay in the browser, including the audio worklet.
-		connect := "'self'"
-
-		if name == "api-randomness.html" {
-			connect = "'none'"
-		}
-
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src "+connect+"; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-	}
+	// Scripts carry the policy as well: a worker takes it from its own response.
+	w.Header().Set("Content-Security-Policy", pagePolicy(name, r))
 
 	// Even an identity-only asset can reject identity;q=0, so this request
 	// header influences both successful representations and 406 responses.
