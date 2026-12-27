@@ -118,11 +118,11 @@ struct Snapshots {
         try await render("12-client-idle-waterfall-on", width: 960, height: 630) { MonitorView(monitor: client) }
         client.start()
         try await wait("waterfall") { client.rows.count >= 6 }
-        try await render("13-client-waterfall", width: 960, height: 900) { MonitorView(monitor: client) }
-        try await render("14-client-waterfall-dark", width: 960, height: 900, dark: true) { MonitorView(monitor: client) }
+        try await render("13-client-waterfall", width: 960, height: 1080) { MonitorView(monitor: client) }
+        try await render("14-client-waterfall-dark", width: 960, height: 1080, dark: true) { MonitorView(monitor: client) }
         try await wait("server activity") { !server.activity.isEmpty && server.activityRate.count >= 3 }
-        try await render("15-server-activity", width: 960, height: 1000) { MonitorView(monitor: server) }
-        try await render("16-server-activity-minimum-dark", width: 710, height: 900, dark: true) {
+        try await render("15-server-activity", width: 960, height: 1080) { MonitorView(monitor: server) }
+        try await render("16-server-activity-minimum-dark", width: 710, height: 1180, dark: true) {
             MonitorView(monitor: server)
         }
         client.shutdown()
@@ -140,7 +140,7 @@ struct Snapshots {
         try await render("19-server-options-https", width: 720, height: 640) { OptionsView(monitor: server) }
         server.start()
         try await wait("HTTPS") { server.ready && server.activity.contains { $0.label == "HTTPS" && $0.value == "On" } }
-        try await render("20-server-https-running", width: 960, height: 1000) { MonitorView(monitor: server) }
+        try await render("20-server-https-running", width: 960, height: 1080) { MonitorView(monitor: server) }
         server.shutdown()
         server.resetOptions()
         try FileManager.default.removeItem(at: folder)

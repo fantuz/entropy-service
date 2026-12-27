@@ -9,6 +9,7 @@ struct MonitorView: View {
     private var server: Bool { monitor.role == "server" }
     private var accent: Color { server ? .blue : .indigo }
     private var observing: Bool { server && monitor.active && !monitor.ownsProcess }
+    private var extraPanel: Bool { server ? !monitor.activity.isEmpty : monitor.waterfall }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -24,11 +25,16 @@ struct MonitorView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         session
                         readings(columns: window.size.width >= 584 ? 3 : 2)
+                        if !server && monitor.waterfall {
+                            WaterfallView(rows: monitor.rows, histogram: monitor.histogram, accent: accent)
+                        }
+                        // The chart fills a window that shows nothing else. With a
+                        // further panel it keeps a fixed height so that panel is in view.
                         HistoryView(
                             title: monitor.historyLabel,
                             values: monitor.history,
                             accent: accent,
-                            height: max(112, window.size.height - 436)
+                            height: extraPanel ? 112 : max(112, window.size.height - 436)
                         )
                         Text(server
                              ? "A successful reseed resets the age to zero. Readiness does not certify source quality."
@@ -39,9 +45,6 @@ struct MonitorView: View {
                         if server && !monitor.activity.isEmpty {
                             ActivityView(tiles: monitor.activity, rate: monitor.activityRate, accent: accent,
                                          columns: window.size.width >= 584 ? 3 : 2)
-                        }
-                        if !server && monitor.waterfall {
-                            WaterfallView(rows: monitor.rows, histogram: monitor.histogram, accent: accent)
                         }
                     }
                     .padding(22)
