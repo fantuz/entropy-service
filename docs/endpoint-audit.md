@@ -33,8 +33,8 @@ but the operating-system sources and service wrappers were not exercised.
 
 | Build | Checks | Failed |
 | --- | --- | --- |
-| `c460406` (v2.16.1, before this change) | 696 | 412 |
-| This change | 696 | 0 |
+| `c460406` (v2.16.1, before this change) | 694 | 412 |
+| This change | 694 | 0 |
 
 All 412 earlier failures were missing browser policy headers, unrestricted
 methods and the `/locales/` listing described below. Route separation, Host
@@ -50,7 +50,7 @@ versions already passed on v2.16.1.
 | Cross-origin reads | No route sends `Access-Control-Allow-Origin`, and preflights grant nothing. Another site can send a simple GET but cannot read the answer. |
 | WebSockets | `/stream`, `/bytes`, `/colors` and `/words` refuse a foreign, `null` or other-port Origin with 403. A missing Origin is accepted, because non-browser clients send none. |
 | Uploads | `POST /files` accepts only `application/octet-stream`, a type that a cross-site form cannot send without a preflight. Other types get 415. |
-| TLS | Only TLS 1.3 is accepted. Plain HTTP on the HTTPS port gets 400. |
+| TLS | Only TLS 1.3 is accepted: a client limited to TLS 1.2 is refused, and a separate manual probe saw TLS 1.0 and 1.1 refused too. Plain HTTP on the HTTPS port gets 400. |
 | Input reflection | No query value came back unescaped in a generated page or a redirect. |
 | Native macOS mode | Loopback only; LAB and pprof routes answer 404; an untrusted Host gets 421. |
 

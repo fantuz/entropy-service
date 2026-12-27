@@ -139,10 +139,10 @@ func TestPageConnectionsFollowEachPagePurpose(t *testing.T) {
 	}
 
 	for _, test := range []struct{ target, host, want string }{
-		{"/api-randomness.html", "localhost:8080", "'none'"},
-		{"/api-certificates.html", "localhost:8080", "'self'"},
-		{"/api-sources.html", "localhost:8080", "'self' http: https: ws: wss:"},
-		{"/api-socket.html", "localhost:8080", "'self' http: https: ws: wss:"},
+		{"/api-randomness.html", "localhost:8080", connectNone},
+		{"/api-certificates.html", "localhost:8080", connectSelf},
+		{"/api-sources.html", "localhost:8080", connectOperatorEndpoints},
+		{"/api-socket.html", "localhost:8080", connectOperatorEndpoints},
 		{"/api-stream.html", "localhost:8080", "'self' ws://localhost:8080 wss://localhost:8080"},
 		{"/api-bytes.html", "[::1]:8443", "'self' ws://[::1]:8443 wss://[::1]:8443"},
 		{"/entropy-display-worker.js", "entropy.example.test", "'self' ws://entropy.example.test wss://entropy.example.test"},
@@ -158,7 +158,7 @@ func TestPageConnectionsFollowEachPagePurpose(t *testing.T) {
 		"", "localhost:8080; script-src *", "localhost 'unsafe-inline'", "a,b", "host/path", "user@host",
 		"*.example.test", "[::1", "host:port", "host:123456", "-host", "host-", strings.Repeat("a", 300),
 	} {
-		if got := connections("/api-stream.html", host); got != "'self'" {
+		if got := connections("/api-stream.html", host); got != connectSelf {
 			t.Errorf("Host %q reached the policy: %q", host, got)
 		}
 	}

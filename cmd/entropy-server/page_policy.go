@@ -15,6 +15,12 @@ const (
 	pagePolicyTail = "; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self'; " +
 		"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
+	// connect-src values. Operator endpoints cover Source Lab, where the
+	// operator types the HTTP or WebSocket address to read.
+	connectNone              = "'none'"
+	connectSelf              = "'self'"
+	connectOperatorEndpoints = "'self' http: https: ws: wss:"
+
 	allowReadMethods = "GET, HEAD"
 )
 
@@ -33,20 +39,20 @@ var policyHostPattern = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,25
 func pageConnections(name string, r *http.Request) string {
 	switch name {
 	case "api-randomness.html":
-		return "'none'"
+		return connectNone
 	case "api-certificates.html":
-		return "'self'"
+		return connectSelf
 	case "api-sources.html", "api-socket.html":
-		return "'self' http: https: ws: wss:"
+		return connectOperatorEndpoints
 	}
 
 	// Older engines do not match ws: and wss: URLs against 'self'. Name the
 	// request host explicitly so stream pages keep working there.
 	if r != nil && policyHostPattern.MatchString(r.Host) {
-		return "'self' ws://" + r.Host + " wss://" + r.Host
+		return connectSelf + " ws://" + r.Host + " wss://" + r.Host
 	}
 
-	return "'self'"
+	return connectSelf
 }
 
 // pagePolicy returns the Content-Security-Policy for a static document. An

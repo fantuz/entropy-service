@@ -25,7 +25,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import warnings
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +52,7 @@ def free_port() -> int:
 def insecure_context() -> ssl.SSLContext:
     """Accept the audit's own short-lived self-signed certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
     return context
@@ -165,20 +165,22 @@ def documents() -> list[str]:
 
 
 def tls_versions(port: int) -> dict[str, bool]:
+    """Report whether a client limited to one TLS version can connect.
+
+    The server minimum is TLS 1.3, so a TLS 1.2-only client must be refused;
+    older versions sit below that minimum and are not offered from here.
+    """
     accepted = {}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        for label, version in (("TLS 1.0", ssl.TLSVersion.TLSv1), ("TLS 1.1", ssl.TLSVersion.TLSv1_1),
-                               ("TLS 1.2", ssl.TLSVersion.TLSv1_2), ("TLS 1.3", ssl.TLSVersion.TLSv1_3)):
-            context = insecure_context()
-            try:
-                context.minimum_version = version
-                context.maximum_version = version
-                with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
-                    with context.wrap_socket(raw, server_hostname="localhost"):
-                        accepted[label] = True
-            except (OSError, ValueError):
-                accepted[label] = False
+    for label, version in (("TLS 1.2 only", ssl.TLSVersion.TLSv1_2), ("TLS 1.3 only", ssl.TLSVersion.TLSv1_3)):
+        context = insecure_context()
+        context.minimum_version = version
+        context.maximum_version = version
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                with context.wrap_socket(raw, server_hostname="localhost"):
+                    accepted[label] = True
+        except OSError:
+            accepted[label] = False
     return accepted
 
 
@@ -276,7 +278,7 @@ def audit_split(audit: Audit, binary: Path, source: str, with_debug: bool) -> No
 
             # TLS.
             for label, accepted in tls_versions(secure.port).items():
-                audit.expect("tls", label, accepted, label == "TLS 1.3")
+                audit.expect("tls", label, accepted, label == "TLS 1.3 only")
             audit.expect("tls", "plain HTTP on the HTTPS port", Target("", secure.port).request("/live")[0], 400)
 
             # Browser policy on every document and on other response classes.
