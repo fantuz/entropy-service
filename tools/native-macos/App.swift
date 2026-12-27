@@ -9,7 +9,7 @@ private final class EntropyDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var monitor: Monitor? = {
         guard let role = Bundle.main.object(forInfoDictionaryKey: "EntropyView") as? String,
               role == "server" || role == "client" else { return nil }
-        return Monitor(role: role)
+        return Monitor(role: role, store: .standard)
     }()
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

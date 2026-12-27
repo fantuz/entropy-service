@@ -6,38 +6,120 @@ struct Metric: Identifiable {
     var id: String { label }
 }
 
-// A port is the only part of the destination supplied by the user.
+// The port and interval are the quick settings of the local monitor. Every
+// other option of the helper can be changed through `overrides`, keyed by
+// option name. With no override the arguments are those of the fixed local
+// profile: loopback only, the macOS source, no HTTPS and no LAB routes.
 struct MonitorSettings {
     static let frameBytes = 1 << 20
+    static let largestFrame = 32 << 20
     let role: String
     let port: UInt16
     let interval: Int
+    let overrides: [String: String]
 
-    init?(role: String, port: String, interval: Int) {
+    init?(role: String, port: String, interval: Int, overrides: [String: String] = [:]) {
         guard role == "server" || role == "client",
               [1, 2, 5].contains(interval),
               (1...5).contains(port.utf8.count),
               port.utf8.allSatisfy({ (48...57).contains($0) }),
-              let number = UInt16(port), number > 0 else { return nil }
+              let number = UInt16(port), number > 0,
+              overrides.count <= 128,
+              overrides.allSatisfy({ OptionCatalog.acceptable($0.key, $0.value, role: role) })
+        else { return nil }
         self.role = role
         self.port = number
         self.interval = interval
+        self.overrides = overrides
     }
 
     private var address: String { "127.0.0.1:\(port)" }
-    var webURL: URL? { URL(string: "http://\(address)/") }
+
+    // The options passed when nothing is changed, in the order they are
+    // passed. Combine the server routes on a single loopback socket: no
+    // additional private port, certificates or optional hardware are needed.
+    var profile: [(String, String)] {
+        if role == "server" {
+            return [("device", "macos-csprng"), ("http", address), ("private-http", ""),
+                    ("enable-https", "false"), ("enable-lab", "false"), ("on-reseed-failure", "stop")]
+        }
+        return [("mode", "push"), ("wsurl", "ws://\(address)/stream"), ("slice", String(Self.frameBytes)),
+                ("refresh", "\(interval)s"), ("analysis-interval", "0")]
+    }
+
+    // The WebSocket handshake rejects redirects. Keep stdout strictly
+    // statistics-only, with no raw output file or waterfall prefixes. These
+    // two are never taken from `overrides`.
+    private var fixed: [String] { role == "client" ? ["-headless", "-report=-"] : [] }
+
+    var profileValues: [String: String] {
+        var values: [String: String] = [:]
+        for (name, value) in profile { values[name] = value }
+        return values
+    }
+
+    var custom: Bool { !overrides.isEmpty }
+
+    func value(_ name: String) -> String? {
+        overrides[name] ?? profileValues[name]
+    }
 
     var arguments: [String] {
-        if role == "server" {
-            // Combine the routes on a single loopback socket. No additional
-            // private port, certificates, or optional hardware are needed.
-            return ["-device=macos-csprng", "-http=\(address)", "-private-http=",
-                    "-enable-https=false", "-enable-lab=false", "-on-reseed-failure=stop"]
+        var list: [String] = []
+        var used = Set<String>()
+        for (name, value) in profile {
+            used.insert(name)
+            list.append("-\(name)=\(overrides[name] ?? value)")
         }
-        // The WebSocket handshake rejects redirects. Keep stdout strictly
-        // statistics-only, with no raw output file or waterfall prefixes.
-        return ["-mode=push", "-wsurl=ws://\(address)/stream", "-slice=\(Self.frameBytes)",
-                "-refresh=\(interval)s", "-analysis-interval=0", "-headless", "-report=-"]
+        list.append(contentsOf: fixed)
+        for name in overrides.keys.sorted() where !used.contains(name) {
+            list.append("-\(name)=\(overrides[name] ?? "")")
+        }
+        return list
+    }
+
+    private var listen: ListenAddress? {
+        value("http").flatMap { ListenAddress($0) }
+    }
+
+    // The client reads -url in pull mode and -wsurl otherwise. The helper's
+    // own default applies to a URL that is neither changed nor in the profile.
+    var endpoint: String {
+        let pull = ["pull", "http"].contains(value("mode") ?? "")
+        return pull ? (value("url") ?? "http://127.0.0.1:8080/v1/data/random") : (value("wsurl") ?? "")
+    }
+
+    // Where this window reads /live and /ready of its own server.
+    var healthURL: URL? { role == "server" ? listen?.url : nil }
+
+    var webURL: URL? { role == "server" ? listen?.url : EndpointOrigin.web(endpoint) }
+
+    var target: String {
+        if role == "client" { return EndpointOrigin.label(endpoint) }
+        return listen.map { "\($0.host) on port \($0.port)" } ?? "the server"
+    }
+
+    // Why these settings cannot be started, or nil.
+    var problem: String? {
+        if role == "server" {
+            return listen == nil
+                ? "Use a fixed HTTP address such as 127.0.0.1:8080 so this window can check the server." : nil
+        }
+        if value("output") == "-" {
+            return "Standard output is reserved for statistics. Choose a file for -output."
+        }
+        guard let size = Int(value("slice") ?? ""), (1...Self.largestFrame).contains(size) else {
+            return "Use 1 to 33554432 bytes for -slice."
+        }
+        return nil
+    }
+
+    var frame: Int { Int(value("slice") ?? "") ?? Self.frameBytes }
+
+    // How long to wait for the next report before showing "Waiting".
+    var watchSeconds: Int {
+        guard let seconds = GoDuration.seconds(value("refresh") ?? ""), seconds > 0 else { return interval }
+        return min(3600, max(1, Int(seconds.rounded(.up))))
     }
 }
 
@@ -119,7 +201,11 @@ struct Reading {
         let shannon_assessment: String
     }
 
-    static func report(_ record: Data) throws -> Reading? {
+    // The fixed local profile expects whole 1 MiB frames, each analysed in
+    // full. With changed options the frame size follows the server's limits
+    // and the analysed prefix may be shorter than the frame.
+    static func report(_ record: Data, frameBytes: Int = MonitorSettings.frameBytes,
+                       custom: Bool = false) throws -> Reading? {
         guard record.count <= limit else { throw MonitorError.tooLarge }
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: record)
@@ -130,9 +216,12 @@ struct Reading {
         default: throw MonitorError.invalidResponse
         }
         let sample = try decoder.decode(Sample.self, from: record)
-        guard sample.frame_bytes == MonitorSettings.frameBytes,
-              sample.sample_bytes == sample.frame_bytes,
-              sample.received_bytes >= UInt64(sample.frame_bytes), sample.analysed_samples > 0,
+        let expected = custom ? (1...MonitorSettings.largestFrame).contains(sample.frame_bytes)
+                              : sample.frame_bytes == frameBytes
+        let analysed = custom ? sample.sample_bytes >= 1 && sample.sample_bytes <= sample.frame_bytes
+                              : sample.sample_bytes == sample.frame_bytes && sample.analysed_samples > 0
+        guard expected, analysed,
+              sample.received_bytes >= UInt64(sample.frame_bytes),
               sample.elapsed_ms > 0, sample.receive_wait_ms >= 0,
               (0...8).contains(sample.shannon_bits_per_byte),
               ["OK", "WARN"].contains(sample.shannon_assessment)
@@ -141,8 +230,11 @@ struct Reading {
         let rate = received * 1000 / sample.elapsed_ms
         guard rate.isFinite else { throw MonitorError.invalidResponse }
         let mib = Double(1 << 20)
+        let frames = sample.frame_bytes % (1 << 20) == 0 ? "\(sample.frame_bytes >> 20) MiB"
+                                                         : "\(sample.frame_bytes) byte"
         return Reading(ready: true, status: "Receiving",
-                       detail: "Receiving 1 MiB frames over the local WebSocket.",
+                       detail: custom ? "Receiving \(frames) frames from the selected endpoint."
+                                      : "Receiving 1 MiB frames over the local WebSocket.",
                        metrics: [
                         Metric(label: "Throughput", value: String(format: "%.2f MiB/s", rate / mib)),
                         Metric(label: "Received", value: String(format: "%.1f MiB", received / mib)),
@@ -157,11 +249,18 @@ struct Reading {
 // FileHandle.bytes.lines would accumulate a whole unterminated line.
 struct ReportReader {
     private var record = Data()
+    private let frameBytes: Int
+    private let custom: Bool
+
+    init(frameBytes: Int = MonitorSettings.frameBytes, custom: Bool = false) {
+        self.frameBytes = frameBytes
+        self.custom = custom
+    }
 
     mutating func append(_ byte: UInt8) throws -> Reading? {
         if byte == 10 {
             defer { record.removeAll(keepingCapacity: true) }
-            return try Reading.report(record)
+            return try Reading.report(record, frameBytes: frameBytes, custom: custom)
         }
         guard record.count < Reading.limit else { throw MonitorError.tooLarge }
         record.append(byte)

@@ -21,7 +21,7 @@ def compile_test(output, test, *sources):
 def smoke(portable, root):
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(root), "TMPDIR": str(root)}
     parser = root / "model-tests"
-    compile_test(parser, "ModelTests.swift", "MonitorModel.swift")
+    compile_test(parser, "ModelTests.swift", "MonitorModel.swift", "Options.swift")
     subprocess.run([parser], env=env, check=True, timeout=30)
     contents = root / "Session tests.app/Contents"
     for folder in ("MacOS", "Helpers"):
@@ -34,7 +34,7 @@ def smoke(portable, root):
         "CFBundleExecutable": binary.name,
         "CFBundlePackageType": "APPL",
     }))
-    compile_test(binary, "SessionTests.swift", "MonitorModel.swift", "Monitor.swift")
+    compile_test(binary, "SessionTests.swift", "MonitorModel.swift", "Options.swift", "Monitor.swift")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
