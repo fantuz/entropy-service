@@ -7,6 +7,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | Document | Contents |
 | --- | --- |
 | [Engineering practices](development-practices.md) | Source and client safeguards, checks, release evidence and handoff. |
+| [v2.17.0 release notes](releases/v2.17.0.md) | Fully native Mac apps on macOS 15 or later: every option, server activity, an optional waterfall and HTTPS setup without Homebrew. Browser page policy on every response. |
 | [v2.16.1 release notes](releases/v2.16.1.md) | Native local monitoring on macOS 15 or later without Homebrew. Notarized disk images and Finder ZIPs for Intel and Apple Silicon. |
 | [v2.15.0 release notes](releases/v2.15.0.md) | Dark, Light and System appearance for both desktop windows, state shown in words and color, themed plots and corrected interface glitches. |
 | [v2.14.2 release notes](releases/v2.14.2.md) | Private-CA client metrics, bounded retry scheduling, explicit remote-access limits and recoverable browser metrics refresh. |

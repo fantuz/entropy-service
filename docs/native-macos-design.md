@@ -42,10 +42,17 @@ loses a feature before its native replacement is in their hands.
 
 | Stage | Content | Homebrew afterwards | Gate to the next stage |
 | --- | --- | --- | --- |
-| 1. Options and cask | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and older systems still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
+| 1. Options and cask (done in v2.17.0) | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and older systems still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
 | 2. Native parity (done in v2.17.0) | Waterfall and histogram, server activity, certificate setup sheet. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
-| 3. Native release | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, and that macOS 12–14 still use GTK. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
+| 3. Native release (v2.17.0) | A stable release whose notes state that the Finder apps need no Homebrew on macOS 15 and later, and that macOS 12–14 still use GTK. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
 | 4. Homebrew removal | The apps stop selecting GTK on macOS; `--gtk` prints a notice for one release and is then removed; the formula drops `gtk4` and `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
+
+Where this stands: v2.17.0 carries stages 1 and 2 and is the stage 3
+release. Its gate is still open until the release is published, its
+notarized downloads are verified, the formula and cask point at it, and one
+further stable release has shipped without a regression that needs GTK.
+VoiceOver and keyboard focus in the new windows have not been exercised by
+any test and need a manual pass on a Mac.
 
 Rules for the last stage:
 

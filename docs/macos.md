@@ -117,7 +117,9 @@ contain identical copies of **Entropy Server.app** and **Entropy Client.app**.
 | Intel processor | `_darwin_amd64_gui.dmg` | `_darwin_amd64_gui.zip` |
 | Apple M-series chip | `_darwin_arm64_gui.dmg` | `_darwin_arm64_gui.zip` |
 
-[v2.16.1](releases/v2.16.1.md#downloads) is the first published release
+[v2.17.0](releases/v2.17.0.md#downloads) makes the apps fully native on
+macOS 15 and later: every option, server activity, a waterfall and HTTPS
+setup. [v2.16.1](releases/v2.16.1.md#downloads) is the first published release
 with the native monitor and disk images. v2.16.0 was tagged but never
 published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
 
