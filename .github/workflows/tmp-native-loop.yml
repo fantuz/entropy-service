@@ -1,0 +1,56 @@
+# TEMPORARY development aid on a scratch branch. Never merge.
+# Builds the two helpers, runs the native Swift tests and prints the window
+# images into the log, because artifact downloads are not reachable from the
+# development environment.
+name: tmp native loop
+on:
+  push:
+    branches: ['tmp/native-loop']
+permissions:
+  contents: read
+concurrency:
+  group: tmp-native-loop
+  cancel-in-progress: true
+jobs:
+  loop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-14]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go-cache
+        with:
+          profile: macos
+      - name: Select the newest installed Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -v -i beta | sort -V | tail -1)" && xcodebuild -version && sw_vers
+      - name: Build helpers
+        run: |
+          mkdir -p "$RUNNER_TEMP/helpers"
+          go build -o "$RUNNER_TEMP/helpers/" ./cmd/entropy-server ./cmd/entropy-client
+      - name: Native tests and window images
+        run: python3 scripts/test_native_monitor.py --bin "$RUNNER_TEMP/helpers" --snapshots "$RUNNER_TEMP/images"
+      - name: Print images
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/images" 2>/dev/null || exit 0
+          ls -l
+          for image in *.png; do
+            case "$image" in *-screen.png) continue;; esac
+            sips -s format jpeg -s formatOptions 60 "$image" --out "${image%.png}.jpg" >/dev/null
+            echo "IMAGE-BEGIN ${image%.png}"
+            base64 -b 2000 -i "${image%.png}.jpg" | sed 's/^/IMAGE-DATA /'
+            echo "IMAGE-END ${image%.png}"
+          done
+          # One system capture, to compare with the drawn image.
+          for image in 03-server-options-screen.png 13-client-waterfall-screen.png; do
+            [ -f "$image" ] || continue
+            sips -s format jpeg -s formatOptions 60 "$image" --out "${image%.png}.jpg" >/dev/null
+            echo "IMAGE-BEGIN ${image%.png}"
+            base64 -b 2000 -i "${image%.png}.jpg" | sed 's/^/IMAGE-DATA /'
+            echo "IMAGE-END ${image%.png}"
+          done
