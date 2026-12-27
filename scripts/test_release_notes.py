@@ -114,6 +114,29 @@ class ReleaseNoteTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no published release"):
                 check_published(root, REPO, {})
 
+    def test_release_page_without_files_is_tolerated_only_for_the_version_being_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "docs/releases"
+            folder.mkdir(parents=True)
+            (root / "VERSION").write_text("1.2.3")
+            base = f"https://github.com/{REPO}/releases/download/"
+            (folder / "v1.2.2.md").write_text(f"[SHA]({base}v1.2.2/checksums.txt)")
+            (folder / "v1.2.3.md").write_text(f"[SHA]({base}v1.2.3/checksums.txt) [Tools]({base}v1.2.3/tools.tar.gz)")
+            old = {"v1.2.2": {"checksums.txt"}}
+            # A page created by hand before the workflow has uploaded anything.
+            self.assertEqual(check_published(root, REPO, {**old, "v1.2.3": set()}), 1)
+            # Once files exist they must match the notes exactly, as for any release.
+            self.assertEqual(check_published(root, REPO, {**old, "v1.2.3": {"checksums.txt", "tools.tar.gz"}}), 2)
+            with self.assertRaisesRegex(ValueError, "download missing from release assets: tools.tar.gz"):
+                check_published(root, REPO, {**old, "v1.2.3": {"checksums.txt"}})
+            # An older release that lost its files is still an error.
+            with self.assertRaisesRegex(ValueError, "v1.2.2: download missing from release assets"):
+                check_published(root, REPO, {"v1.2.2": set(), "v1.2.3": set()})
+            with self.assertRaisesRegex(ValueError, "no published release inventories checked"):
+                (folder / "v1.2.2.md").unlink()
+                check_published(root, REPO, {"v1.2.3": set()})
+
     def test_published_guides_and_benchmarks_point_at_their_own_tag(self):
         for tag, paths in {
             "v2.14.0": ["source-labs.md", "macos.md#homebrew-installation"],

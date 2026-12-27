@@ -11,7 +11,7 @@ on macOS 26. Choose a download or installation method below.
 | Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
 | Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, from v2.17.0. |
 | Server activity, the waterfall and guided HTTPS on macOS 15 or later without Homebrew | Built into the Finder apps from v2.17.0. [Details](#server-activity-waterfall-and-guided-https) |
-| Finder apps on macOS 12–14 | Keep v2.17.0 and install the Homebrew dependencies for its [GTK mode](#gtk-mode-through-v2170). Later versions of the apps need macOS 15. |
+| Finder apps on macOS 12–14 | Keep v2.17.0 and install the Homebrew dependencies for its [GTK mode](#gtk-mode-through-v2170). From v2.18.0 the apps need macOS 15. |
 | Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
@@ -118,15 +118,17 @@ contain identical copies of **Entropy Server.app** and **Entropy Client.app**.
 | Intel processor | `_darwin_amd64_gui.dmg` | `_darwin_amd64_gui.zip` |
 | Apple M-series chip | `_darwin_arm64_gui.dmg` | `_darwin_arm64_gui.zip` |
 
+[v2.18.0](releases/v2.18.0.md#downloads) makes the apps Swift only: they
+need macOS 15 or later and contain no GTK or Python.
 [v2.17.0](releases/v2.17.0.md#downloads) makes the apps fully native on
 macOS 15 and later: every option, server activity, a waterfall and HTTPS
-setup. [v2.16.1](releases/v2.16.1.md#downloads) is the first published release
+setup, and is the last release that also opens on macOS 12–14. [v2.16.1](releases/v2.16.1.md#downloads) is the first published release
 with the native monitor and disk images. v2.16.0 was tagged but never
 published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
 
 [Verify the download](#verify-a-macos-release) before opening it. If you
 are upgrading, quit both apps before replacing your installed copies.
-After v2.17.0 the apps need macOS 15 or later and nothing else. On macOS
+From v2.18.0 the apps need macOS 15 or later and nothing else. On macOS
 12–14, keep v2.17.0 and install its [GTK dependencies](#gtk-mode-through-v2170)
 before first launch, or use the [command-line tools](#cli-installation).
 
@@ -230,7 +232,7 @@ authority for anything public.
 
 ### GTK mode through v2.17.0
 
-After v2.17.0 the Finder apps are native only. They need macOS 15 or later,
+From [v2.18.0](releases/v2.18.0.md#downloads) the Finder apps are native only. They need macOS 15 or later,
 take no command-line options and contain two executables and the licence
 notices: no Python, no GTK and no script. `--gtk` and the other GUI options
 are refused with exit status 64, and no window opens. On macOS 12–14 Finder
@@ -304,7 +306,7 @@ for exe in "$app/Contents/MacOS/entropy-gui" "$app/Contents/Helpers/entropy-serv
 done
 ```
 
-After v2.17.0 the Finder launcher targets macOS 15.0, the oldest version
+From v2.18.0 the Finder launcher targets macOS 15.0, the oldest version
 with a hosted test runner, and each receipt records `"minimum_macos": "15.0"`.
 The command-line tools inside the apps keep the macOS 12.0 target of the
 published CLI binaries. Through v2.17.0 the launcher targets macOS 12.0.
@@ -340,8 +342,8 @@ session, run `entropy-server-gui --help` and `entropy-client-gui --help` to
 check that each launcher can load GTK. To pick up a later formula version, use `brew update` followed by
 `brew upgrade entropy-service`.
 
-The formula for v2.17.0 is the last with GTK. When the tap moves to a later
-release, the formula installs `entropy-server` and `entropy-client` only: it
+The formula for v2.17.0 is the last with GTK. When the tap moves to v2.18.0,
+the formula installs `entropy-server` and `entropy-client` only: it
 has no Homebrew dependency, and `entropy-server-gui` and `entropy-client-gui`
 are gone. Use the [cask](#homebrew-cask) for the windows. `brew upgrade`
 removes the two launchers; it leaves `gtk4` and `pygobject3` installed, and
@@ -376,7 +378,7 @@ be installed together. The cask does not add `entropy-server` or
 [TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
 later. The v2.17.0 apps that the cask installs today still need
 `brew install gtk4 pygobject3` on macOS 12–14 and for
-[GTK mode](#gtk-mode-through-v2170). When the tap moves to a later release,
+[GTK mode](#gtk-mode-through-v2170). When the tap moves to v2.18.0,
 the cask itself requires macOS 15 and Homebrew declines to install it on
 older systems.
 
@@ -387,8 +389,8 @@ confirm the installed apps yourself, use the commands in
 
 ## Homebrew GUI
 
-This section applies to **v2.17.0 and earlier**. Later releases have no GTK
-interface on the Mac: their TAR.GZ archives hold the two command-line tools
+This section applies to **v2.17.0 and earlier**. From v2.18.0 there is no GTK
+interface on the Mac: the TAR.GZ archives hold the two command-line tools
 and no launcher or Python module, the source tree has no Mac GTK launcher,
 and `tools/desktop-gui/entropy-gui` refuses to start on macOS and points to
 the Finder apps.
