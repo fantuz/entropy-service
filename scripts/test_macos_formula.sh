@@ -71,7 +71,11 @@ brew uninstall --formula fantuz/entropy-service/entropy-service
 brew tap fantuz/entropy-preview "file://$preview"
 brew install --formula fantuz/entropy-preview/entropy-service
 check_native_formula fantuz/entropy-preview
-# Homebrew must read the cask and report a macOS 15 requirement for it.
+# Homebrew must read the cask and report a macOS 15 requirement for it. It
+# reads a cask from a third-party tap only once that cask is trusted; installing
+# by full name does that for the real tap, reading alone does not. A Homebrew
+# without tap trust has no such command and needs none.
+brew trust --cask fantuz/entropy-preview/entropy-service || true
 brew info --json=v2 --cask fantuz/entropy-preview/entropy-service | jq -c '.casks[0].depends_on'
 brew info --json=v2 --cask fantuz/entropy-preview/entropy-service |
     jq -e '.casks[0].depends_on.macos | tostring | test("15")' >/dev/null
