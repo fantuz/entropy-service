@@ -32,6 +32,32 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 | Waterfall display, metrics dashboard, guided certificate setup | `gtk4`, `pygobject3` |
 | The formula's Terminal launchers | `gtk4`, `pygobject3` |
 
+## Roadmap: Homebrew removal follows the native release
+
+Removing the remaining Homebrew dependencies is the **last** stage. It starts
+only after a stable release has shipped the fully native app and that release
+has been verified on the claimed macOS versions. Until then GTK mode, the
+formula's GTK dependencies and the Intel bottle pin in CI all stay, so nobody
+loses a feature before its native replacement is in their hands.
+
+| Stage | Content | Homebrew afterwards | Gate to the next stage |
+| --- | --- | --- | --- |
+| 1. Options and cask | Every option in the native windows; a cask for the notarized apps; formula current. | Unchanged: GTK mode and macOS 12–14 still need `gtk4` and `pygobject3`. | Merged, and included in a stable release. |
+| 2. Native parity | Waterfall and histogram, server metrics dashboard, certificate setup sheet, native windows on macOS 13 and 14. | Unchanged. GTK mode remains available with `--gtk`. | Each feature has tests that run without Homebrew, and a manual pass on a Mac covers layout, keyboard access and VoiceOver. |
+| 3. Native release | A stable release whose notes state that the Finder apps need no Homebrew on every supported macOS version. | Still installed where present; no longer needed by the apps. | The release is published, notarized and verified from its downloads, and has been in use for one further stable release without a regression that needs GTK. |
+| 4. Homebrew removal | The apps stop selecting GTK on macOS; `--gtk` prints a notice for one release and is then removed; the formula drops `gtk4` and `pygobject3` and its GTK launchers; CI drops the Homebrew GTK setup and the Intel bottle pin; the Mac guide loses the GTK sections. | None for the apps or the formula. Homebrew remains only an optional installer through the cask. | — |
+
+Rules for the last stage:
+
+- No change in stage 4 is merged before the stage 3 gate is met. A pull
+  request for stage 4 names the release that met it.
+- The removal lands in steps that can each be reverted: the fallback first,
+  then the formula, then CI, then the guide.
+- If stage 2 cannot reach macOS 12, the release notes of stage 3 say so and
+  macOS 12 keeps the command-line tools; that is a support decision to record
+  there, not a silent drop.
+- Linux and Windows keep the GTK interface. This roadmap is about macOS only.
+
 ## Decisions in the options step
 
 1. **One source of truth.** The window reads the option list from
@@ -56,13 +82,15 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 
 ## Remaining steps to a fully native app
 
+These are stages 2 to 4 of the roadmap above, in the order they should land.
+
 | Step | Removes | Notes |
 | --- | --- | --- |
 | Waterfall and histogram in the client window | GTK for the waterfall | Needs `-report-waterfall`, which discloses up to 256 raw bytes per sample to the window. Make it an explicit opt-in and keep the prefixes out of logs and saved state. |
 | Metrics dashboard in the server window | GTK for server plots | Read `/metrics` only from the exact loopback origin the window started, as the GTK server view does. |
 | Certificate setup sheet | GTK for guided HTTPS | Run `entropy-server generate-cert` into a user-chosen private folder and fill `-cert-file` and `-key-file`. |
 | Native windows on macOS 13 and 14 | GTK on those versions | The code needs one fallback for `ContentUnavailableView`. Claiming support needs a tested runner for each version. |
-| Retire the GTK fallback on macOS | The Homebrew dependency of the apps | Only after the steps above; macOS 12 would then lose the Finder apps and keep the command-line tools. |
+| Retire the GTK fallback on macOS | The Homebrew dependency of the apps and of the formula | Stage 4. Only after the native release has shipped and met its gate. |
 | One universal app and disk image | Two downloads per release | Build both slices and join them before signing. |
 | App icon, menu-bar status, start at login | Nothing | Presentation and convenience. |
 | App Sandbox | Nothing | The server needs incoming connections, the client outgoing ones, and both need user-selected files. The bundled helper must inherit the sandbox. |
