@@ -301,6 +301,15 @@ code { font-size: .88em; }
 .page-gallery .gallery-route { display: block; max-width: 100%; margin-top: auto; padding-top: .55rem; color: var(--cyan); font-size: .72rem; overflow-wrap: anywhere; }
 .page-gallery .gallery-scale { display: grid; grid-template-columns: repeat(9, 1fr); inline-size: min(100%, 18rem); margin: 0 0 .2rem; }
 .page-gallery .gallery-scale span { background: var(--swatch); color: #fff; text-align: center; font-size: .65rem; }
+.page-gallery .gallery-scale span:nth-child(1) { --swatch: #000004; }
+.page-gallery .gallery-scale span:nth-child(2) { --swatch: #1f0c48; }
+.page-gallery .gallery-scale span:nth-child(3) { --swatch: #550f6d; }
+.page-gallery .gallery-scale span:nth-child(4) { --swatch: #88226a; }
+.page-gallery .gallery-scale span:nth-child(5) { --swatch: #bc3754; }
+.page-gallery .gallery-scale span:nth-child(6) { --swatch: #e35933; }
+.page-gallery .gallery-scale span:nth-child(7) { --swatch: #f98e09; }
+.page-gallery .gallery-scale span:nth-child(8) { --swatch: #f9c932; }
+.page-gallery .gallery-scale span:nth-child(9) { --swatch: #fcffa4; }
 .page-gallery .gallery-scale span:nth-child(n+6) { color: #000; }
 .page-gallery .gallery-card[data-state="error"] { border-color: var(--error); }
 .page-gallery .gallery-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .65rem .8rem; font-size: .8rem; border-radius: 12px; }

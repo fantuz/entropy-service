@@ -153,12 +153,13 @@ func TestHeatmapCountsBitsAndMatchesLegend(t *testing.T) {
 		t.Fatal("heatmap did not consume exactly one byte per pixel")
 	}
 
-	html, err := webFS.ReadFile("web/api-gallery.html")
+	// The legend colours live in the stylesheet so the page needs no inline style.
+	styles, err := webFS.ReadFile("web/theme.css")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	swatches := regexp.MustCompile(`--swatch: (#[0-9a-f]{6})`).FindAllSubmatch(html, -1)
+	swatches := regexp.MustCompile(`\.gallery-scale span:nth-child\(\d\) \{ --swatch: (#[0-9a-f]{6}); \}`).FindAllSubmatch(styles, -1)
 	if len(swatches) != len(popcountPalette) {
 		t.Fatal("gallery legend is missing bit-count colours")
 	}

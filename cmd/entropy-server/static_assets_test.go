@@ -161,11 +161,11 @@ func TestCertificatePageOriginPolicy(t *testing.T) {
 		}
 	}
 
-	// The existing gallery intentionally frames other pages; its embedding
-	// policy must not change when the key-generation page is introduced.
+	// Other pages share the same framing policy but keep their own
+	// connections; the gallery no longer frames anything.
 	response := staticRequest(t, handler, http.MethodGet, "/api-gallery.html", nil)
-	if response.Header().Get("X-Frame-Options") != "" || response.Header().Get("Content-Security-Policy") != "" {
-		t.Fatal("certificate policy escaped to an unrelated page")
+	if response.Header().Get("X-Frame-Options") != "DENY" || !strings.Contains(response.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		t.Fatal("gallery page is missing the shared framing policy")
 	}
 }
 
@@ -375,7 +375,9 @@ func TestStaticAssetsFileServerCompatibility(t *testing.T) {
 	handler := makeStaticHandler(t, root)
 	fallback := http.FileServer(http.FS(root))
 
-	for _, target := range []string{"/", "/index.html", "/folder", "/folder/", "/folder/index.html", "/locales/", "/missing", "/theme.css/", "//theme.css", "/./theme.css"} {
+	// A directory without an index page is the one deliberate difference; see
+	// TestStaticAssetsNeverListDirectories.
+	for _, target := range []string{"/", "/index.html", "/folder", "/folder/", "/folder/index.html", "/missing", "/theme.css/", "//theme.css", "/./theme.css"} {
 		t.Run(target, func(t *testing.T) {
 			actual := staticRequest(t, handler, http.MethodGet, target, nil)
 
