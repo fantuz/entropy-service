@@ -94,6 +94,56 @@ enum SessionTests {
         server.shutdown()
         server.resetOptions()
         precondition(server.changedOptions == 0 && !client.active && !server.active)
-        print("Verified local recovery, observer isolation, client statistics, restart, shutdown and changed options")
+
+        // The server window shows figures from its own metrics; the client
+        // shows sample bytes only when asked, and drops them when it stops.
+        server.start()
+        try await wait("server activity") { server.ready && !server.activity.isEmpty }
+        precondition(server.activity.contains { $0.label == "Reseeds" })
+        precondition(server.activity.contains { $0.label == "HTTPS" && $0.value == "Off" })
+        client.start()
+        try await wait("client without a waterfall") { client.ready && client.history.count >= 2 }
+        precondition(client.rows.isEmpty && client.histogram.isEmpty)
+        try await wait("generation rate") { server.activityRate.contains { $0 > 0 } }
+        precondition(server.activity.contains { $0.label == "WebSocket clients" && $0.value.hasPrefix("1 of ") })
+        client.shutdown()
+        client.waterfall = true
+        client.start()
+        try await wait("waterfall rows") { client.rows.count >= 2 }
+        precondition(client.rows.allSatisfy { $0.count == 256 })
+        precondition(client.histogram.count == 256 && client.histogram.reduce(0, +) == client.rows.count * 256)
+        client.waterfall = false
+        precondition(client.waterfall == false && !client.rows.isEmpty, "the switch changes the next session only")
+        client.shutdown()
+        precondition(client.rows.isEmpty && client.histogram.isEmpty)
+        server.shutdown()
+        precondition(server.activity.isEmpty && server.activityRate.isEmpty)
+
+        // Guided HTTPS: the tool creates the identity, the window turns on a
+        // loopback HTTPS listener, and the server reports it.
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("identity-" + CommandLine.arguments[1])
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        await server.createIdentity(in: folder, hosts: "localhost,127.0.0.1", validity: "168h")
+        precondition(server.identityReady, server.identityNote ?? "no note")
+        let key = folder.appendingPathComponent("entropy-server-key.pem").path
+        let mode = try FileManager.default.attributesOfItem(atPath: key)[.posixPermissions] as? NSNumber
+        precondition(mode?.intValue == 0o600 && FileManager.default.fileExists(atPath: folder.appendingPathComponent("entropy-server-cert.pem").path))
+        precondition(server.changedOptions == 4 && entry(server, "https").base != "127.0.0.1:8443")
+        server.set("127.0.0.1:" + CommandLine.arguments[2], for: entry(server, "https"))
+        server.start()
+        try await wait("server with HTTPS") { server.ready && server.activity.contains { $0.label == "HTTPS" && $0.value == "On" } }
+        server.shutdown()
+        // The same names reuse the pair; other names are refused and nothing changes.
+        await server.createIdentity(in: folder, hosts: "localhost,127.0.0.1", validity: "168h")
+        precondition(server.identityReady)
+        await server.createIdentity(in: folder, hosts: "other.example.test", validity: "168h")
+        precondition(!server.identityReady && (server.identityNote ?? "").contains("does not cover"))
+        await server.createIdentity(in: folder, hosts: "localhost", validity: "forever")
+        precondition(!server.identityReady)
+        server.resetOptions()
+        try FileManager.default.removeItem(at: folder)
+        print("Verified local recovery, observer isolation, client statistics, restart, shutdown, changed options, "
+              + "server activity, the waterfall and guided HTTPS")
     }
 }

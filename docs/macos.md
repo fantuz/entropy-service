@@ -3,15 +3,15 @@
 Both utilities support Intel (`darwin_amd64`) and Apple Silicon
 (`darwin_arm64`) starting with **v2.6.0**. Native CI tests macOS 15 on both
 architectures. Before a release, the Apple Silicon Finder package also runs
-on macOS 26 and, from v2.17.0, natively on macOS 14. Choose a download or
-installation method below.
+on macOS 26. Choose a download or installation method below.
 
 | What you want | Installation |
 | --- | --- |
 | Both command-line utilities with no Homebrew dependency | Download the Darwin TAR.GZ for your CPU. [CLI installation](#cli-installation) |
-| Local monitoring without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac: v2.16.1 on macOS 15 or later, v2.17.0 on macOS 14 or later. |
-| Remote endpoints, TLS and every other command-line option on macOS 14 or later without Homebrew | Use [Options](#native-options) in the Finder apps, from v2.17.0. |
-| The waterfall display, the metrics dashboard or Finder apps on macOS 12–13 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
+| Local monitoring on macOS 15 or later without Homebrew | Install the [Finder apps](#finder-apps) from the DMG or ZIP for your Mac, starting with v2.16.1. |
+| Remote endpoints, TLS and every other command-line option on macOS 15 or later without Homebrew | Use [Options](#native-options) in the Finder apps, from v2.17.0. |
+| Server activity, the waterfall and guided HTTPS on macOS 15 or later without Homebrew | Built into the Finder apps from v2.17.0. [Details](#server-activity-waterfall-and-guided-https) |
+| Finder apps on macOS 12–14 | Install the Homebrew dependencies for [advanced GTK mode](#advanced-gtk-mode). |
 | Finder apps managed by Homebrew, with no GTK dependency | Install the project cask. [Homebrew cask](#homebrew-cask) |
 | CLI and GUI commands managed by Homebrew | Install the project formula. [Homebrew installation](#homebrew-installation) |
 
@@ -123,8 +123,8 @@ published. The v2.15.1 Finder download is ZIP only and uses a schema 3 receipt.
 
 [Verify the download](#verify-a-macos-release) before opening it. If you
 are upgrading, quit both apps before replacing your installed copies.
-On macOS 12–13, and on macOS 14 before v2.17.0, install the
-[GTK dependencies](#advanced-gtk-mode) before first launch.
+On macOS 12–14, install the [GTK dependencies](#advanced-gtk-mode)
+before first launch.
 
 ### Install from a disk image
 
@@ -140,7 +140,7 @@ On macOS 12–13, and on macOS 14 before v2.17.0, install the
 ### Native local monitor
 
 Starting with v2.16.1, the two Finder apps open native SwiftUI windows on
-macOS 15 and later; v2.17.0 extends this to macOS 14. They include the command-line tools and use system
+macOS 15 and later. They include the command-line tools and use system
 frameworks. You can leave Homebrew, Python, Go and GTK uninstalled.
 
 1. Open **Entropy Server**. Leave port 8080 selected or choose a free port. Click **Start server** (⌘R). The local server binds only to `127.0.0.1` and serves HTTP and WebSocket on the same port. It uses the macOS system source and stops generation if reseeding fails. Experimental Lab inputs are disabled.
@@ -175,8 +175,9 @@ app, including options added later. No Homebrew package is involved.
 
 A few options are listed but cannot be changed, each with its reason. The
 client always runs with `-headless -report=-`, because the window reads the
-statistics from the tool, and never with `-report-waterfall`, so no sample
-bytes reach the window. Terminal display options have no effect in a window.
+statistics from the tool. `-report-waterfall` is set only by **Show
+waterfall**, described below. Terminal display options have no effect in a
+window.
 `-output=-` is refused because standard output carries the statistics; choose
 a file instead.
 
@@ -185,23 +186,53 @@ address needs a fixed port. With `-http=:8080` or `0.0.0.0:8080` the server
 accepts network clients and the window still checks it through `127.0.0.1`.
 The service has no authentication: before you widen a listener, read the
 [network boundaries](security-boundaries.md#6-network-api-and-privacy-boundaries).
-For HTTPS, set `-enable-https`, `-https`, `-cert-file` and `-key-file` with
-absolute paths to an identity you created with
-`entropy-server generate-cert`; see [TLS certificates](tls-certificates.md).
+For HTTPS, use **Set Up HTTPS…** below, or set `-enable-https`, `-https`,
+`-cert-file` and `-key-file` with absolute paths to your own identity; see
+[TLS certificates](tls-certificates.md).
 
 The client window shows the same six readings and chart for a remote
 `-wsurl` or, with `-mode=pull`, a remote `-url`. **Open web interface** then
 opens that server's origin without the path, query or any credentials.
 
+### Server activity, waterfall and guided HTTPS
+
+From v2.17.0 the native windows also cover what used to need GTK mode.
+
+**Server activity.** While the server window monitors a server, it reads that
+server's `/metrics` from the same loopback listener and shows totals for
+generated bytes, reseeds, HTTP requests and WebSocket payloads, connected
+WebSocket clients, refused requests, whether HTTPS is on, and a chart of the
+generation rate. With a separate `-private-http` listener it reads the
+metrics there. A listener that does not offer metrics simply leaves the panel
+out. These are counts; the window shows no request or client detail.
+
+**Waterfall.** Turn on **Show waterfall** in the client window before you
+start. The client then includes the first 256 bytes of each sample in its
+report, and the window draws them as rows of grey shades with a histogram of
+byte values. The switch is off by default. The bytes go only from the bundled
+client to this window on your Mac, stay in memory, cover at most the newest
+96 samples and are dropped when the client stops. A picture of the bytes
+cannot establish source quality, and anyone who can see the window can see
+those bytes: leave it off when the stream is meant to stay secret.
+
+**Set Up HTTPS…** in the server options asks for a private folder, the names
+the certificate should cover and how long it is valid. The bundled tool then
+creates `entropy-server-cert.pem` and an owner-only `entropy-server-key.pem`
+there, and the window turns on HTTPS at `127.0.0.1:8443` unless you already
+chose an `-https` address. Existing files are never overwritten; a valid pair
+for the same names is reused. The certificate is self-signed, so browsers and
+clients must be told to trust it. Use a certificate from a certificate
+authority for anything public.
+
 ### Advanced GTK mode
 
-The waterfall display, the server metrics dashboard and the guided
-self-signed certificate setup are GTK features. For those, and for the
-Finder apps on macOS 12–13,
+The native windows cover every option, server activity, the waterfall and
+HTTPS setup on macOS 15 and later. GTK mode remains for the Finder apps on
+macOS 12–14 and for the terminal-style display options. For it,
 install [Homebrew](https://brew.sh/) and run `brew install gtk4 pygobject3`.
-The apps select GTK automatically on macOS 12–13, and on macOS 14 before
-v2.17.0. macOS 13 has no hosted test runner, so the native windows are not
-claimed there. Finder releases through
+The apps select GTK automatically on macOS 12–14. GitHub no longer offers
+hosted runners for macOS 13 or 14, so the native windows cannot be tested
+there and are not claimed. Finder releases through
 v2.15.1 use GTK on every supported Mac. To switch from the native monitor
 to GTK, quit the native windows first and run
 
@@ -272,8 +303,8 @@ done
 
 The Finder launcher targets macOS 12.0, the deployment target declared by
 the v2.9.5 CLI binaries on both architectures. Native CI runs on macOS 15
-(Intel and Apple Silicon). Release validation adds macOS 26 and, from
-v2.17.0, macOS 14 (both Apple Silicon). Installing GTK on
+(Intel and Apple Silicon). Release validation adds macOS 26
+(Apple Silicon). Installing GTK on
 older macOS versions also depends on Homebrew package availability.
 
 If Gatekeeper blocks a current release, keep it enabled. Recheck the version,
@@ -332,9 +363,8 @@ The formula and the cask share one name, so pass `--cask` for the apps and
 be installed together. The cask does not add `entropy-server` or
 `entropy-client` to your `PATH`; use the formula or the
 [TAR.GZ](#cli-installation) for that. The native windows need macOS 15 or
-later in v2.16.1 and macOS 14 or later from v2.17.0. On older systems, and
-for [advanced GTK mode](#advanced-gtk-mode), the apps still need
-`brew install gtk4 pygobject3`.
+later. On macOS 12–14, and for [advanced GTK mode](#advanced-gtk-mode), the
+apps still need `brew install gtk4 pygobject3`.
 
 Homebrew checks the disk image against the SHA-256 pinned in the cask. To
 confirm the installed apps yourself, use the commands in

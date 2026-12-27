@@ -10,9 +10,9 @@ import GTKAdapter
 enum EntropyLauncher {
     @MainActor static func main() {
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-psn_") }
-        // The native windows are exercised on macOS 14, 15 and 26. Older
-        // systems keep the GTK interface.
-        if #available(macOS 14, *) {
+        // The native windows are exercised on macOS 15 and 26, the versions
+        // with a hosted test runner. Older systems keep the GTK interface.
+        if #available(macOS 15, *) {
             if args.count == 1 && (args.first == "--help" || args.first == "-h") {
                 print("""
                 Open from Finder for the native local monitor. No Homebrew is required.

@@ -74,8 +74,7 @@ at v2.15.1 require Developer ID signing and notarization on **both** CPUs.
    the tagged source revision, original and final TAR.GZ digests, final ZIP
    digest, executable SHA-256 and code directory hashes, and notarization
    evidence. Separate native jobs test the final signed files. The Apple
-   Silicon Finder ZIP also runs on macOS 26 and, natively without Homebrew,
-   on macOS 14, the oldest system that selects the native windows.
+   Silicon Finder ZIP also runs on macOS 26.
 
 Publication verifies the signed archives and receipts against the staged
 inputs. The published checksum manifest covers the final TAR.GZ files,

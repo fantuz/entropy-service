@@ -41,9 +41,24 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
         }
         return (body, http.statusCode)
     }
+
+    // The metrics exposition of the same loopback server: plain text, 200 only.
+    static func text(_ url: URL, session: URLSession) async throws -> Data {
+        let (bytes, response) = try await session.bytes(from: url)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.url == url, http.mimeType == "text/plain",
+              http.statusCode == 200, http.expectedContentLength <= Int64(MetricsScrape.limit)
+        else { throw MonitorError.invalidResponse }
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < MetricsScrape.limit else { throw MonitorError.tooLarge }
+            body.append(byte)
+        }
+        return body
+    }
 }
 
-@available(macOS 14.0, *)
+@available(macOS 15.0, *)
 @MainActor
 final class Monitor: ObservableObject {
     let role: String
@@ -57,6 +72,17 @@ final class Monitor: ObservableObject {
     @Published private(set) var overrides: [String: String] = [:] {
         didSet { refresh() }
     }
+    // Client only: ask for the first 256 bytes of each sample and draw them.
+    @Published var waterfall = false {
+        didSet { refresh() }
+    }
+    @Published private(set) var rows: [[UInt8]] = []
+    @Published private(set) var histogram: [Int] = []
+    // Server only: figures and generation rate from the server's own metrics.
+    @Published private(set) var activity: [Metric] = []
+    @Published private(set) var activityRate: [Double] = []
+    @Published private(set) var identityNote: String? = nil
+    @Published private(set) var identityReady = false
     @Published private(set) var entries: [OptionEntry] = []
     @Published private(set) var catalogProblem: String? = nil
     @Published private(set) var problem: String? = nil
@@ -71,8 +97,11 @@ final class Monitor: ObservableObject {
     @Published private(set) var historyLabel: String
 
     private var settings: MonitorSettings? {
-        MonitorSettings(role: role, port: port, interval: refreshSeconds, overrides: overrides)
+        MonitorSettings(role: role, port: port, interval: refreshSeconds, overrides: overrides,
+                        waterfall: waterfall)
     }
+    private var fall = Waterfall()
+    private var generated: (time: TimeInterval, total: Double)?
     private let store: UserDefaults?
     private var options: [CLIOption] = []
     private var loadingOptions = false
@@ -103,6 +132,7 @@ final class Monitor: ObservableObject {
                 port = savedPort
                 refreshSeconds = savedInterval
                 overrides = saved
+                waterfall = role == "client" && store.bool(forKey: "waterfall")
             }
         }
         refresh(saving: false)
@@ -117,6 +147,7 @@ final class Monitor: ObservableObject {
         store.set(port, forKey: "port")
         store.set(refreshSeconds, forKey: "interval")
         store.set(overrides.filter { OptionCatalog.mayPersist($0.key, $0.value) }, forKey: "options")
+        store.set(waterfall, forKey: "waterfall")
     }
 
     // MARK: Options
@@ -187,6 +218,49 @@ final class Monitor: ObservableObject {
         refresh(saving: false)
     }
 
+    // Create a self-signed identity with the bundled tool and turn on HTTPS
+    // for this Mac only. The tool never overwrites a file; an existing valid
+    // pair for the same names is reused.
+    func createIdentity(in folder: URL, hosts: String, validity: String) async {
+        identityReady = false
+        guard role == "server", !active, let helper = helperURL() else {
+            identityNote = "Stop the server before setting up HTTPS."
+            return
+        }
+        let certificate = folder.appendingPathComponent("entropy-server-cert.pem").path
+        let key = folder.appendingPathComponent("entropy-server-key.pem").path
+        let names = hosts.trimmingCharacters(in: .whitespaces)
+        guard ["168h", "720h", "8760h"].contains(validity), !names.isEmpty,
+              OptionCatalog.acceptable("cert-file", certificate, role: role),
+              OptionCatalog.acceptable("key-file", key, role: role),
+              OptionCatalog.acceptable("trusted-hosts", names, role: role), names.utf8.count <= 1024 else {
+            identityNote = "Use a folder with a plain path and a list of names such as localhost,127.0.0.1."
+            return
+        }
+        identityNote = "Creating the certificate…"
+        let answer = await HelperAnswer.query(helper, [
+            "generate-cert", "-if-missing", "-cert-file=" + certificate, "-key-file=" + key,
+            "-hosts=" + names, "-valid-for=" + validity
+        ])
+        guard let answer, answer.code == 0, !active else {
+            identityNote = answer?.reason ?? "The bundled tool could not create the certificate."
+            return
+        }
+        var next = overrides
+        next["enable-https"] = "true"
+        next["cert-file"] = certificate
+        next["key-file"] = key
+        if next["https"] == nil { next["https"] = "127.0.0.1:8443" }
+        overrides = next
+        identityReady = true
+        identityNote = "HTTPS is set up for \(names). Clients must be told to trust this certificate."
+    }
+
+    func forgetIdentityNote() {
+        identityNote = nil
+        identityReady = false
+    }
+
     private func helperURL() -> URL? {
         let app = Bundle.main.bundleURL.resolvingSymlinksInPath()
         let helper = app.appendingPathComponent("Contents/Helpers/entropy-\(role)")
@@ -199,7 +273,7 @@ final class Monitor: ObservableObject {
 
     func connect() {
         guard role == "server", let options = begin(), let base = options.healthURL else { return }
-        poll(base, interval: options.interval)
+        poll(base, metrics: options.metricsURL, interval: options.interval)
     }
 
     func start() {
@@ -257,7 +331,7 @@ final class Monitor: ObservableObject {
         if let reports {
             readReports(reports.fileHandleForReading, from: process, settings: options)
         } else if let base = options.healthURL {
-            poll(base, interval: options.interval)
+            poll(base, metrics: options.metricsURL, interval: options.interval)
         }
     }
 
@@ -274,7 +348,7 @@ final class Monitor: ObservableObject {
         return settings
     }
 
-    private func poll(_ base: URL, interval: Int) {
+    private func poll(_ base: URL, metrics: URL?, interval: Int) {
         let connection = LocalOnly.makeSession()
         session = connection
         worker = Task { [weak self] in
@@ -286,6 +360,14 @@ final class Monitor: ObservableObject {
                     guard !Task.isCancelled else { return }
                     let reading = try Reading.health(live: live, liveCode: liveCode, response: body, code: code)
                     self?.show(reading)
+                    // Metrics are an extra. A listener that does not offer
+                    // them leaves the activity panel empty, nothing more.
+                    var scrape: MetricsScrape? = nil
+                    if let metrics, let text = try? await LocalOnly.text(metrics, session: connection) {
+                        scrape = try? MetricsScrape.parse(text)
+                    }
+                    guard !Task.isCancelled else { return }
+                    self?.showActivity(scrape)
                 } catch {
                     guard !Task.isCancelled else { return }
                     self?.clear("Unavailable", "No valid health response. Check the local server and port. Retrying.")
@@ -299,11 +381,12 @@ final class Monitor: ObservableObject {
         let interval = settings.watchSeconds
         let frame = settings.frame
         let custom = settings.custom
+        let waterfall = settings.waterfall
         // Parse bounded lines off the UI thread. Await each update rather than
         // accumulating a queue of reports when the window is busy.
         worker = Task.detached { [weak self] in
             defer { try? handle.close() }
-            var reader = ReportReader(frameBytes: frame, custom: custom)
+            var reader = ReportReader(frameBytes: frame, custom: custom, waterfall: waterfall)
             do {
                 for try await byte in handle.bytes {
                     guard !Task.isCancelled else { return }
@@ -340,6 +423,27 @@ final class Monitor: ObservableObject {
         detail = reading.detail
         metrics = reading.metrics
         history = Array(history.suffix(59)) + [reading.point]
+        if let row = reading.row {
+            fall.append(row)
+            rows = fall.lines
+            histogram = fall.histogram
+        }
+    }
+
+    private func showActivity(_ scrape: MetricsScrape?) {
+        guard let scrape else {
+            activity = []
+            activityRate = []
+            generated = nil
+            return
+        }
+        activity = scrape.tiles()
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let total = scrape.values["rng_bytes_generated_total"] else { return }
+        if let last = generated, now > last.time, total >= last.total {
+            activityRate = Array(activityRate.suffix(59)) + [(total - last.total) / (now - last.time)]
+        }
+        generated = (now, total)
     }
 
     private func clear(_ label: String, _ message: String) {
@@ -348,6 +452,13 @@ final class Monitor: ObservableObject {
         detail = message
         metrics = []
         history = []
+        // Sample bytes and server figures never outlive the readings.
+        fall = Waterfall()
+        rows = []
+        histogram = []
+        activity = []
+        activityRate = []
+        generated = nil
     }
 
     private func cancelMonitoring() {
