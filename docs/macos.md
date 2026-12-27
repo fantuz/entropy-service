@@ -69,8 +69,9 @@ for tool in ./entropy-server ./entropy-client; do
 done
 ```
 
-Check for a `Developer ID Application` authority and a timestamp on both
-tools. Each standalone CLI also serves as its Finder app's helper. Compare
+Check for a `Developer ID Application` authority, `TeamIdentifier=Z5RR42UDV5`
+and a timestamp on both tools. A different team identifier means the file was
+not signed by this project; see [Apple signing and notarization](apple-signing.md#evidence-that-is-kept). Each standalone CLI also serves as its Finder app's helper. Compare
 the SHA-256 of each tool with the matching `helper` entry under
 `executables.server` or `executables.client` in the receipt.
 If a checksum or signature fails, stop and obtain a fresh copy from the

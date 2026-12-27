@@ -32,6 +32,7 @@ Browse [all curated release notes](releases/) for versions outside the selection
 | [GUI validation and load observations](desktop-gui-validation.md) | Large-frame investigation, failure diagnostics, native settings checks and remaining manual coverage. |
 | [Windows Service](windows-service.md) | Native SCM installation, account/state policy, certificates, stop/restart, logs and upgrades. |
 | [macOS CLI and GUI](macos.md) | Choose a DMG, Finder ZIP or command-line archive, verify the download and start the native monitor or GTK interface. |
+| [Apple signing and notarization](apple-signing.md) | The signing identity, the secrets and their encoding, release order, expiry and rotation, and the December 2026 review. |
 | [v2.6.0 release notes](releases/v2.6.0.md) | Linux/Windows/macOS downloads, Homebrew GUI and offline OCI distribution. |
 | [v2.5.0 release notes](releases/v2.5.0.md) | Experimental direct CPU output, resilient GHCR publication and parallel CI. |
 | [v2.4.1 release notes](releases/v2.4.1.md) | Tested Windows GUI installer, matching runtime sources and release checksums. |

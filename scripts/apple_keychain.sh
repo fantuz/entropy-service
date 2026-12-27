@@ -3,6 +3,8 @@
 set +x
 set -euo pipefail
 umask 077
+# shellcheck source=scripts/apple_signing_lib.sh
+. "$(dirname "$0")/apple_signing_lib.sh"
 version=$(cat VERSION)
 [[ $(uname -s) == Darwin && ${GITHUB_ACTIONS:-} == true &&
    ${GITHUB_REPOSITORY:-} == fantuz/entropy-service && ${GITHUB_EVENT_NAME:-} == push &&
@@ -19,15 +21,18 @@ version=$(cat VERSION)
 private=$(mktemp -d "$RUNNER_TEMP/entropy-signing.XXXXXXXX")
 export APPLE_KEYCHAIN="$private/entropy.keychain-db"
 cleanup() {
+    # Give the user's keychain search list back before the keychain goes.
+    keychain_search_list_restore "$private/search-list" >/dev/null 2>&1 || true
     security delete-keychain "$APPLE_KEYCHAIN" >/dev/null 2>&1 || true
-    rm -f "$private/identity.p12" "$private/issuer.cer" "$private/notary.p8"
+    rm -f "$private/identity.p12" "$private/issuer.cer" "$private/notary.p8" "$private/search-list"
     rmdir "$private" || true
 }
 trap cleanup EXIT
-# Drop exported private values before invoking tools that don't need them.
-printf '%s' "$APPLE_CERTIFICATE_P12" | base64 -D > "$private/identity.p12"
+# Check both encodings before a keychain exists or any host is contacted,
+# then drop exported private values before invoking tools that don't need them.
+decode_p12 "$APPLE_CERTIFICATE_P12" "$private/identity.p12"
 p12_password=$APPLE_CERTIFICATE_PASSWORD
-printf '%s' "$APPLE_API_KEY_P8" | base64 -D > "$private/notary.p8"
+decode_p8 "$APPLE_API_KEY_P8" "$private/notary.p8"
 unset APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY_P8
 
 # Pin the public G2 intermediate. Never alter system trust settings.
@@ -44,7 +49,9 @@ unset p12_password
 rm -f "$private/identity.p12"
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$APPLE_KEYCHAIN" >/dev/null
 unset password
-security list-keychains -d user -s "$APPLE_KEYCHAIN"
+# codesign finds the pinned intermediate through the search list. Add the
+# temporary keychain in front of the existing entries; cleanup restores them.
+keychain_search_list_prepend "$APPLE_KEYCHAIN" "$private/search-list"
 security find-identity -v -p codesigning "$APPLE_KEYCHAIN" |
     awk -v id="$APPLE_SIGN_ID" 'toupper($2) == toupper(id) && /"Developer ID Application: / { found=1 }
         END { exit !found }' || {

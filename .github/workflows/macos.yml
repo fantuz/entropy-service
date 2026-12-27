@@ -102,6 +102,11 @@ jobs:
         run: |
           python3 scripts/test_macos.py --prepare macos-downloads --source-sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/Entropy portable binaries" ${{ inputs.notarized && '--notarized macos-apps' || '' }}
+      # No identity or Apple service is involved: stand-in tools for the whole
+      # step, then the real macOS base64, od, awk and security for its helpers.
+      - name: Test the release keychain step and its helpers on this Mac
+        if: inputs.full
+        run: python3 -m unittest discover -s scripts -p 'test_apple_keychain.py' -v
       - name: Verify native monitor and helper lifecycle without Homebrew
         if: inputs.full
         run: |
