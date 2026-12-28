@@ -61,7 +61,7 @@ class SigningTests(unittest.TestCase):
         self.submissions += 1
         return json.dumps({"status": self.status, "id": SUBMISSION})
 
-    def native(self, tool, *args, stdin=None):
+    def native(self, tool, *args, stdin=None, seconds=90):
         # Reject any invocation of a packaged helper, launcher or interpreter.
         self.assertTrue(str(tool).startswith("/usr/bin/"), tool)
         if tool == "/usr/bin/git":

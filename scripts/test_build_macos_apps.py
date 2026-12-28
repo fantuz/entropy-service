@@ -13,7 +13,7 @@ from test_macos_finder import app_process, check_launcher_help, check_native_con
 
 from build_macos_apps import (
     archive_version, build_launcher, bundle_info, check_deployment, check_system_libraries,
-    extract_inputs, LAUNCHER_HELP, NOTICES, signature_cdhash,
+    extract_inputs, LAUNCHER_HELP, native, NOTICES, signature_cdhash,
 )
 
 # Shipped in the Darwin archive for other uses; never copied into the apps.
@@ -170,6 +170,18 @@ class AppPackageTests(unittest.TestCase):
             self.assertEqual(inputs[-1], Path("App Folder/launcher"))
         with self.assertRaises(ValueError):
             build_launcher("unexpected", Path("app"))
+
+    def test_the_optimized_compile_gets_minutes_and_short_commands_keep_their_limit(self):
+        # An Intel runner needed more than 90 seconds for the optimized build of
+        # the whole app once; a quick tool that hangs must still stop early.
+        done = subprocess.CompletedProcess((), 0, stdout="")
+        with patch("build_macos_apps.subprocess.run", return_value=done) as run:
+            build_launcher("x86_64", Path("App Folder/launcher"))
+            native("/usr/bin/lipo", "-archs", "launcher")
+        compile_call, short_call = run.call_args_list
+        self.assertEqual(compile_call.args[0][1], "swiftc")
+        self.assertEqual(compile_call.kwargs["timeout"], 600)
+        self.assertEqual(short_call.kwargs["timeout"], 90)
 
     def test_deployment_rejects_drift_and_allows_older_cli(self):
         check_deployment("15.0.0", "15", "12.0")
