@@ -61,9 +61,14 @@ def extract_inputs(archive, folder):
         raise ValueError("missing portable package inputs: " + ", ".join(sorted(missing)))
 
 
-def native(*args, stdin=None):
+# The optimized build of the whole app took more than 90 seconds on a hosted
+# Intel Mac. Every other command here is short and keeps the short limit.
+COMPILE_SECONDS = 600
+
+
+def native(*args, stdin=None, seconds=90):
     return subprocess.run(args, input=stdin, text=True, stdout=subprocess.PIPE,
-                          check=True, timeout=90).stdout.strip()
+                          check=True, timeout=seconds).stdout.strip()
 
 
 def deployment_target(binary):
@@ -203,7 +208,7 @@ def build_launcher(cpu, launcher):
         raise ValueError("unexpected macOS target")
     native("/usr/bin/xcrun", "swiftc", "-swift-version", "5", "-parse-as-library",
            "-target", f"{cpu}-apple-macosx{FINDER_MINIMUM}", "-O",
-           *sorted(SWIFT_UI.glob("*.swift")), "-o", launcher)
+           *sorted(SWIFT_UI.glob("*.swift")), "-o", launcher, seconds=COMPILE_SECONDS)
 
 
 def build(archive, arch, version, source_sha, output, *, stage_only=False):
