@@ -207,8 +207,8 @@ server activity and a waterfall; see
 From v2.18.0 the Finder apps are native only and need macOS 15 or later.
 [GTK mode](macos.md#gtk-mode-through-v2170), the interface described on this
 page, is part of the Finder apps through v2.17.0, where it requires Homebrew
-dependencies and is the default on macOS 12–14. The
-[Homebrew formula](macos.md#homebrew-installation) also provides
+dependencies and is the default on macOS 12–14. Through v2.17.0 the
+[Homebrew formula](macos.md#homebrew-installation) also provided
 `entropy-server-gui` and `entropy-client-gui` for Terminal users.
 
 ## Portable archives

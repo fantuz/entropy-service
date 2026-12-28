@@ -139,30 +139,12 @@ def formula_for_release(current, tag, release, manifest):
     return updated
 
 
-def write_native_preview(directory):
-    """Lay out a tap with the native recipes and the pins of the current files."""
-    for path, convert in ((FORMULA, native_formula), (CASK, native_cask)):
-        target = directory / path.parent.name / path.name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(convert(path.read_text()))
-    print(f"Wrote the native formula and cask with today's pins to {directory}")
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", nargs="?", help="published stable release, e.g. v2.9.5")
+    parser.add_argument("tag", help="published stable release, e.g. v2.9.5")
     parser.add_argument("--write", action="store_true", help="update the formula and the cask")
-    parser.add_argument("--native-preview", type=Path, metavar="DIRECTORY",
-                        help="write the recipes that the first release after v%s will get, keeping "
-                             "today's pins, so a Mac can install them before that release exists"
-                             % ".".join(map(str, LAST_GTK)))
     args = parser.parse_args()
-    if args.native_preview:
-        if args.tag or args.write:
-            parser.error("--native-preview takes no tag and writes only to its directory")
-        write_native_preview(args.native_preview)
-        return
-    if not args.tag or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
         parser.error("expected a stable tag such as v2.9.5")
 
     with urlopen(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{args.tag}", timeout=30) as response:

@@ -257,8 +257,8 @@ local run. [Desktop HTTPS setup](docs/desktop-gui.md#set-up-local-https)
 Linux DEB and RPM packages from v2.9.3 provide `entropy-server-gui` and
 `entropy-client-gui`. See the [Linux GUI setup](docs/desktop-gui.md#linux-setup)
 for dependencies and the source launcher for older releases. Portable archives
-use the host's GTK runtime for this interface. On macOS, choose the [Homebrew commands](docs/macos.md#homebrew-installation)
-for GTK or the [Finder apps](docs/macos.md#finder-apps) for the native local monitor.
+use the host's GTK runtime for this interface. On macOS, use the [Finder apps](docs/macos.md#finder-apps)
+for the native windows; the [Homebrew formula](docs/macos.md#homebrew-installation) installs the command-line tools.
 The [Windows GUI installer](docs/windows-gui-installer.md) bundles its private runtime.
 Repository installer builds also offer an explicit, default-off Windows server
 service through administrative all-users setup; desktop-only setup remains per-user.
@@ -731,5 +731,5 @@ serving-root view.
 
 [MIT](LICENSE) · Copyright © 2026 Massimiliano Fantuzzi HB9GUS.
 
-Native macOS CLI and Homebrew GUI support for Intel and Apple Silicon is
-available from v2.6.0; see the [macOS guide](docs/macos.md).
+Native macOS CLI support for Intel and Apple Silicon is available from
+v2.6.0, and the native Finder apps from v2.16.1; see the [macOS guide](docs/macos.md).

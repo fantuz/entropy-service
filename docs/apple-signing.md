@@ -117,8 +117,8 @@ build input and of every final file, the code directory hash and SHA-256 of
 each executable, both Apple submission IDs and their `Accepted` status. It
 holds no key, password, secret value or keychain.
 
-The receipt does not record who signed. For v2.17.0 the published files
-themselves show, on both architectures:
+The receipt does not record who signed. For v2.17.0 and v2.18.0 the published
+files themselves show, on both architectures:
 
 | | |
 | --- | --- |
@@ -204,6 +204,20 @@ its receipt. That inspection cannot evaluate Gatekeeper; the release jobs did.
 `test_apple_keychain.py` runs the real step against stand-in tools, so it
 needs no identity and contacts nobody. On the hosted Macs it also runs the
 encoding and search-list helpers against the real macOS tools.
+
+### First release with the changed step: v2.18.0
+
+v2.18.0, published on 28 December 2026, was the first release signed with the
+encoding checks and the restored search list. Both signing jobs passed them
+with the stored secrets unchanged, and Apple accepted all four submissions.
+The published files show the same team and certificate as v2.17.0.
+
+Two things about approvals showed up. Re-running a job that never reached a
+runner costs no Apple submission, but when that job is a signing job the
+`apple-signing` environment asks for approval again. And a release page made
+by hand as a pre-release before the files exist is filled in and published by
+the release job, but GitHub does not move **Latest** to it; set that on the
+release page afterwards.
 
 ### Still open
 
