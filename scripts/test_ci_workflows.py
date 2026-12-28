@@ -348,73 +348,35 @@ class WorkflowContracts(unittest.TestCase):
         download = next(s["with"] for s in publishing if s.get("with", {}).get("path") == "bin/macos-gui")
         self.assertEqual("${{ steps.macos-artifacts.outputs.ids }}", download["artifact-ids"])
 
-    def test_macos_intel_gui_uses_an_immutable_bottled_runtime(self):
+    def test_macos_jobs_set_up_no_gtk_runtime(self):
+        text = (ROOT / ".github/workflows/macos.yml").read_text(encoding="utf-8")
+        for retired in ("gtk4", "pygobject3", "INTEL_HOMEBREW_CORE_SHA", "GSK_RENDERER", "GDK_BACKEND",
+                        "entropy-gui-macos", "test_macos_gui", "force-bottle", "homebrew-core"):
+            self.assertNotIn(retired, text)
         job = workflow("macos")["jobs"]["macos"]
         matrix = {entry["arch"]: entry for entry in job["strategy"]["matrix"]["include"]}
         self.assertEqual("45", matrix["amd64"]["timeout_minutes"])
         self.assertEqual("35", matrix["arm64"]["timeout_minutes"])
         self.assertEqual("1", job["env"]["HOMEBREW_NO_AUTO_UPDATE"])
-        self.assertEqual("4851c1f19466880a685aafb3241e4b20328a0c72",
-                         job["env"]["INTEL_HOMEBREW_CORE_SHA"])
+        self.assertFalse([step for step in job["steps"] if step.get("id") in ("intel-bottles", "bindings")])
 
-        pin = next(step for step in job["steps"] if step.get("id") == "intel-bottles")
-        self.assertNotIn("continue-on-error", pin)
-        self.assertIn("matrix.arch == 'amd64'", pin["if"])
-        self.assertIn("steps.archives.outcome == 'success'", pin["if"])
-        for required in (
-            "HOMEBREW_NO_INSTALL_FROM_API=1",
-            "for attempt in 1 2 3",
-            "delay=$((attempt * 5))",
-            'if [[ "$attempt" == 3 ]]',
-            "return 1",
-            "core=$(brew --repository homebrew/core)",
-            'if [[ ! -d "$core/.git" ]]',
-            'git init --quiet "$core"',
-            'git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git',
-            'retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"',
-            "checkout --detach",
-            "rev-parse HEAD",
-        ):
-            self.assertIn(required, pin["run"])
-        self.assertNotIn("brew tap --force", pin["run"])
-        self.assertNotIn("git clone", pin["run"])
-        self.assertLess(pin["run"].index("retry_network git"),
-                        pin["run"].index("checkout --detach"))
-
-        bindings = next(step for step in job["steps"] if step.get("id") == "bindings")
-        self.assertIn("steps.intel-bottles.outcome == 'success'", bindings["if"])
-        for required in (
-            "4.22.4",
-            "3.56.3",
-            "feac21bdf3f9625e7ee42e7e2398ad4c07a37c0b3d976aab6365ad4c0d5aaf17",
-            "fe7694cb7e11b373bd8f20f7268a9123a87f46b2534b2a1693aa63fbefd65008",
-            "--force-bottle",
-            "poured_from_bottle",
-            "--formula gtk4 pygobject3",
-        ):
-            self.assertIn(required, bindings["run"])
-        self.assertNotIn("--installed", bindings["run"])
-
-        formula = next(step for step in job["steps"]
-                       if step.get("name") == "Install and exercise the pinned Homebrew formula on Intel")
-        self.assertIn("steps.bindings.outcome == 'success'", formula["if"])
-        # GTK is installed only for the pinned formula of v2.17.0. No step
-        # runs the GTK interface from this checkout or from its archives.
-        for step in job["steps"]:
-            self.assertNotIn("entropy-gui-macos", step.get("run", ""), step.get("name"))
-            self.assertNotIn("test_macos_gui", step.get("run", ""), step.get("name"))
-
-        # The native Finder apps are built, opened and sealed before Homebrew
-        # installs GTK, and they do not wait for it.
+        # Homebrew is used for one thing: installing this tap's own formula and
+        # cask on Intel. Nothing else in the job waits for it.
         names = [step.get("name") for step in job["steps"]]
+        formula = job["steps"][names.index("Install and exercise the pinned Homebrew formula on Intel")]
+        self.assertEqual("bash scripts/test_macos_formula.sh", formula["run"])
+        self.assertNotIn("bindings", formula["if"])
+        self.assertIn("matrix.arch == 'amd64'", formula["if"])
+        brew = [step.get("name") for step in job["steps"] if "brew " in step.get("run", "")]
+        self.assertEqual([], brew)
+
+        # The native Finder apps are built, opened and sealed before that step.
         finder = job["steps"][names.index("Build and test the relocated Finder apps without Homebrew")]
-        self.assertNotIn("bindings", finder["if"])
         self.assertNotIn("brew", finder["run"])
         self.assertIn("steps.archives.outcome == 'success'", finder["if"])
         self.assertLess(names.index("Verify native monitor and helper lifecycle without Homebrew"),
                         names.index(finder["name"]))
-        self.assertLess(names.index(finder["name"]), names.index("Pin the Intel Homebrew bottle graph"))
-        self.assertLess(names.index(finder["name"]), names.index("Install Homebrew GTK bindings"))
+        self.assertLess(names.index(finder["name"]), names.index(formula["name"]))
 
     def test_windows_installer_qualifications_share_one_verified_executable(self):
         jobs = workflow("windows-gui-installer")["jobs"]

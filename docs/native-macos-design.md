@@ -30,7 +30,7 @@ itself (`-headless`, `-report`, `-report-waterfall`, `-describe-json`), the
 | Installing the apps with `brew install --cask` | Only Homebrew itself, no GTK |
 | Finder apps on macOS 12–14 | v2.17.0 and earlier only: `gtk4`, `pygobject3`. From v2.18.0 the apps need macOS 15 and do not open there. |
 | Server activity, waterfall, guided HTTPS on macOS 15 or later (v2.17.0) | No |
-| The formula's Terminal launchers | `gtk4`, `pygobject3` |
+| The formula | No, from v2.18.0: it installs the two command-line tools only. Through v2.17.0 its Terminal launchers needed `gtk4` and `pygobject3`. |
 
 ## Roadmap: Homebrew removal follows the native release
 
@@ -65,19 +65,22 @@ release. It met its gate on 27 December 2026:
   image, and checked the installed apps' signatures and tickets (#227). The
   published Apple Silicon files were checked before publication only.
 
-Stage 4 is under way, in the order the rules below give:
+Stage 4 shipped in v2.18.0, in the order the rules below give:
 
 | Step | State |
 | --- | --- |
-| 1. The fallback and `--gtk` | Done on `main`: the apps are Swift only, hold no Python or GTK file, refuse `--gtk` and declare macOS 15. |
-| 2. The formula and cask | Prepared on `main`, effective with the next release: the tap is live for users and still points at v2.17.0, so its recipes keep GTK until then. `update_homebrew_formula.py` writes the GTK-free formula and the macOS 15 cask the first time it pins a release after v2.17.0, and CI installs that formula in a preview tap on a Mac today. |
-| 3. CI and the Darwin archive | Half done on `main`: Darwin archives hold no GTK file, the Mac GTK launcher and its tests are gone from the source tree, and CI no longer runs the GTK interface on a Mac. CI still installs GTK for one purpose, the pinned v2.17.0 formula; that setup and the Intel bottle pin go when the tap moves to the next release. |
-| 4. The guide | Open. |
+| 1. The fallback and `--gtk` | Done in v2.18.0: the apps are Swift only, hold no Python or GTK file, refuse `--gtk` and declare macOS 15. |
+| 2. The formula and cask | Done when the tap moved to v2.18.0: the formula installs the two command-line tools with no dependency, and the cask requires macOS 15. |
+| 3. CI and the Darwin archive | Done: Darwin archives hold no GTK file, the Mac GTK launcher and its tests are gone, and the Mac jobs set up no GTK runtime and no Intel bottle pin. |
+| 4. The guide | Done: the Mac guide describes the native apps and the command-line formula. Its GTK sections are marked as applying through v2.17.0 and kept for users of those releases. |
+
+Homebrew is now only an optional installer on the Mac: the cask for the apps
+and the formula for the command-line tools.
 
 VoiceOver and keyboard focus in the native windows have still not been
 exercised by any test or recorded manual pass. The project owner chose to
-start stage 4 without it. It stays open as a check to make on a Mac before
-the next version is tagged, because GTK is no longer there to fall back on.
+publish v2.18.0 without it, on 28 December 2026. It remains open as a check
+to make on a Mac.
 
 Rules for the last stage:
 

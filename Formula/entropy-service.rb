@@ -1,49 +1,31 @@
 class EntropyService < Formula
   desc "Self-hosted random data server and analysis client"
   homepage "https://github.com/fantuz/entropy-service"
-  version "2.17.0"
+  version "2.18.0"
   license "MIT"
 
-  depends_on "gtk4"
   depends_on :macos
-  depends_on "pygobject3"
 
   on_arm do
-    url "https://github.com/fantuz/entropy-service/releases/download/v2.17.0/entropy-service_2.17.0_darwin_arm64.tar.gz"
-    sha256 "4bacbd8349894bf213e179db876ff89b83d8e4f13258afdb45a22f2da93f3374"
+    url "https://github.com/fantuz/entropy-service/releases/download/v2.18.0/entropy-service_2.18.0_darwin_arm64.tar.gz"
+    sha256 "b9112bb250e208bbcebb162da8652a299b80ae24b788d227aafe3243360602c1"
   end
 
   on_intel do
-    url "https://github.com/fantuz/entropy-service/releases/download/v2.17.0/entropy-service_2.17.0_darwin_amd64.tar.gz"
-    sha256 "ece9c641ee1c7a5eeb0bf6e4b5fdd53959224d982248dc6e5729b0352a11b648"
+    url "https://github.com/fantuz/entropy-service/releases/download/v2.18.0/entropy-service_2.18.0_darwin_amd64.tar.gz"
+    sha256 "88987af429beee4cf389ffdd4eb2c90f0906e8eafa1fa9fc9ac351b02f0024f3"
   end
 
   def install
-    libexec.install "entropy-gui", "entropy-gui-macos", "entropy_gui"
-    %w[server client].each do |role|
-      utility = "entropy-#{role}"
-      libexec.install utility
-      bin.install_symlink libexec/utility
-      (bin/"#{utility}-gui").write <<~SH
-        #!/bin/sh
-        export PYTHONDONTWRITEBYTECODE=1
-        export PATH="#{HOMEBREW_PREFIX}/bin:$PATH"
-        exec "#{opt_libexec}/entropy-gui-macos" --view #{role} "$@"
-      SH
-      (bin/"#{utility}-gui").chmod 0755
-    end
-    doc.install "docs/macos.md", "docs/desktop-gui.md", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt"
+    bin.install "entropy-server", "entropy-client"
+    doc.install "docs/macos.md", "WORDLIST_NOTICES.txt", "QUANTIS_NOTICES.txt"
   end
 
   test do
-    # Importing GTK can initialize the macOS display. CI exercises the
-    # installed GUI from a desktop session after this sandboxed CLI test.
-    assert_predicate libexec/"entropy-gui-macos", :executable?
-    assert_predicate libexec/"entropy_gui/app.py", :file?
     %w[server client].each do |role|
       utility = bin/"entropy-#{role}"
       assert_equal role, JSON.parse(shell_output("#{utility} -describe-json")).fetch("role")
-      assert_predicate bin/"entropy-#{role}-gui", :executable?
+      refute_path_exists bin/"entropy-#{role}-gui"
     end
   end
 end

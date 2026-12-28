@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from update_homebrew_formula import (ARCHES, CASK, FORMULA, cask_for_release, formula_for_release,
-                                     native_cask, native_formula, write_native_preview)
+                                     native_cask, native_formula)
 
 # The tap as it was for v2.17.0, the last release with GTK on the Mac. Later
 # pins must produce the same native recipe whichever state the files are in.
@@ -176,18 +176,6 @@ class FormulaPinsTests(unittest.TestCase):
                 native_formula(broken)
         with self.assertRaisesRegex(ValueError, "unexpected cask layout"):
             native_cask(GTK_CASK.replace(":monterey", ":ventura"))
-
-    def test_native_preview_keeps_the_pins_and_touches_only_its_directory(self):
-        before = FORMULA.read_text(), CASK.read_text()
-        write_native_preview(self.directory / "tap")
-        self.assertEqual(before, (FORMULA.read_text(), CASK.read_text()))
-        formula = (self.directory / "tap/Formula/entropy-service.rb").read_text()
-        cask = (self.directory / "tap/Casks/entropy-service.rb").read_text()
-        self.assertEqual(formula, native_formula(before[0]))
-        self.assertEqual(cask, native_cask(before[1]))
-        for text, original in ((formula, before[0]), (cask, before[1])):
-            self.assertEqual(re.findall(r'"[0-9a-f]{64}"', text), re.findall(r'"[0-9a-f]{64}"', original))
-            self.assertEqual(re.findall(r'^  version .*$', text, re.M), re.findall(r'^  version .*$', original, re.M))
 
     def test_tap_files_match_one_of_the_two_known_recipes(self):
         formula, cask = FORMULA.read_text(), CASK.read_text()

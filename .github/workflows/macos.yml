@@ -1,4 +1,4 @@
-name: Native macOS CLI and Homebrew GUI
+name: Native macOS CLI and Finder apps
 on:
   workflow_call:
     inputs:
@@ -30,8 +30,6 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
   TMPDIR: /tmp
-  GSK_RENDERER: cairo
-  GDK_BACKEND: macos
 jobs:
   macos:
     name: macOS (${{ matrix.arch }})
@@ -46,8 +44,6 @@ jobs:
         include:
           - runner: macos-15-intel
             arch: amd64
-            # Freeze the last verified Intel bottle graph. Current Homebrew
-            # no longer publishes Intel bottles for these GUI dependencies.
             timeout_minutes: 45
           - runner: macos-15
             arch: arm64
@@ -55,7 +51,6 @@ jobs:
     env:
       MACOS_ARCH: ${{ matrix.arch }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
-      INTEL_HOMEBREW_CORE_SHA: 4851c1f19466880a685aafb3241e4b20328a0c72
     steps:
       - name: Checkout matching source
         id: checkout
@@ -127,65 +122,10 @@ jobs:
             ${{ inputs.notarized && '--require-notarized' || '' }}
           python3 scripts/test_macos_finder.py --packages macos-apps --os-major 15 --arch "$MACOS_ARCH" \
             --source-sha "$GITHUB_SHA" ${{ inputs.notarized && '--require-notarized' || '' }}
-      - name: Pin the Intel Homebrew bottle graph
-        id: intel-bottles
-        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && matrix.arch == 'amd64'
-        shell: bash
-        env:
-          CORE_SHA: ${{ env.INTEL_HOMEBREW_CORE_SHA }}
-        run: |
-          set -euo pipefail
-          retry_network() {
-            local attempt delay
-            for attempt in 1 2 3; do
-              if "$@"; then
-                return 0
-              fi
-              if [[ "$attempt" == 3 ]]; then
-                return 1
-              fi
-              delay=$((attempt * 5))
-              printf 'Network operation failed; retry %d/3 in %ds\n' "$((attempt + 1))" "$delay" >&2
-              sleep "$delay"
-            done
-          }
-          export HOMEBREW_NO_INSTALL_FROM_API=1
-          echo 'HOMEBREW_NO_INSTALL_FROM_API=1' >> "$GITHUB_ENV"
-          # brew --repository also resolves an untapped core. Fetch only the
-          # pinned snapshot on fresh runners, without cloning the full history.
-          core=$(brew --repository homebrew/core)
-          if [[ ! -d "$core/.git" ]]; then
-            git init --quiet "$core"
-            git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core.git
-          fi
-          retry_network git -C "$core" fetch --no-tags --depth=1 origin "$CORE_SHA"
-          git -C "$core" checkout --detach "$CORE_SHA"
-          test "$(git -C "$core" rev-parse HEAD)" = "$CORE_SHA"
-          git -C "$core" show -s --format='%H %cI %s'
-      - name: Install Homebrew GTK bindings
-        id: bindings
-        if: inputs.full && !cancelled() && steps.archives.outcome == 'success' && (matrix.arch != 'amd64' || steps.intel-bottles.outcome == 'success')
-        run: |
-          if [[ "$MACOS_ARCH" == amd64 ]]; then
-            core=$(brew --repository homebrew/core)
-            test "$(git -C "$core" rev-parse HEAD)" = "$INTEL_HOMEBREW_CORE_SHA"
-            brew info --json=v2 homebrew/core/gtk4 | jq -e \
-              '.formulae[0].versions.stable == "4.22.4" and .formulae[0].bottle.stable.files.sonoma.sha256 == "feac21bdf3f9625e7ee42e7e2398ad4c07a37c0b3d976aab6365ad4c0d5aaf17"'
-            brew info --json=v2 homebrew/core/pygobject3 | jq -e \
-              '.formulae[0].versions.stable == "3.56.3" and .formulae[0].bottle.stable.files.sonoma.sha256 == "fe7694cb7e11b373bd8f20f7268a9123a87f46b2534b2a1693aa63fbefd65008"'
-            brew install --formula --force-bottle homebrew/core/gtk4 homebrew/core/pygobject3
-            test "$(brew list --versions gtk4)" = 'gtk4 4.22.4'
-            test "$(brew list --versions pygobject3)" = 'pygobject3 3.56.3'
-            brew info --json=v2 --formula gtk4 pygobject3 | jq -e \
-              '(.formulae | length == 2) and all(.formulae[]; any(.installed[]; .poured_from_bottle == true))'
-            printf 'homebrew-core %s\n' "$INTEL_HOMEBREW_CORE_SHA" > macos-runtime.txt
-          else
-            brew install gtk4 pygobject3
-            printf 'homebrew-core api-current\n' > macos-runtime.txt
-          fi
-          brew list --versions >> macos-runtime.txt
+      # The formula installs the two command-line tools and has no Homebrew
+      # dependency, so no GTK runtime or bottle pin is set up for it.
       - name: Install and exercise the pinned Homebrew formula on Intel
-        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && steps.bindings.outcome == 'success' && matrix.arch == 'amd64'
+        if: inputs.full && !cancelled() && steps.checkout.outcome == 'success' && matrix.arch == 'amd64'
         run: bash scripts/test_macos_formula.sh
       - name: Repeat unlimited client interruption after the first measured sample on Intel
         if: inputs.full && matrix.arch == 'amd64'
@@ -199,25 +139,13 @@ jobs:
       - name: Exercise real macOS CLI, TLS, exports, PTY and shutdown
         if: (inputs.full)
         run: python3 scripts/test_macos.py --bin "$RUNNER_TEMP/Entropy portable binaries"
-      - name: Collect native Python crash reports
-        if: (inputs.full) && always()
-        shell: bash
-        run: |
-          mkdir -p macos-gui-artifacts/crashes
-          for report in "$HOME"/Library/Logs/DiagnosticReports/[Pp]ython*.ips; do
-            if [[ -f "$report" && -f macos-runtime.txt && "$report" -nt macos-runtime.txt ]]; then
-              cp "$report" macos-gui-artifacts/crashes/
-            fi
-          done
       - name: Preserve macOS qualification evidence
         if: (inputs.full) && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: macos-${{ matrix.arch }}-evidence
           overwrite: true
-          path: |
-            macos-runtime.txt
-            macos-gui-artifacts/
+          path: macos-gui-artifacts/
           if-no-files-found: ignore
           retention-days: 14
       - name: Preserve qualified Finder ZIP and signature evidence

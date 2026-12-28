@@ -122,13 +122,12 @@ git diff -- Formula/entropy-service.rb Casks/entropy-service.rb
 python3 scripts/update_homebrew_formula.py v2.16.1
 ```
 
-The first pin of a release after v2.17.0 also rewrites both recipes: the
-formula loses `gtk4`, `pygobject3` and the two GTK launchers, and the cask
-requires macOS 15. Later pins change only versions and checksums. Until then
-`scripts/test_macos_formula.sh` installs that future formula from a preview
-tap with today's pins, so the recipe is proven on a Mac before a release
-depends on it. `python3 scripts/update_homebrew_formula.py --native-preview
-DIRECTORY` writes the same preview.
+The pin for v2.18.0 also rewrote both recipes: the formula lost `gtk4`,
+`pygobject3` and the two GTK launchers, and the cask now requires macOS 15.
+Later pins change only versions and checksums, and the updater refuses to pin
+these recipes back to a release that still had GTK. With no GTK dependency
+left, the Mac jobs set up no Homebrew runtime and no Intel bottle pin; the
+Intel job installs the formula and the cask from this tap and nothing else.
 
 The updater checks both Darwin archive digests and both disk-image digests
 against the release API and the published checksum file. The cask needs a
