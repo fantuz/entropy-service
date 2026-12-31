@@ -63,11 +63,18 @@ Entropy Service generates, distributes and inspects pseudorandom data from a cry
 
 ## What you can do with it
 
-| [See four live responses at once](docs/browser-ui.md#endpoint-gallery) | [Follow a stream in the terminal](docs/client-terminal.md) | [Measure reception from a window](docs/desktop-gui.md) |
-| --- | --- | --- |
-| [![Live HTTP gallery showing an RGB mosaic, bit-count heatmap, QR code and eight words with their SHA-256 digest](docs/images/http-endpoint-gallery.webp)](docs/browser-ui.md#endpoint-gallery) | [![Wide terminal dashboard with sample statistics, history graphs and a byte-hue waterfall](docs/images/client-fullscreen.png)](docs/client-terminal.md) | [![Entropy client GUI with HTTP acquisition performance, Shannon assessment and byte-hue waterfall](docs/images/desktop-gui-client-performance.webp)](docs/desktop-gui.md) |
-| [**Watch a server's health**](docs/desktop-gui.md#live-server-health) | [**Compare a camera with a microphone**](docs/source-labs.md) | [**Inspect a WebSocket stream**](docs/source-labs.md) |
-| [![Entropy server GUI with live READY health, LAB controls and profiling startup option](docs/images/desktop-gui-server-controls.webp)](docs/desktop-gui.md#live-server-health) | [![Source Lab with separate Shannon histories for synthetic video and audio](docs/images/source-lab-media.webp)](docs/source-labs.md) | [![Socket LAB displaying the byte trace and histogram of a live server WebSocket stream](docs/images/socket-lab-live.webp)](docs/source-labs.md) |
+<table>
+  <tr>
+    <td width="33%" valign="top"><p align="center"><a href="docs/browser-ui.md#endpoint-gallery"><b>See four live responses at once</b></a></p><a href="docs/browser-ui.md#endpoint-gallery"><img src="docs/images/http-endpoint-gallery.webp" width="100%" alt="Live HTTP gallery showing an RGB mosaic, bit-count heatmap, QR code and eight words with their SHA-256 digest"></a></td>
+    <td width="33%" valign="top"><p align="center"><a href="docs/client-terminal.md"><b>Follow a stream in the terminal</b></a></p><a href="docs/client-terminal.md"><img src="docs/images/client-fullscreen.png" width="100%" alt="Wide terminal dashboard with sample statistics, history graphs and a byte-hue waterfall"></a></td>
+    <td width="33%" valign="top"><p align="center"><a href="docs/desktop-gui.md"><b>Measure reception from a window</b></a></p><a href="docs/desktop-gui.md"><img src="docs/images/desktop-gui-client-performance.webp" width="100%" alt="Entropy client GUI with HTTP acquisition performance, Shannon assessment and byte-hue waterfall"></a></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><p align="center"><a href="docs/desktop-gui.md#live-server-health"><b>Watch a server's health</b></a></p><a href="docs/desktop-gui.md#live-server-health"><img src="docs/images/desktop-gui-server-controls.webp" width="100%" alt="Entropy server GUI with live READY health, LAB controls and profiling startup option"></a></td>
+    <td width="33%" valign="top"><p align="center"><a href="docs/source-labs.md"><b>Compare a camera with a microphone</b></a></p><a href="docs/source-labs.md"><img src="docs/images/source-lab-media.webp" width="100%" alt="Source Lab with separate Shannon histories for synthetic video and audio"></a></td>
+    <td width="33%" valign="top"><p align="center"><a href="docs/source-labs.md"><b>Inspect a WebSocket stream</b></a></p><a href="docs/source-labs.md"><img src="docs/images/socket-lab-live.webp" width="100%" alt="Socket LAB displaying the byte trace and histogram of a live server WebSocket stream"></a></td>
+  </tr>
+</table>
 
 <sub>Captured on Linux with loopback networking and an operating-system seed source; the camera and microphone are synthetic Chromium inputs. The Mac apps have no screenshot here yet. [All screenshots and the project's background](docs/screenshots.md)</sub>
 
