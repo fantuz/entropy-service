@@ -1,11 +1,13 @@
 # Technical reference
 
-The [main README](../README.md) provides an introduction and a two-minute quick start. Detailed references are split here to keep the front page approachable without losing original technical material.
+The [main README](../README.md) provides an introduction and a two-minute quick start. Detailed references are split here to keep the front page approachable without losing original technical material. Start with [Getting started](getting-started.md) for the longer first-run notes.
 
 Browse [all curated release notes](releases/) for versions outside the selection below.
 
 | Document | Contents |
 | --- | --- |
+| [Getting started](getting-started.md) | What each download contains, platform notes, client commands, WebSocket examples with curl, hardware sources, TLS and the Linux packages. |
+| [Screenshots and project background](screenshots.md) | The full gallery of the terminal client, desktop windows and browser pages, the Quantis PCI origin and the earlier interfaces. |
 | [Engineering practices](development-practices.md) | Source and client safeguards, checks, release evidence and handoff. |
 | [v2.18.0 release notes](releases/v2.18.0.md) | Swift-only Mac apps for macOS 15 or later, with no GTK, Python or Homebrew dependency. Mac archives and the Homebrew formula lose their GTK launchers. |
 | [v2.17.0 release notes](releases/v2.17.0.md) | Fully native Mac apps on macOS 15 or later: every option, server activity, an optional waterfall and HTTPS setup without Homebrew. Browser page policy on every response. |

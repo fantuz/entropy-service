@@ -276,6 +276,12 @@ tests should not require a physical QRNG or external services.
 
 ## What the README badges mean
 
+The README groups its badges in one table, between the `project-badges`
+markers: **Checks**, **Release**, **Runs on**, **Packages**, **Interfaces**,
+**Built with**, **Licence and security** and **Activity**. The three large
+buttons above the table are links only, to the website, the downloads and the
+guides.
+
 | Badge | Source and scope |
 | --- | --- |
 | Build | Build workflow status for `main`; follow the link for the exact commit and checks. Every PR receives a build gate; regular README/docs Markdown-only PRs use documentation validation. Main and tagged releases run full validation. |
@@ -283,7 +289,7 @@ tests should not require a physical QRNG or external services.
 | CodeQL | GitHub's default CodeQL workflow on `main`; a successful analysis is not a certificate that the project has no vulnerabilities. |
 | Release and recovery workflows / view runs | Neutral links to tag-publication and manual-recovery histories. They make no pass/fail assertion. |
 | Last commit | Most recent commit on `main`, not the date of the latest published binary. |
-| Latest release / downloads | GitHub release metadata and asset-download counts, excluding Git clones and other distribution channels. |
+| Latest release / released / downloads | GitHub release metadata, the date of the latest stable release and asset-download counts, excluding Git clones and other distribution channels. |
 | License / golangci-lint | License metadata and the fact that lint is configured; build details show the actual lint result. |
 | Swift CodeQL | Swift analysis of the native macOS tools on `main`. It runs when those files change, so the result can be older than the latest commit. |
 | Quantis PCI driver | Kernel builds and simulated device tests of the Linux driver. It says nothing about a physical card; see the [hardware matrix](hardware-qualification.md). |
@@ -291,6 +297,7 @@ tests should not require a physical QRNG or external services.
 | Endurance and fault tests | Latest standalone run on `main`, started by hand. Runs inside other workflows are not counted. |
 | Containers / Homebrew / API / metrics / DRBG / benchmarks | Neutral links to the matching guide. They make no pass/fail assertion, and the DRBG badge names the selectable stream backends, not a certification. |
 | Website | Whether the project website answers. |
+| Platforms / Mac apps / Windows x64 / Swift | Neutral links to the platform guides and to the Swift package of the Mac apps. "Notarized" describes how releases are published from v2.15.1; it is not a live check of the latest download. |
 | Stars / forks / open issues / pull requests / commit activity | GitHub community activity. Counts are not measures of correctness, security or adoption; open issues exclude pull requests. |
 | Discussions / Dependabot | Links to the discussions and to the weekly dependency update configuration. |
 
